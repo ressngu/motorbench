@@ -3,7 +3,9 @@
 With the rotor locked to the torque sensor, hold each current for 9 s
 and average the middle 7 s of torque and measured current. Average
 the five trials at each current, then fit a straight line through the
-averages: the slope is the torque constant Kt.
+averages: the slope is the torque constant Kt. All 9 s of every trial
+are read and sent out as events, so the run folder keeps them
+(decision 005).
 
 Two additions to the paper: the trials run in a random order, so slow
 drift can't look like a trend, and Kt comes with a 95% confidence
@@ -13,7 +15,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
@@ -21,10 +23,25 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from scipy import stats
 
+from motorbench.events import (
+    DriveStates,
+    EventSink,
+    Progress,
+    TorqueSamples,
+    TrialRow,
+)
 from motorbench.procedure import Rig, TestProcedure
 
 TARE_WAIT_S = 1.0
 """Time to collect torque samples before taring."""
+
+EDGE_SLACK_S = 1e-6
+"""Slack when comparing timestamps to the averaging window's edges.
+
+Sample times like 2.000 can come out as 1.9999999999999998, which
+would move a boundary sample in or out of the window. 1 us of slack
+stops that without changing which samples count.
+"""
 
 
 @dataclass(frozen=True)
@@ -107,6 +124,8 @@ class TorqueConstantResult:
 class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
     """Measure Kt with the rotor locked (Lee et al., 2019)."""
 
+    name = "torque_constant"
+
     def __init__(
         self, settings: TorqueConstantSettings = DEFAULT_SETTINGS
     ) -> None:
@@ -124,33 +143,85 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
         order = rng.permutation(np.repeat(s.levels_a, s.trials))
         return [float(i) for i in order]
 
-    def execute(self, rig: Rig) -> list[Trial]:
+    def settings_dict(self) -> dict[str, object]:
+        """Return the settings, for the run's record."""
+        return asdict(self.settings)
+
+    def execute(self, rig: Rig, events: EventSink) -> list[Trial]:
         """Tare with no current, then run every trial.
 
-        The shaft must already be locked to the torque sensor.
+        The shaft must already be locked to the torque sensor. Each
+        trial reads its whole 9 s, emits it, and averages the middle
+        7 s, picked out by timestamp.
         """
         s = self.settings
+        trial_s = s.settle_s + s.record_s + s.drop_s
         rig.clock.wait(TARE_WAIT_S)
         rig.torque.tare()
         rig.drive.enable()
+        plan = self.plan()
         trials = []
-        for level_a in self.plan():
+        for number, level_a in enumerate(plan, start=1):
             rig.drive.set_current(level_a)
-            rig.clock.wait(s.settle_s)
-            currents_a = []
-            for _ in range(round(s.record_s / s.state_period_s)):
+            start_s = rig.clock.now_s()
+            states = []
+            for _ in range(round(trial_s / s.state_period_s)):
                 rig.clock.wait(s.state_period_s)
-                currents_a.append(rig.drive.read_state().iq_a)
-            torque_nm = rig.torque.read_block(s.record_s).torque_nm
-            rig.clock.wait(s.drop_s)
-            trials.append(
-                Trial(level_a, float(np.mean(currents_a)), torque_nm.mean())
+                states.append(rig.drive.read_state())
+            samples = rig.torque.read_block(trial_s)
+            events.emit(TorqueSamples(samples))
+            events.emit(DriveStates(tuple(states)))
+
+            # Average the middle 7 s, timed from the trial's start.
+            state_s = np.array([state.t_s for state in states]) - start_s
+            state_a = np.array([state.iq_a for state in states])
+            torque_s = samples.t_s - start_s
+            torque_nm = samples.torque_nm
+            trial = Trial(
+                commanded_a=level_a,
+                current_a=float(state_a[in_window(state_s, s)].mean()),
+                torque_nm=float(torque_nm[in_window(torque_s, s)].mean()),
+            )
+            trials.append(trial)
+            events.emit(TrialRow({"start_s": start_s, **asdict(trial)}))
+            events.emit(
+                Progress(number, len(plan), f"Trial at {level_a:+.1f} A done")
             )
         return trials
 
     def analyze(self, data: list[Trial]) -> TorqueConstantResult:
         """Fit Kt to the trials."""
         return fit_torque_constant(data)
+
+    def summary(self, result: TorqueConstantResult) -> dict[str, float]:
+        """Return Kt, its 95% interval, the intercept and R²."""
+        return {
+            "kt_nm_a": result.kt_nm_a,
+            "kt_ci95_nm_a": result.kt_ci95_nm_a,
+            "intercept_nm": result.intercept_nm,
+            "r_squared": result.r_squared,
+        }
+
+    def plot(self, result: TorqueConstantResult, path: Path) -> None:
+        """Save torque against current, with the fitted line."""
+        plot_torque_constant(result, path)
+
+
+def in_window(
+    rel_s: NDArray[np.float64], settings: TorqueConstantSettings
+) -> NDArray[np.bool_]:
+    """Mark the samples in the averaged part of a trial.
+
+    Args:
+        rel_s: Sample times, measured from the trial's start.
+        settings: Supplies the settle and record times.
+
+    Returns:
+        True for samples after the settle time and up to the end of
+        the record time.
+    """
+    first_s = settings.settle_s + EDGE_SLACK_S
+    return (rel_s > first_s) & (rel_s <= first_s + settings.record_s)
 
 
 def fit_torque_constant(trials: Sequence[Trial]) -> TorqueConstantResult:

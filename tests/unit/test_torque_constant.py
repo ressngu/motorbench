@@ -5,13 +5,16 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from motorbench.torque_constant import (
+    DEFAULT_SETTINGS,
     TorqueConstantSettings,
     TorqueConstantTest,
     Trial,
     fit_torque_constant,
+    in_window,
     plot_torque_constant,
 )
 
@@ -75,3 +78,15 @@ def test_interval_matches_a_hand_calculation() -> None:
     )
     assert result.kt_nm_a == pytest.approx(1.0)
     assert result.kt_ci95_nm_a == pytest.approx(0.7336, abs=1e-4)
+
+
+def test_window_keeps_the_middle_7_s_of_a_trial() -> None:
+    # 9 s of sample times at 1 kHz, measured from the trial's start
+    rel_s = np.arange(1, 9001, dtype=np.float64) * 0.001
+    kept_s = rel_s[in_window(rel_s, DEFAULT_SETTINGS)]
+    assert kept_s.size == 7000
+    assert kept_s[0] == pytest.approx(1.001)
+    assert kept_s[-1] == pytest.approx(8.0)
+    # Rounding can nudge the edge samples; they still land correctly.
+    edges_s = np.array([1.0 + 1e-15, 8.0 + 1e-15])
+    assert in_window(edges_s, DEFAULT_SETTINGS).tolist() == [False, True]

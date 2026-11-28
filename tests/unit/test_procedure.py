@@ -6,28 +6,41 @@ check what ``run()`` does without any physics.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
+from motorbench.events import EventSink, ListSink, Progress
 from motorbench.interfaces import Clock, MotorDrive, TorqueSensor
 from motorbench.procedure import Rig, TestProcedure
 
 
 class Passing(TestProcedure[int, str]):
-    def execute(self, rig: Rig) -> int:
+    name = "passing"
+
+    def settings_dict(self) -> dict[str, object]:
+        return {}
+
+    def execute(self, rig: Rig, events: EventSink) -> int:
+        events.emit(Progress(1, 1, "done"))
         return 42
 
     def analyze(self, data: int) -> str:
         return f"answer {data}"
 
+    def summary(self, result: str) -> dict[str, float]:
+        return {}
 
-class Failing(TestProcedure[int, str]):
-    def execute(self, rig: Rig) -> int:
+    def plot(self, result: str, path: Path) -> None:
+        pass
+
+
+class Failing(Passing):
+    name = "failing"
+
+    def execute(self, rig: Rig, events: EventSink) -> int:
         raise RuntimeError("sensor unplugged")
-
-    def analyze(self, data: int) -> str:
-        return "never reached"
 
 
 def make_rig(drive: Mock) -> Rig:
@@ -38,8 +51,14 @@ def make_rig(drive: Mock) -> Rig:
 
 def test_run_executes_then_analyzes_then_disables() -> None:
     drive = Mock(spec=MotorDrive)
-    assert Passing().run(make_rig(drive)) == "answer 42"
+    sink = ListSink()
+    assert Passing().run(make_rig(drive), sink) == "answer 42"
+    assert sink.events == [Progress(1, 1, "done")]
     drive.disable.assert_called_once()
+
+
+def test_run_works_with_no_sink() -> None:
+    assert Passing().run(make_rig(Mock(spec=MotorDrive))) == "answer 42"
 
 
 def test_run_disables_the_drive_when_the_test_fails() -> None:

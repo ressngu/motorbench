@@ -5,6 +5,7 @@ Most tests turn the noise off, so the expected values are exact.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import dataclasses
 import math
 
 import numpy as np
@@ -247,3 +248,21 @@ def test_same_seed_gives_the_same_run() -> None:
 
     assert np.array_equal(run(1), run(1))
     assert not np.array_equal(run(1), run(2))
+
+
+# Run records
+
+
+def test_rig_hands_over_the_bench_devices() -> None:
+    bench = make_bench()
+    rig = bench.rig()
+    assert rig.drive is bench.drive
+    assert rig.torque is bench.torque_sensor
+    assert rig.clock is bench.clock
+
+
+def test_describe_records_how_to_rebuild_the_bench() -> None:
+    info = SimBench(seed=7, locked=False).describe()
+    assert info["seed"] == 7
+    assert info["locked"] is False
+    assert info["motor"] == dataclasses.asdict(BOTWHEEL)

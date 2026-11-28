@@ -222,5 +222,5 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Demo plot results
-results/
+# Run folders (decision 005)
+runs/
