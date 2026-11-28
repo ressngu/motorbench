@@ -20,7 +20,7 @@ AI usage: drafted with Claude (Anthropic); reviewed and edited by me.
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Literal
 
 import numpy as np
@@ -34,6 +34,7 @@ from motorbench.interfaces import (
     TorqueSensor,
     TorqueSeries,
 )
+from motorbench.procedure import Rig
 
 
 @dataclass(frozen=True)
@@ -448,6 +449,15 @@ class SimBench:
                 repeated exactly.
             dt_s: Simulation step, which is also the sample period.
         """
+        self._description: dict[str, object] = {
+            "type": "simulator",
+            "seed": seed,
+            "dt_s": dt_s,
+            "locked": locked,
+            "lock_angle_rad": lock_angle_rad,
+            "motor": asdict(params),
+            "measurement": asdict(measurement),
+        }
         drive_rng, sensor_rng = np.random.default_rng(seed).spawn(2)
         self.motor = SimMotor(
             params, locked=locked, lock_angle_rad=lock_angle_rad
@@ -457,6 +467,16 @@ class SimBench:
             self.motor, self.clock.now_s, drive_rng, measurement, dt_s
         )
         self.torque_sensor = SimTorqueSensor(sensor_rng, measurement, dt_s)
+
+    def rig(self) -> Rig:
+        """Return the bench's devices, ready to hand to a procedure."""
+        return Rig(
+            drive=self.drive, torque=self.torque_sensor, clock=self.clock
+        )
+
+    def describe(self) -> dict[str, object]:
+        """Return every setting needed to rebuild this bench."""
+        return dict(self._description)
 
     def _step(self, dt_s: float) -> None:
         """Advance everything by one step, then take a sample."""

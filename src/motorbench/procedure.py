@@ -1,6 +1,6 @@
 """Base class for every test procedure, and the rig it runs on.
 
-Each test subclasses ``TestProcedure`` and fills in two steps:
+Each test subclasses ``TestProcedure`` and fills in its steps:
 ``execute()`` drives the rig and collects data, and ``analyze()``
 turns that data into a result. ``run()`` calls them in order and
 always disables the drive afterwards, even if something goes wrong.
@@ -11,7 +11,10 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from pathlib import Path
+from typing import ClassVar
 
+from motorbench.events import NULL_SINK, EventSink
 from motorbench.interfaces import Clock, MotorDrive, TorqueSensor
 
 
@@ -33,22 +36,41 @@ class TestProcedure[DataT, ResultT](ABC):
 
     __test__ = False  # tells pytest this isn't a test class
 
-    def run(self, rig: Rig) -> ResultT:
+    name: ClassVar[str]
+    """Short name for run folders, such as ``"torque_constant"``."""
+
+    def run(self, rig: Rig, events: EventSink = NULL_SINK) -> ResultT:
         """Run the test and return its result.
 
         The drive is disabled afterwards, whether the test finished,
         failed or was stopped.
+
+        Args:
+            rig: The devices to test with.
+            events: Receives data as the test runs (decision 005).
         """
         try:
-            data = self.execute(rig)
+            data = self.execute(rig, events)
         finally:
             rig.drive.disable()
         return self.analyze(data)
 
     @abstractmethod
-    def execute(self, rig: Rig) -> DataT:
-        """Drive the rig and collect raw data."""
+    def settings_dict(self) -> dict[str, object]:
+        """Return the test's settings, for the run's record."""
+
+    @abstractmethod
+    def execute(self, rig: Rig, events: EventSink) -> DataT:
+        """Drive the rig, emit raw data as it's read, and return it."""
 
     @abstractmethod
     def analyze(self, data: DataT) -> ResultT:
         """Turn raw data into a result, without touching the rig."""
+
+    @abstractmethod
+    def summary(self, result: ResultT) -> dict[str, float]:
+        """Return the headline numbers of a result."""
+
+    @abstractmethod
+    def plot(self, result: ResultT, path: Path) -> None:
+        """Save a plot of a result to ``path``."""
