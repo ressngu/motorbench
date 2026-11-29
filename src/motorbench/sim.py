@@ -11,9 +11,13 @@ Model:
       J * dw/dt = Kt * i + cogging - friction, as in Lee et al. (2019),
       eq. (1), with Coulomb and viscous friction (Armstrong-Helouvry
       et al., 1994) and sinusoidal cogging.
-    - Sensors: the drive reports current with noise and an encoder
-      angle in whole counts; the torque sensor samples once per step
-      (1 kHz by default) into a fixed-length buffer, like the hub.
+    - Heat: the two-node model of Lee et al. (2019), Sec. II-C. Copper
+      loss heats the winding, the winding heats the housing, and the
+      housing cools to the air (decision 006).
+    - Sensors: the drive reports current with noise, an encoder angle
+      in whole counts and the winding temperature; the torque sensor
+      samples once per step (1 kHz by default) into a fixed-length
+      buffer, like the hub.
 
 AI usage: drafted with Claude (Anthropic); reviewed and edited by me.
 """
@@ -41,7 +45,8 @@ from motorbench.procedure import Rig
 class MotorParams:
     """Physical parameters of a motor. Units are in the names.
 
-    Currents use ODrive's convention: phase amplitude (peak).
+    Currents use ODrive's convention: phase amplitude (peak). The phase
+    resistance applies at RESISTANCE_REF_C.
     """
 
     kt_nm_a: float
@@ -57,6 +62,10 @@ class MotorParams:
     cogging_amplitude_nm: float
     cogging_order: int
     current_bandwidth_rad_s: float
+    winding_capacity_j_k: float
+    housing_capacity_j_k: float
+    winding_to_housing_k_w: float
+    housing_to_ambient_k_w: float
 
 
 BOTWHEEL = MotorParams(
@@ -75,8 +84,24 @@ BOTWHEEL = MotorParams(
     cogging_amplitude_nm=0.025,
     cogging_order=270,
     current_bandwidth_rad_s=1000.0,
+    # Thermal, assumed until the rig's thermal test measures them
+    # (decision 006). With these, 4.5 A settles at 100 °C.
+    winding_capacity_j_k=120.0,
+    housing_capacity_j_k=900.0,
+    winding_to_housing_k_w=0.45,
+    housing_to_ambient_k_w=1.9,
 )
 """ODrive BotWheel: published values, plus labelled assumptions."""
+
+COPPER_COEFF_PER_K = 0.0039
+"""Rise in copper's resistance per kelvin.
+
+0.00393 /K at 20 °C (NBS Handbook 100); 0.0039 /K is used because the
+published resistance is taken at 25 °C.
+"""
+
+RESISTANCE_REF_C = 25.0
+"""Temperature at which a published phase resistance applies."""
 
 
 @dataclass(frozen=True)
@@ -147,10 +172,16 @@ class SimClock(Clock):
 
 
 class SimMotor:
-    """The motor's shaft: locked in place, or free to turn."""
+    """The motor: its shaft (locked or free) and its temperatures."""
 
     def __init__(
-        self, params: MotorParams, *, locked: bool, lock_angle_rad: float
+        self,
+        params: MotorParams,
+        *,
+        locked: bool,
+        lock_angle_rad: float,
+        ambient_c: float = 25.0,
+        start_temp_c: float | None = None,
     ) -> None:
         """Create the motor at rest.
 
@@ -160,11 +191,18 @@ class SimMotor:
                 sensor (as in the torque-constant test).
             lock_angle_rad: Shaft angle at the start, and where it is
                 held if locked.
+            ambient_c: Air temperature around the motor.
+            start_temp_c: Winding and housing temperature at the start,
+                such as after an earlier run. Defaults to ambient.
         """
         self.params = params
         self.locked = locked
         self.angle_rad = lock_angle_rad
         self.speed_rad_s = 0.0
+        self.ambient_c = ambient_c
+        start_c = ambient_c if start_temp_c is None else start_temp_c
+        self.winding_c = start_c
+        self.housing_c = start_c
 
     def cogging_nm(self) -> float:
         """Return the cogging torque at the current angle."""
@@ -211,15 +249,39 @@ class SimMotor:
         self.speed_rad_s = new_speed
         self.angle_rad += dt_s * new_speed
 
+    def heat(self, iq_a: float, dt_s: float) -> None:
+        """Advance the winding and housing temperatures by one step.
+
+        Lee et al. (2019), Sec. II-C, without their winding-to-air path,
+        which is negligible (decision 006):
+
+            C_w * dT_w/dt = P - (T_w - T_h) / R_wh
+            C_h * dT_h/dt = (T_w - T_h) / R_wh - (T_h - T_a) / R_ha
+
+        P is the copper loss. With i the peak phase current, each of the
+        three phases carries i / sqrt(2) RMS, so P = 1.5 * i^2 * R(T_w).
+        Forward Euler is accurate because the step is far shorter than
+        the time constants (for the BotWheel, about 47 s and 32 min).
+        """
+        p = self.params
+        winding_c, housing_c = self.winding_c, self.housing_c
+        resistance_ohm = p.phase_resistance_ohm * (
+            1.0 + COPPER_COEFF_PER_K * (winding_c - RESISTANCE_REF_C)
+        )
+        loss_w = 1.5 * iq_a**2 * resistance_ohm
+        to_housing_w = (winding_c - housing_c) / p.winding_to_housing_k_w
+        to_air_w = (housing_c - self.ambient_c) / p.housing_to_ambient_k_w
+        net_winding_w = loss_w - to_housing_w
+        net_housing_w = to_housing_w - to_air_w
+        self.winding_c += dt_s * net_winding_w / p.winding_capacity_j_k
+        self.housing_c += dt_s * net_housing_w / p.housing_capacity_j_k
+
 
 class SimMotorDrive(MotorDrive):
     """Simulated drive with a current loop and a PI speed loop."""
 
     VBUS_V = 36.0
     """Bus voltage reported in every state (no bus model yet)."""
-
-    TEMP_C = 25.0
-    """Motor temperature reported in every state (no thermal model)."""
 
     SPEED_BANDWIDTH_HZ = 10.0
     """Target bandwidth for tuning the speed loop."""
@@ -301,7 +363,11 @@ class SimMotorDrive(MotorDrive):
         self._speed_cmd_rad_s = speed_rad_s
 
     def read_state(self) -> DriveState:
-        """Return a snapshot, with current noise and encoder counts."""
+        """Return a snapshot, with current noise and encoder counts.
+
+        The temperature is the winding's, as read by a thermistor in
+        the winding: the hottest part of the model.
+        """
         count_rad = 2.0 * math.pi / self._motor.params.encoder_cpr
         counts = round(self._motor.angle_rad / count_rad)
         noise_a = self._rng.normal(0.0, self._measurement.current_noise_a)
@@ -311,7 +377,7 @@ class SimMotorDrive(MotorDrive):
             speed_rad_s=self._motor.speed_rad_s,
             angle_rad=counts * count_rad,
             vbus_v=self.VBUS_V,
-            temp_c=self.TEMP_C,
+            temp_c=self._motor.winding_c,
         )
 
     def update(self, dt_s: float) -> None:
@@ -435,6 +501,8 @@ class SimBench:
         *,
         locked: bool = True,
         lock_angle_rad: float = 0.0,
+        ambient_c: float = 25.0,
+        start_temp_c: float | None = None,
         seed: int = 0,
         dt_s: float = 1e-3,
     ) -> None:
@@ -445,23 +513,32 @@ class SimBench:
             measurement: Sensor settings.
             locked: Whether the shaft is locked to the torque sensor.
             lock_angle_rad: Starting (or locked) shaft angle.
+            ambient_c: Air temperature around the motor.
+            start_temp_c: Motor temperature at the start, such as after
+                an earlier run. Defaults to ambient.
             seed: Seed for all measurement noise, so a run can be
                 repeated exactly.
             dt_s: Simulation step, which is also the sample period.
         """
+        self.motor = SimMotor(
+            params,
+            locked=locked,
+            lock_angle_rad=lock_angle_rad,
+            ambient_c=ambient_c,
+            start_temp_c=start_temp_c,
+        )
         self._description: dict[str, object] = {
             "type": "simulator",
             "seed": seed,
             "dt_s": dt_s,
             "locked": locked,
             "lock_angle_rad": lock_angle_rad,
+            "ambient_c": ambient_c,
+            "start_temp_c": self.motor.winding_c,
             "motor": asdict(params),
             "measurement": asdict(measurement),
         }
         drive_rng, sensor_rng = np.random.default_rng(seed).spawn(2)
-        self.motor = SimMotor(
-            params, locked=locked, lock_angle_rad=lock_angle_rad
-        )
         self.clock = SimClock(self._step, dt_s)
         self.drive = SimMotorDrive(
             self.motor, self.clock.now_s, drive_rng, measurement, dt_s
@@ -482,6 +559,7 @@ class SimBench:
         """Advance everything by one step, then take a sample."""
         self.drive.update(dt_s)
         self.motor.update(self.drive.iq_a, dt_s)
+        self.motor.heat(self.drive.iq_a, dt_s)
         self.torque_sensor.record(
             self.clock.now_s(), self.motor.shaft_torque_nm(self.drive.iq_a)
         )

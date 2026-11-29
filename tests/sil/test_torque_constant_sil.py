@@ -7,6 +7,7 @@ saved files.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import csv
 import json
 from pathlib import Path
 
@@ -57,3 +58,13 @@ def test_run_folder_keeps_every_sample(run: Run) -> None:
     assert count_rows(folder / "trials.csv") == 55
     summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
     assert summary["kt_nm_a"] == result.kt_nm_a
+
+
+def test_trials_warm_the_winding_only_a_little(run: Run) -> None:
+    # +-5 A is within the 5 A continuous rating (decision 001), so the
+    # winding stays far below decision 006's 100 °C limit.
+    _, _, folder = run
+    path = folder / "drive_states.csv"
+    with path.open(encoding="utf-8", newline="") as file:
+        temps_c = [float(row["temp_c"]) for row in csv.DictReader(file)]
+    assert 25.0 < max(temps_c) < 40.0

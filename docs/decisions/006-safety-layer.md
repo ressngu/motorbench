@@ -102,8 +102,8 @@ P = 1.5 · i_q² · R(T_w),   R(T) = R_25 · (1 + 0.0039 · (T − 25 °C))
   - C_h is about the rest of the 2.2 kg wheel, mostly steel at about 450 J/(kg·K), kept low so the simulated motor heats faster rather than slower.
   - The total resistance, 2.35 K/W, is half that of Lee's smaller T-motor (4.7 K/W).
   - The current that settles at 100 °C is 4.5 A, close to ODrive's 5 A free-air rating.
-- With these values the winding's time constant is about 54 s and the housing's about 40 min; 15 A takes about 40 s to reach 100 °C. The simulated thermistor reads the winding node, the worst case.
-- Forward Euler at the simulator's 1 ms step: the step is 50,000 times shorter than the fastest thermal time constant, so the error is negligible.
+- With these values the model's two time constants are about 47 s (winding) and 32 min (housing); 15 A takes about 40 s to reach 100 °C. The simulated thermistor reads the winding node, the worst case. (Corrected 2026-11-29 in the thermal-model PR: the first figures, 54 s and 40 min, were single-node estimates, R_wh · C_w and (R_wh + R_ha) · (C_w + C_h).)
+- Forward Euler at the simulator's 1 ms step: the step is more than 40,000 times shorter than the fastest thermal time constant, so the error is negligible.
 
 ## How it is tested, and why
 
