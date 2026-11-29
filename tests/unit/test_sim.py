@@ -13,7 +13,14 @@ import pytest
 from numpy.typing import NDArray
 
 from motorbench.interfaces import RunStoppedError
-from motorbench.sim import BOTWHEEL, MeasurementParams, SimBench, SimClock
+from motorbench.sim import (
+    BOTWHEEL,
+    COPPER_COEFF_PER_K,
+    MeasurementParams,
+    SimBench,
+    SimClock,
+    SimMotor,
+)
 
 NO_NOISE = MeasurementParams(current_noise_a=0.0, torque_noise_nm=0.0)
 KT = BOTWHEEL.kt_nm_a
@@ -237,6 +244,103 @@ def test_friction_stops_the_shaft_after_disable() -> None:
     assert bench.drive.read_state().speed_rad_s == 0.0
 
 
+# Heat (decision 006)
+
+
+def make_motor(start_temp_c: float = 25.0) -> SimMotor:
+    return SimMotor(
+        BOTWHEEL, locked=True, lock_angle_rad=0.0, start_temp_c=start_temp_c
+    )
+
+
+def copper_loss_w(iq_a: float, winding_c: float) -> float:
+    """Decision 006: P = 1.5 * i^2 * R(T)."""
+    resistance_ohm = BOTWHEEL.phase_resistance_ohm * (
+        1.0 + COPPER_COEFF_PER_K * (winding_c - 25.0)
+    )
+    return 1.5 * iq_a**2 * resistance_ohm
+
+
+def test_motor_starts_at_ambient_unless_told_otherwise() -> None:
+    bench = make_bench()
+    bench.clock.wait(1.0)
+    assert bench.drive.read_state().temp_c == 25.0
+    warm = SimBench(measurement=NO_NOISE, ambient_c=20.0, start_temp_c=60.0)
+    assert warm.drive.read_state().temp_c == 60.0
+    warm.clock.wait(60.0)  # no current, so it cools toward the air
+    assert 20.0 < warm.drive.read_state().temp_c < 60.0
+
+
+def test_drive_reports_the_winding_temperature() -> None:
+    bench = make_bench()
+    bench.drive.enable()
+    bench.drive.set_current(10.0)
+    bench.clock.wait(10.0)
+    state = bench.drive.read_state()
+    assert state.temp_c == bench.motor.winding_c
+    assert state.temp_c > bench.motor.housing_c > 25.0  # heat flows out
+
+
+def test_winding_starts_heating_at_loss_over_capacity() -> None:
+    motor = make_motor()
+    motor.heat(15.0, 1e-3)
+    rate_k_s = (motor.winding_c - 25.0) / 1e-3
+    expected = copper_loss_w(15.0, 25.0) / BOTWHEEL.winding_capacity_j_k
+    assert rate_k_s == pytest.approx(expected)  # 2.25 K/s
+    assert motor.housing_c == 25.0  # no heat has reached it yet
+
+
+def test_hot_winding_heats_faster_at_the_same_current() -> None:
+    # Copper's resistance rises with temperature (Lee et al., II-C).
+    cold, hot = make_motor(25.0), make_motor(80.0)
+    cold.heat(10.0, 1e-3)
+    hot.heat(10.0, 1e-3)
+    ratio = (hot.winding_c - 80.0) / (cold.winding_c - 25.0)
+    assert ratio == pytest.approx(1.0 + COPPER_COEFF_PER_K * 55.0)
+
+
+def test_steady_state_is_heat_times_thermal_resistance() -> None:
+    # Lee et al. (2019), Sec. II-C. The loss grows with the rise, so
+    # solve rise = P25 * (1 + a * rise) * R_total for the rise.
+    motor = make_motor()
+    for _ in range(40_000):
+        motor.heat(4.0, 1.0)  # Euler's end point doesn't depend on the step
+    p = BOTWHEEL
+    r_total_k_w = p.winding_to_housing_k_w + p.housing_to_ambient_k_w
+    p25_w = copper_loss_w(4.0, 25.0)
+    rise_k = (
+        p25_w * r_total_k_w / (1.0 - COPPER_COEFF_PER_K * p25_w * r_total_k_w)
+    )
+    assert motor.winding_c == pytest.approx(25.0 + rise_k)
+    assert motor.housing_c == pytest.approx(
+        25.0 + rise_k * p.housing_to_ambient_k_w / r_total_k_w
+    )
+
+
+def test_1_ms_steps_are_accurate() -> None:
+    def winding_after_10_s(dt_s: float) -> float:
+        motor = make_motor()
+        for _ in range(round(10.0 / dt_s)):
+            motor.heat(15.0, dt_s)
+        return motor.winding_c
+
+    assert winding_after_10_s(1e-3) == pytest.approx(
+        winding_after_10_s(1e-4), abs=1e-3
+    )
+
+
+def test_15_a_reaches_100_c_in_about_40_s() -> None:
+    # The figure in decision 006; update both if the parameters change.
+    bench = make_bench()
+    bench.drive.enable()
+    bench.drive.set_current(15.0)
+    for _ in range(600):  # at most 60 s
+        bench.clock.wait(0.1)
+        if bench.drive.read_state().temp_c >= 100.0:
+            break
+    assert bench.clock.now_s() == pytest.approx(40.0, abs=0.5)
+
+
 # Noise
 
 
@@ -265,4 +369,6 @@ def test_describe_records_how_to_rebuild_the_bench() -> None:
     info = SimBench(seed=7, locked=False).describe()
     assert info["seed"] == 7
     assert info["locked"] is False
+    assert info["ambient_c"] == 25.0
+    assert info["start_temp_c"] == 25.0  # the default, written out
     assert info["motor"] == dataclasses.asdict(BOTWHEEL)
