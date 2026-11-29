@@ -70,3 +70,12 @@ def test_trials_warm_the_winding_only_a_little(run: Run) -> None:
     with path.open(encoding="utf-8", newline="") as file:
         temps_c = [float(row["temp_c"]) for row in csv.DictReader(file)]
     assert 25.0 < max(temps_c) < 40.0
+
+
+def test_trial_rows_have_the_live_plot_columns(run: Run) -> None:
+    plot = TorqueConstantTest.live_plot
+    assert plot is not None
+    _, _, folder = run
+    with (folder / "trials.csv").open(encoding="utf-8", newline="") as file:
+        header = next(csv.reader(file))
+    assert {plot.x, plot.y} <= set(header)

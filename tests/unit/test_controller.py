@@ -11,10 +11,12 @@ import math
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from motorbench.controller import (
+    TESTS,
     Finished,
     Message,
     RunController,
@@ -23,7 +25,7 @@ from motorbench.controller import (
 )
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.interfaces import DriveState
-from motorbench.procedure import Rig
+from motorbench.procedure import Rig, TestProcedure
 from motorbench.safety import BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
 from motorbench.torque_constant import (
@@ -156,3 +158,18 @@ def test_readout_shows_display_units() -> None:
         "Bus": "36.0 V",
         "Temperature": "33.5 °C",
     }
+
+
+def test_the_window_offers_the_torque_constant_test() -> None:
+    assert TorqueConstantTest in TESTS
+
+
+@pytest.mark.parametrize("test_type", TESTS, ids=lambda t: t.name)
+def test_every_listed_test_describes_itself_for_the_window(
+    test_type: type[TestProcedure[Any, Any]],
+) -> None:
+    # The window builds itself from these (Lecture 19, slide 17).
+    assert test_type.title
+    assert test_type.method
+    defaults = {row.name: row.value for row in test_type.params()}
+    assert isinstance(test_type.from_params(defaults), test_type)
