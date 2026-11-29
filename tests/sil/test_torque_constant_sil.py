@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from motorbench.run_folder import record_run
+from motorbench.safety import BOTWHEEL_LIMITS
 from motorbench.sim import BOTWHEEL, SimBench
 from motorbench.torque_constant import (
     TorqueConstantResult,
@@ -32,6 +33,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Run:
         bench.rig(),
         tmp_path_factory.mktemp("runs"),
         rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,  # also checks there are no false stops
     )
     return bench, result, folder
 

@@ -6,6 +6,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import csv
 import json
 import subprocess
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import NoReturn
 from unittest.mock import Mock
@@ -23,6 +24,7 @@ from motorbench.interfaces import (
 )
 from motorbench.procedure import Rig
 from motorbench.run_folder import RunFolder, git_commit, record_run
+from motorbench.safety import BOTWHEEL_LIMITS, SafetyLimits
 from motorbench.sim import SimBench
 from motorbench.torque_constant import (
     TorqueConstantSettings,
@@ -88,6 +90,7 @@ def test_record_run_saves_conditions_data_and_results(tmp_path: Path) -> None:
         bench.rig(),
         tmp_path,
         rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
     )
     assert path.name.endswith("_torque_constant")
     run = read_json(path / "run.json")
@@ -108,11 +111,39 @@ def test_record_run_notes_how_a_failed_run_ended(tmp_path: Path) -> None:
         drive=Mock(spec=MotorDrive), torque=torque, clock=Mock(spec=Clock)
     )
     with pytest.raises(RuntimeError, match="unplugged"):
-        record_run(TorqueConstantTest(QUICK), rig, tmp_path, rig_info={})
+        record_run(
+            TorqueConstantTest(QUICK),
+            rig,
+            tmp_path,
+            rig_info={},
+            limits=BOTWHEEL_LIMITS,
+        )
     [path] = tmp_path.iterdir()
     outcome = read_json(path / "run.json")["outcome"]
     assert outcome == "stopped: RuntimeError('sensor unplugged')"
     assert not (path / "summary.json").exists()
+
+
+class Loosening(TorqueConstantTest):
+    """A buggy test that tries to loosen the motor's limits."""
+
+    def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
+        return replace(limits, max_temp_c=150.0, max_speed_rad_s=2.0)
+
+
+def test_record_run_saves_limits_that_a_test_can_only_tighten(
+    tmp_path: Path,
+) -> None:
+    bench = SimBench()
+    _, path = record_run(
+        Loosening(QUICK),
+        bench.rig(),
+        tmp_path,
+        rig_info={},
+        limits=BOTWHEEL_LIMITS,
+    )
+    limits = read_json(path / "run.json")["limits"]
+    assert limits == asdict(replace(BOTWHEEL_LIMITS, max_speed_rad_s=2.0))
 
 
 def no_git(*args: object, **kwargs: object) -> NoReturn:

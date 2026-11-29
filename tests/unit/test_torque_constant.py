@@ -3,11 +3,13 @@
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from motorbench.safety import BOTWHEEL_LIMITS
 from motorbench.torque_constant import (
     DEFAULT_SETTINGS,
     TorqueConstantSettings,
@@ -50,6 +52,13 @@ def test_plan_runs_every_current_five_times_in_a_seeded_order() -> None:
     assert sorted(plan) == sorted(levels * 5)
     assert plan != sorted(plan)  # shuffled
     assert plan == TorqueConstantTest().plan()  # same seed, same order
+
+
+def test_locked_rotor_tightens_only_the_speed_limit() -> None:
+    # Decision 006: a locked rotor shouldn't move, so speed means the
+    # lock is slipping.
+    limits = TorqueConstantTest().safety_limits(BOTWHEEL_LIMITS)
+    assert limits == replace(BOTWHEEL_LIMITS, max_speed_rad_s=2.0)
 
 
 def test_fit_recovers_a_known_line() -> None:

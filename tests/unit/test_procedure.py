@@ -14,6 +14,7 @@ import pytest
 from motorbench.events import EventSink, ListSink, Progress
 from motorbench.interfaces import Clock, MotorDrive, TorqueSensor
 from motorbench.procedure import Rig, TestProcedure
+from motorbench.safety import BOTWHEEL_LIMITS
 
 
 class Passing(TestProcedure[int, str]):
@@ -66,3 +67,7 @@ def test_run_disables_the_drive_when_the_test_fails() -> None:
     with pytest.raises(RuntimeError, match="unplugged"):
         Failing().run(make_rig(drive))
     drive.disable.assert_called_once()
+
+
+def test_tests_keep_the_motors_limits_by_default() -> None:
+    assert Passing().safety_limits(BOTWHEEL_LIMITS) == BOTWHEEL_LIMITS
