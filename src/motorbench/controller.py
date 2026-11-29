@@ -181,3 +181,24 @@ def readout(state: DriveState) -> dict[str, str]:
         "Bus": f"{state.vbus_v:.1f} V",
         "Temperature": f"{state.temp_c:.1f} °C",
     }
+
+
+def progress_text(done: int, total: int, elapsed_s: float) -> str:
+    """Describe progress, with the time left at the pace so far.
+
+    Decision 004 asks for the trial and the time left. The estimate
+    assumes the remaining trials take as long as the finished ones did
+    on average.
+
+    Args:
+        done: Trials finished.
+        total: Trials in the run.
+        elapsed_s: Real time since the run started.
+    """
+    text = f"{done} of {total} trials"
+    if not 0 < done < total:
+        return text
+    left_s = elapsed_s / done * (total - done)
+    if left_s >= 60.0:
+        return f"{text}, about {round(left_s / 60.0)} min left"
+    return f"{text}, about {round(left_s)} s left"

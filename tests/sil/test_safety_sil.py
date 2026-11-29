@@ -38,7 +38,7 @@ def test_unlocked_rotor_stops_at_the_first_reading(tmp_path: Path) -> None:
     # Decision 001: the shaft must be locked. Here it isn't.
     bench = SimBench(locked=False)
     outcome = outcome_of_stopped_run(bench, tmp_path)
-    assert "SafetyStopError('speed" in outcome
+    assert outcome.startswith("stopped: speed")
     assert bench.clock.now_s() == pytest.approx(TARE_WAIT_S + 0.1)
 
 
@@ -46,5 +46,5 @@ def test_motor_that_starts_hot_stops_on_temperature(tmp_path: Path) -> None:
     # Back-to-back runs: the motor is still at 99 °C from the last one.
     bench = SimBench(start_temp_c=99.0)
     outcome = outcome_of_stopped_run(bench, tmp_path)
-    assert "SafetyStopError('temperature" in outcome
+    assert outcome.startswith("stopped: temperature")
     assert bench.motor.winding_c == pytest.approx(100.0, abs=0.5)
