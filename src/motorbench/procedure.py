@@ -6,16 +6,22 @@ turns that data into a result. ``run()`` calls them in order and
 always disables the drive afterwards, even if something goes wrong.
 That's the template method pattern from Lecture 18.
 
+Each test also describes itself for the window: a title, a one-line
+method, its parameters and a live plot, so the window builds itself
+from the tests (decision 004; Lecture 19, slide 17).
+
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from motorbench.events import NULL_SINK, EventSink
 from motorbench.interfaces import Clock, MotorDrive, TorqueSensor
+from motorbench.params import ParamField
 from motorbench.safety import SafetyLimits
 
 
@@ -26,6 +32,23 @@ class Rig:
     drive: MotorDrive
     torque: TorqueSensor
     clock: Clock
+
+
+@dataclass(frozen=True)
+class LivePlot:
+    """What the window plots as trials finish: two ``TrialRow`` columns.
+
+    Attributes:
+        x: Column for the horizontal axis, such as ``"current_a"``.
+        y: Column for the vertical axis.
+        x_label: Horizontal axis label, with its unit.
+        y_label: Vertical axis label, with its unit.
+    """
+
+    x: str
+    y: str
+    x_label: str
+    y_label: str
 
 
 class TestProcedure[DataT, ResultT](ABC):
@@ -39,6 +62,41 @@ class TestProcedure[DataT, ResultT](ABC):
 
     name: ClassVar[str]
     """Short name for run folders, such as ``"torque_constant"``."""
+
+    title: ClassVar[str]
+    """Name shown in the window, such as ``"Torque constant"``."""
+
+    method: ClassVar[str]
+    """One line on how the test works and the paper it comes from."""
+
+    live_plot: ClassVar[LivePlot | None] = None
+    """What the window plots as trials finish; None plots nothing."""
+
+    @classmethod
+    def params(cls) -> list[ParamField]:
+        """Return the parameters the window shows, at their defaults.
+
+        A hook with a default: no parameters.
+        """
+        return []
+
+    @classmethod
+    def from_params(cls, values: Mapping[str, float]) -> Self:
+        """Make the test from the window's parameter values.
+
+        A hook with a default, for a test without parameters.
+
+        Args:
+            values: Parameter values by name, from ``params()``.
+
+        Raises:
+            ValueError: If a value is refused. The message says why in
+                the operator's terms, for the window to show.
+        """
+        if values:
+            name = next(iter(values))
+            raise ValueError(f"{name!r} is not a parameter")
+        return cls()
 
     def run(self, rig: Rig, events: EventSink = NULL_SINK) -> ResultT:
         """Run the test and return its result.

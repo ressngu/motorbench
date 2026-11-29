@@ -21,6 +21,14 @@ from motorbench.interfaces import DriveState
 from motorbench.procedure import Rig, TestProcedure
 from motorbench.run_folder import Run
 from motorbench.safety import SafetyLimits
+from motorbench.torque_constant import TorqueConstantTest
+
+TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (TorqueConstantTest,)
+"""The tests the window offers.
+
+Adding a test is one line here, as adding a robot is one line in
+Lecture 19, slide 18.
+"""
 
 
 class Bench(Protocol):

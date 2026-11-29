@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from motorbench.params import ParamField
 from motorbench.safety import BOTWHEEL_LIMITS
 from motorbench.torque_constant import (
     DEFAULT_SETTINGS,
@@ -41,9 +42,34 @@ def test_settings_need_three_currents() -> None:
         TorqueConstantSettings(levels_a=(-1.0, 1.0, 1.0))
 
 
-def test_settings_need_a_trial() -> None:
-    with pytest.raises(ValueError, match="trials"):
-        TorqueConstantSettings(trials=0)
+def test_window_starts_from_lee_et_al_protocol() -> None:
+    # Lee et al. (2019), Sec. II-B-1: five 9 s trials at each current,
+    # averaging the middle 7 s.
+    values = {row.name: row.value for row in TorqueConstantTest.params()}
+    assert values == {
+        "trials": 5,
+        "settle_s": 1.0,
+        "record_s": 7.0,
+        "drop_s": 1.0,
+        "seed": 0,
+    }
+    assert TorqueConstantTest.from_params(values).settings == DEFAULT_SETTINGS
+
+
+@pytest.mark.parametrize(
+    "row", TorqueConstantTest.params(), ids=lambda row: row.name
+)
+def test_form_limits_are_exactly_what_the_settings_accept(
+    row: ParamField,
+) -> None:
+    # Lecture 19, slide 20: limits are defined once, in the model.
+    p = row.param
+    for value in (p.low, p.high):
+        TorqueConstantTest.from_params({row.name: value})
+    step = 1 if row.whole else 1e-9
+    for value in (p.low - step, p.high + step):
+        with pytest.raises(ValueError, match=p.label):
+            TorqueConstantTest.from_params({row.name: value})
 
 
 def test_plan_runs_every_current_five_times_in_a_seeded_order() -> None:
@@ -105,3 +131,14 @@ def test_window_keeps_the_middle_7_s_of_a_trial() -> None:
     # Rounding can nudge the edge samples; they still land correctly.
     edges_s = np.array([1.0 + 1e-15, 8.0 + 1e-15])
     assert in_window(edges_s, DEFAULT_SETTINGS).tolist() == [False, True]
+
+
+def test_shortest_allowed_window_still_holds_a_drive_reading() -> None:
+    # With none, the trial's current would be the mean of nothing.
+    [record] = [r for r in TorqueConstantTest.params() if r.name == "record_s"]
+    settings = replace(DEFAULT_SETTINGS, record_s=record.param.low)
+    period_s = settings.state_period_s
+    trial_s = settings.settle_s + settings.record_s + settings.drop_s
+    count = round(trial_s / period_s)
+    reading_s = np.arange(1, count + 1, dtype=np.float64) * period_s
+    assert in_window(reading_s, settings).sum() >= 1

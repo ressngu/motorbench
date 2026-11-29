@@ -14,9 +14,10 @@ interval.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -30,7 +31,14 @@ from motorbench.events import (
     TorqueSamples,
     TrialRow,
 )
-from motorbench.procedure import Rig, TestProcedure
+from motorbench.params import (
+    ParamField,
+    check_params,
+    param,
+    param_fields,
+    with_params,
+)
+from motorbench.procedure import LivePlot, Rig, TestProcedure
 from motorbench.safety import SafetyLimits
 
 TARE_WAIT_S = 1.0
@@ -56,6 +64,10 @@ wheel reaches within one reading (decision 006).
 class TorqueConstantSettings:
     """Test settings. The defaults follow Lee et al. (2019).
 
+    The window shows the fields declared with ``param()``; the
+    currents and the period between readings stay as the protocol
+    sets them.
+
     Attributes:
         levels_a: Currents to test: -5 A to +5 A in 1 A steps.
         trials: Trials at each current.
@@ -69,27 +81,38 @@ class TorqueConstantSettings:
     """
 
     levels_a: tuple[float, ...] = tuple(float(i) for i in range(-5, 6))
-    trials: int = 5
-    settle_s: float = 1.0
-    record_s: float = 7.0
-    drop_s: float = 1.0
+    # Lee et al. use 5 trials; up to 20 for a quieter average.
+    trials: int = param(5, label="Trials at each current", low=1, high=20)
+    # Lee et al. discard 1 s at each end; up to 5 s for a slower
+    # sensor.
+    settle_s: float = param(
+        1.0, label="Settling time", unit="s", low=0.0, high=5.0
+    )
+    # At least one drive reading (0.1 s apart) must land in the window.
+    record_s: float = param(
+        7.0, label="Recording time", unit="s", low=0.1, high=60.0
+    )
+    # Same limits as the settling time.
+    drop_s: float = param(
+        1.0, label="Discarded time at the end", unit="s", low=0.0, high=5.0
+    )
     state_period_s: float = 0.1
     current_limit_a: float = 5.0
-    seed: int = 0
+    seed: int = param(0, label="Trial order seed", low=0, high=999_999)
 
     def __post_init__(self) -> None:
         """Check the settings before anything runs.
 
         Raises:
-            ValueError: If there are fewer than three currents, a
-                current is over the limit, or ``trials`` is below 1.
+            ValueError: If a parameter is outside its limits, there are
+                fewer than three currents, or a current is over the
+                limit.
         """
+        check_params(self)
         if len(set(self.levels_a)) < 3:
             raise ValueError("need at least three different currents")
         if max(abs(i) for i in self.levels_a) > self.current_limit_a:
             raise ValueError("a current is over current_limit_a")
-        if self.trials < 1:
-            raise ValueError("trials must be at least 1")
 
 
 DEFAULT_SETTINGS = TorqueConstantSettings()
@@ -133,6 +156,17 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
     """Measure Kt with the rotor locked (Lee et al., 2019)."""
 
     name = "torque_constant"
+    title = "Torque constant"
+    method = (
+        "Locked rotor, -5 to +5 A in 1 A steps, torque against current"
+        " (Lee et al. 2019, Sec. II-B-1)"
+    )
+    live_plot = LivePlot(
+        x="current_a",
+        y="torque_nm",
+        x_label="Current (A)",
+        y_label="Torque (N·m)",
+    )
 
     def __init__(
         self, settings: TorqueConstantSettings = DEFAULT_SETTINGS
@@ -143,6 +177,16 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
             settings: Test settings; Lee et al.'s protocol by default.
         """
         self.settings = settings
+
+    @classmethod
+    def params(cls) -> list[ParamField]:
+        """Return the window's settings, at Lee et al.'s values."""
+        return param_fields(DEFAULT_SETTINGS)
+
+    @classmethod
+    def from_params(cls, values: Mapping[str, float]) -> Self:
+        """Make the test from the window's values; the rest as Lee's."""
+        return cls(with_params(DEFAULT_SETTINGS, values))
 
     def plan(self) -> list[float]:
         """Return every trial's current, in a seeded random order."""

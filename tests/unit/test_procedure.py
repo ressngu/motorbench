@@ -81,3 +81,11 @@ def test_headline_lists_the_summary_by_default() -> None:
     assert (
         Summarized().headline("") == "kt_nm_a = 0.951234, r_squared = 0.99999"
     )
+
+
+def test_tests_have_no_parameters_or_live_plot_by_default() -> None:
+    assert Passing.params() == []
+    assert isinstance(Passing.from_params({}), Passing)
+    assert Passing.live_plot is None
+    with pytest.raises(ValueError, match="'trials' is not a parameter"):
+        Passing.from_params({"trials": 5})
