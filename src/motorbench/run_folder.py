@@ -1,11 +1,12 @@
 """Run folders: everything a run produced, saved as it happens.
 
-Implements decision 005. ``record_run()`` creates a folder named
-``<date>_<time>_<test>``, writes the test conditions to ``run.json``,
-saves every event as it arrives, then adds ``summary.json`` and
-``plot.png``. If the run crashes or is stopped, everything up to that
-point is already on disk, and ``run.json`` says how it ended. Every
-recorded run goes through ``SafeDrive`` (decision 006).
+Implements decision 005. A ``Run`` (or ``record_run()``) creates a
+folder named ``<date>_<time>_<test>``, writes the test conditions to
+``run.json``, saves every event as it arrives, then adds
+``summary.json`` and ``plot.png``. If the run crashes or is stopped,
+everything up to that point is already on disk, and ``run.json`` says
+how it ended. Every recorded run goes through ``SafeDrive`` (decision
+006).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -114,6 +115,99 @@ class RunFolder(EventSink):
         file.flush()
 
 
+class Run[DataT, ResultT]:
+    """One protected, recorded run of a procedure.
+
+    Made in one thread and executed in another (the window's worker,
+    decision 004), so that ``stop()`` can act while the test runs.
+
+    Attributes:
+        procedure: The test.
+        limits: The limits in force: the motor's, tightened by the test.
+        drive: The protected drive. The window shows its last reading.
+        folder: The run folder, once ``execute()`` has made it.
+    """
+
+    def __init__(
+        self,
+        procedure: TestProcedure[DataT, ResultT],
+        rig: Rig,
+        root: Path,
+        *,
+        rig_info: Mapping[str, object],
+        limits: SafetyLimits,
+        sinks: Sequence[EventSink] = (),
+    ) -> None:
+        """Prepare the run. Nothing moves until ``execute()``.
+
+        Args:
+            procedure: The test to run.
+            rig: The devices to run it on.
+            root: Folder to create the run folder in, such as ``runs``.
+            rig_info: Description of the rig, for ``run.json``.
+            limits: The motor's safety limits. The test may tighten
+                them (decision 006).
+            sinks: Extra listeners, such as the GUI.
+        """
+        self.procedure = procedure
+        self.limits = limits.strictest(procedure.safety_limits(limits))
+        self.drive = SafeDrive(rig.drive, rig.clock, self.limits)
+        self.folder: Path | None = None
+        self._rig = replace(rig, drive=self.drive)
+        self._root = root
+        self._rig_info = dict(rig_info)
+        self._sinks = tuple(sinks)
+
+    def execute(self) -> tuple[ResultT, Path]:
+        """Run the test, saving everything to a new run folder.
+
+        Returns:
+            The result, and the run folder's path.
+        """
+        procedure = self.procedure
+        started = datetime.now().astimezone()
+        name = f"{started:%Y-%m-%d_%H%M%S}_{procedure.name}"
+        folder = RunFolder(self._root / name)
+        self.folder = folder.path
+        info: dict[str, object] = {
+            "test": procedure.name,
+            "settings": procedure.settings_dict(),
+            "rig": self._rig_info,
+            "limits": asdict(self.limits),
+            "current_convention": CURRENT_CONVENTION,
+            "motorbench_version": __version__,
+            "git_commit": git_commit(),
+            "python_version": platform.python_version(),
+            "started": started.isoformat(timespec="seconds"),
+        }
+        folder.write_json("run.json", info)
+        outcome = "interrupted"
+        try:
+            result = procedure.run(self._rig, FanOut(folder, *self._sinks))
+            outcome = "completed"
+        except Exception as error:
+            outcome = f"stopped: {error!r}"
+            raise
+        finally:
+            finished = datetime.now().astimezone()
+            info["finished"] = finished.isoformat(timespec="seconds")
+            info["outcome"] = outcome
+            folder.write_json("run.json", info)
+            folder.close()
+        folder.write_json("summary.json", procedure.summary(result))
+        procedure.plot(result, folder.path / "plot.png")
+        return result, folder.path
+
+    def stop(self, reason: str) -> None:
+        """Stop the run now. Safe to call from another thread.
+
+        Disables the drive and latches it first, then ends the test's
+        current wait, so the test finishes within milliseconds.
+        """
+        self.drive.stop(reason)
+        self._rig.clock.request_stop()
+
+
 def record_run[DataT, ResultT](
     procedure: TestProcedure[DataT, ResultT],
     rig: Rig,
@@ -125,49 +219,15 @@ def record_run[DataT, ResultT](
 ) -> tuple[ResultT, Path]:
     """Run a procedure safely and save everything to a new run folder.
 
-    Args:
-        procedure: The test to run.
-        rig: The devices to run it on.
-        root: Folder to create the run folder in, such as ``runs``.
-        rig_info: Description of the rig, for ``run.json``.
-        limits: The motor's safety limits. The test may tighten them.
-        sinks: Extra listeners, such as the GUI.
+    Short for ``Run(...).execute()``; see ``Run`` for the arguments.
 
     Returns:
         The result, and the run folder's path.
     """
-    limits = limits.strictest(procedure.safety_limits(limits))
-    safe_rig = replace(rig, drive=SafeDrive(rig.drive, rig.clock, limits))
-    started = datetime.now().astimezone()
-    folder = RunFolder(root / f"{started:%Y-%m-%d_%H%M%S}_{procedure.name}")
-    info: dict[str, object] = {
-        "test": procedure.name,
-        "settings": procedure.settings_dict(),
-        "rig": dict(rig_info),
-        "limits": asdict(limits),
-        "current_convention": CURRENT_CONVENTION,
-        "motorbench_version": __version__,
-        "git_commit": git_commit(),
-        "python_version": platform.python_version(),
-        "started": started.isoformat(timespec="seconds"),
-    }
-    folder.write_json("run.json", info)
-    outcome = "interrupted"
-    try:
-        result = procedure.run(safe_rig, FanOut(folder, *sinks))
-        outcome = "completed"
-    except Exception as error:
-        outcome = f"stopped: {error!r}"
-        raise
-    finally:
-        finished = datetime.now().astimezone()
-        info["finished"] = finished.isoformat(timespec="seconds")
-        info["outcome"] = outcome
-        folder.write_json("run.json", info)
-        folder.close()
-    folder.write_json("summary.json", procedure.summary(result))
-    procedure.plot(result, folder.path / "plot.png")
-    return result, folder.path
+    run = Run(
+        procedure, rig, root, rig_info=rig_info, limits=limits, sinks=sinks
+    )
+    return run.execute()
 
 
 def git_commit() -> str:

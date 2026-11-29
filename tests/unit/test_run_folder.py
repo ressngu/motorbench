@@ -19,11 +19,12 @@ from motorbench.interfaces import (
     Clock,
     DriveState,
     MotorDrive,
+    RunStoppedError,
     TorqueSensor,
     TorqueSeries,
 )
 from motorbench.procedure import Rig
-from motorbench.run_folder import RunFolder, git_commit, record_run
+from motorbench.run_folder import Run, RunFolder, git_commit, record_run
 from motorbench.safety import BOTWHEEL_LIMITS, SafetyLimits
 from motorbench.sim import SimBench
 from motorbench.torque_constant import (
@@ -162,3 +163,21 @@ def test_git_commit_is_unknown_when_git_fails(
 ) -> None:
     monkeypatch.setattr(subprocess, "run", fake_run)
     assert git_commit() == "unknown"
+
+
+def test_stop_disables_the_drive_and_ends_the_run(tmp_path: Path) -> None:
+    bench = SimBench()
+    run = Run(
+        TorqueConstantTest(QUICK),
+        bench.rig(),
+        tmp_path,
+        rig_info={},
+        limits=BOTWHEEL_LIMITS,
+    )
+    run.stop("STOP pressed")  # as if pressed before the first wait
+    with pytest.raises(RunStoppedError):
+        run.execute()
+    assert run.drive.stop_reason == "STOP pressed"
+    assert run.folder is not None
+    run_json = read_json(run.folder / "run.json")
+    assert run_json["outcome"] == "stopped: RunStoppedError()"

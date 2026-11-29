@@ -214,6 +214,13 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
             "r_squared": result.r_squared,
         }
 
+    def headline(self, result: TorqueConstantResult) -> str:
+        """Return Kt with its 95% interval, and R²."""
+        return (
+            f"Kt = {result.kt_nm_a:.4f} ± {result.kt_ci95_nm_a:.4f} N·m/A"
+            f" (95%), R² = {result.r_squared:.5f}"
+        )
+
     def plot(self, result: TorqueConstantResult, path: Path) -> None:
         """Save torque against current, with the fitted line."""
         plot_torque_constant(result, path)

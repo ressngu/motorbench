@@ -1,0 +1,158 @@
+"""Unit tests for the run controller (decision 004).
+
+The controller has no Qt, so these run without a display: the window's
+50 ms timer is played by ``wait_for_end()``.
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import json
+import math
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from motorbench.controller import (
+    Finished,
+    Message,
+    RunController,
+    Stopped,
+    readout,
+)
+from motorbench.events import EventSink, Progress, TrialRow
+from motorbench.interfaces import DriveState
+from motorbench.procedure import Rig
+from motorbench.safety import BOTWHEEL_LIMITS
+from motorbench.sim import SimBench
+from motorbench.torque_constant import (
+    TorqueConstantSettings,
+    TorqueConstantTest,
+    Trial,
+)
+
+QUICK = TorqueConstantSettings(
+    levels_a=(-1.0, 0.0, 1.0), trials=1, settle_s=0.1, record_s=0.2, drop_s=0.1
+)
+
+
+class Unplugged(TorqueConstantTest):
+    def execute(self, rig: Rig, events: EventSink) -> list[Trial]:
+        raise RuntimeError("sensor unplugged")
+
+
+@pytest.fixture
+def controller(tmp_path: Path) -> Iterator[RunController]:
+    controller = RunController(tmp_path, BOTWHEEL_LIMITS)
+    yield controller
+    assert controller.close()  # no worker left behind
+
+
+def wait_for_end(
+    controller: RunController,
+) -> tuple[list[Message], Finished | Stopped]:
+    """Poll like the window's timer until the run says how it ended."""
+    messages: list[Message] = []
+    deadline_s = time.monotonic() + 10.0
+    while time.monotonic() < deadline_s:
+        messages += controller.poll()
+        if messages and isinstance(end := messages[-1], Finished | Stopped):
+            return messages, end
+        time.sleep(0.01)
+    raise AssertionError("the run didn't end")
+
+
+def outcome(folder: Path | None) -> str:
+    assert folder is not None
+    run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    text: str = run["outcome"]
+    return text
+
+
+def test_a_run_reports_its_data_then_its_result(
+    controller: RunController,
+) -> None:
+    controller.start(TorqueConstantTest(QUICK), SimBench())
+    messages, end = wait_for_end(controller)
+    assert sum(isinstance(m, TrialRow) for m in messages) == 3
+    assert sum(isinstance(m, Progress) for m in messages) == 3
+    assert isinstance(end, Finished)
+    assert end.headline.startswith("Kt = ")
+    assert outcome(end.folder) == "completed"
+
+
+def test_stop_ends_a_running_test_at_once(controller: RunController) -> None:
+    controller.start(TorqueConstantTest(), SimBench(speed=10.0))
+    deadline_s = time.monotonic() + 5.0
+    while controller.latest_reading() is None:  # the drive is enabled
+        assert time.monotonic() < deadline_s
+        time.sleep(0.01)
+    controller.stop()
+    _, end = wait_for_end(controller)
+    assert end == Stopped("STOP pressed", end.folder)
+    assert outcome(end.folder).startswith("stopped:")
+
+
+def test_only_one_test_runs_at_a_time(controller: RunController) -> None:
+    controller.start(TorqueConstantTest(), SimBench(speed=1.0))
+    with pytest.raises(RuntimeError, match="already running"):
+        controller.start(TorqueConstantTest(), SimBench())
+
+
+def test_a_safety_stop_gives_its_reason(controller: RunController) -> None:
+    controller.start(TorqueConstantTest(QUICK), SimBench(locked=False))
+    _, end = wait_for_end(controller)
+    assert isinstance(end, Stopped)
+    assert end.reason.startswith("speed")
+
+
+def test_an_error_in_a_test_is_reported(controller: RunController) -> None:
+    controller.start(Unplugged(QUICK), SimBench())
+    _, end = wait_for_end(controller)
+    assert isinstance(end, Stopped)
+    assert end.reason == "error: RuntimeError('sensor unplugged')"
+
+
+def test_latest_reading_is_what_the_safety_layer_saw(
+    controller: RunController,
+) -> None:
+    assert controller.latest_reading() is None
+    bench = SimBench()
+    controller.start(TorqueConstantTest(QUICK), bench)
+    wait_for_end(controller)
+    reading = controller.latest_reading()
+    assert reading is not None
+    assert reading.t_s == pytest.approx(bench.clock.now_s())
+
+
+def test_closing_stops_a_running_test(controller: RunController) -> None:
+    controller.start(TorqueConstantTest(), SimBench(speed=1.0))
+    assert controller.close()
+    _, end = wait_for_end(controller)
+    assert end == Stopped("window closed", end.folder)
+
+
+def test_stop_and_close_are_safe_before_any_run(
+    controller: RunController,
+) -> None:
+    controller.stop()  # STOP pressed with nothing running
+    assert controller.close()
+    assert controller.poll() == []
+
+
+def test_readout_shows_display_units() -> None:
+    state = DriveState(
+        t_s=0.0,
+        iq_a=4.999,
+        speed_rad_s=2.0 * math.pi,
+        angle_rad=0.0,
+        vbus_v=36.04,
+        temp_c=33.46,
+    )
+    assert readout(state) == {
+        "Current": "5.00 A",
+        "Speed": "60 rpm",
+        "Bus": "36.0 V",
+        "Temperature": "33.5 °C",
+    }

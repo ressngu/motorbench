@@ -61,6 +61,12 @@ def test_locked_rotor_tightens_only_the_speed_limit() -> None:
     assert limits == replace(BOTWHEEL_LIMITS, max_speed_rad_s=2.0)
 
 
+def test_headline_gives_kt_with_its_interval() -> None:
+    result = fit_torque_constant(line_trials(0.9, 0.02))
+    headline = TorqueConstantTest().headline(result)
+    assert headline == "Kt = 0.9000 ± 0.0000 N·m/A (95%), R² = 1.00000"
+
+
 def test_fit_recovers_a_known_line() -> None:
     result = fit_torque_constant(line_trials(0.9, 0.02))
     assert result.kt_nm_a == pytest.approx(0.9)

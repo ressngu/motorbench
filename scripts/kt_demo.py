@@ -18,18 +18,16 @@ from motorbench.torque_constant import TorqueConstantTest
 def main() -> None:
     """Run the test, print the result and say where it was saved."""
     bench = SimBench(seed=1)
+    test = TorqueConstantTest()
     result, folder = record_run(
-        TorqueConstantTest(),
+        test,
         bench.rig(),
         Path("runs"),
         rig_info=bench.describe(),
         limits=BOTWHEEL_LIMITS,
     )
     error_pct = 100 * (result.kt_nm_a / BOTWHEEL.kt_nm_a - 1)
-    print(
-        f"Kt = {result.kt_nm_a:.4f} ± {result.kt_ci95_nm_a:.4f} N·m/A (95%),"
-        f" R² = {result.r_squared:.5f}"
-    )
+    print(test.headline(result))
     print(f"True Kt = {BOTWHEEL.kt_nm_a} N·m/A, error {error_pct:+.2f}%")
     print(f"Saved to {folder}")
 

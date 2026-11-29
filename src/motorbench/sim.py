@@ -23,6 +23,7 @@ AI usage: drafted with Claude (Anthropic); reviewed and edited by me.
 """
 
 import math
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Literal
@@ -119,15 +120,26 @@ DEFAULT_MEASUREMENT = MeasurementParams()
 """Sensor settings used unless a test passes its own."""
 
 
+PACE_S = 0.02
+"""Simulated time between checks against the wall clock, when paced.
+
+Short enough for smooth live plots: the window redraws every 50 ms.
+"""
+
+
 class SimClock(Clock):
     """Simulated time that moves only when a procedure waits.
 
     Time is kept as a whole number of steps, so it never drifts the
-    way repeatedly adding 0.001 does.
+    way repeatedly adding 0.001 does. By default it runs as fast as
+    the computer can; with a speed, it keeps pace with real time.
     """
 
     def __init__(
-        self, step: Callable[[float], None], dt_s: float = 1e-3
+        self,
+        step: Callable[[float], None],
+        dt_s: float = 1e-3,
+        speed: float | None = None,
     ) -> None:
         """Create the clock.
 
@@ -135,16 +147,24 @@ class SimClock(Clock):
             step: Called once per step to advance the physics by
                 ``dt_s`` seconds.
             dt_s: Length of one step.
+            speed: Simulated seconds per real second, such as 1 for a
+                demo that looks like the real rig. None runs as fast as
+                possible, for tests.
 
         Raises:
-            ValueError: If ``dt_s`` isn't positive.
+            ValueError: If ``dt_s`` or ``speed`` isn't positive.
         """
         super().__init__()
         if dt_s <= 0.0:
             raise ValueError("dt_s must be positive")
+        if speed is not None and speed <= 0.0:
+            raise ValueError("speed must be positive")
         self._step = step
         self._dt_s = dt_s
         self._steps = 0
+        self._speed = speed
+        self._pace_steps = max(1, round(PACE_S / dt_s))
+        self._wall_start_s: float | None = None
 
     def now_s(self) -> float:
         """Return seconds since the run started."""
@@ -169,6 +189,24 @@ class SimClock(Clock):
             self._step(self._dt_s)
             if self.stop_requested:
                 raise RunStoppedError
+            if self._speed and self._steps % self._pace_steps == 0:
+                self._keep_pace(self._speed)
+
+    def _keep_pace(self, speed: float) -> None:
+        """Sleep until real time catches up with simulated time.
+
+        The sleep ends early if a stop is requested, so STOP still
+        acts at once.
+
+        Raises:
+            RunStoppedError: If a stop is requested while sleeping.
+        """
+        wall_s = time.perf_counter()
+        if self._wall_start_s is None:
+            self._wall_start_s = wall_s - self.now_s() / speed
+        ahead_s = self._wall_start_s + self.now_s() / speed - wall_s
+        if ahead_s > 0.0 and self._stop.wait(ahead_s):
+            raise RunStoppedError
 
 
 class SimMotor:
@@ -505,6 +543,7 @@ class SimBench:
         start_temp_c: float | None = None,
         seed: int = 0,
         dt_s: float = 1e-3,
+        speed: float | None = None,
     ) -> None:
         """Create the bench at rest, with the drive disabled.
 
@@ -519,6 +558,9 @@ class SimBench:
             seed: Seed for all measurement noise, so a run can be
                 repeated exactly.
             dt_s: Simulation step, which is also the sample period.
+            speed: Simulated seconds per real second; None runs as fast
+                as possible. It changes how long a run takes, not its
+                data.
         """
         self.motor = SimMotor(
             params,
@@ -539,7 +581,7 @@ class SimBench:
             "measurement": asdict(measurement),
         }
         drive_rng, sensor_rng = np.random.default_rng(seed).spawn(2)
-        self.clock = SimClock(self._step, dt_s)
+        self.clock = SimClock(self._step, dt_s, speed)
         self.drive = SimMotorDrive(
             self.motor, self.clock.now_s, drive_rng, measurement, dt_s
         )

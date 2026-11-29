@@ -1,0 +1,175 @@
+"""Runs tests for the window, one at a time, without Qt.
+
+Decision 004: the window calls ``start()``, ``stop()`` and ``poll()``.
+A worker thread runs the test and only writes to a queue, which the
+window empties with ``poll()`` every 50 ms, so the window never blocks
+(Lecture 19, slides 22-23). Nothing here imports Qt, so all of it can
+be tested without a display (Lecture 19, slide 16).
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import math
+import queue
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+from motorbench.events import Event, EventSink
+from motorbench.interfaces import DriveState
+from motorbench.procedure import Rig, TestProcedure
+from motorbench.run_folder import Run
+from motorbench.safety import SafetyLimits
+
+
+class Bench(Protocol):
+    """Where a run's devices come from: the simulator now, a rig later.
+
+    ``SimBench`` already has both methods.
+    """
+
+    def rig(self) -> Rig:
+        """Return the devices."""
+        ...
+
+    def describe(self) -> dict[str, object]:
+        """Return how to rebuild them, for ``run.json``."""
+        ...
+
+
+@dataclass(frozen=True)
+class Finished:
+    """The test completed."""
+
+    headline: str
+    folder: Path
+
+
+@dataclass(frozen=True)
+class Stopped:
+    """The test stopped early: STOP, a safety limit, or an error.
+
+    Attributes:
+        reason: Why, in words for the operator.
+        folder: The run folder, or None if it stopped before the
+            folder was made.
+    """
+
+    reason: str
+    folder: Path | None
+
+
+type Message = Event | Finished | Stopped
+"""What ``poll()`` returns: the test's events, then how it ended."""
+
+
+class _QueueSink(EventSink):
+    """Puts each event in the controller's thread-safe queue."""
+
+    def __init__(self, messages: queue.SimpleQueue[Message]) -> None:
+        self._messages = messages
+
+    def emit(self, event: Event) -> None:
+        """Queue the event for the window."""
+        self._messages.put(event)
+
+
+class RunController:
+    """Starts, stops and reports on one test at a time."""
+
+    def __init__(self, root: Path, limits: SafetyLimits) -> None:
+        """Create the controller, with no test running.
+
+        Args:
+            root: Folder for run folders, such as ``runs``.
+            limits: The motor's safety limits (decision 006).
+        """
+        self._root = root
+        self._limits = limits
+        self._messages: queue.SimpleQueue[Message] = queue.SimpleQueue()
+        self._run: Run[Any, Any] | None = None
+        self._thread: threading.Thread | None = None
+
+    @property
+    def running(self) -> bool:
+        """Whether a test is running."""
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self, procedure: TestProcedure[Any, Any], bench: Bench) -> None:
+        """Start a test in a worker thread and return at once.
+
+        Raises:
+            RuntimeError: If a test is already running.
+        """
+        if self.running:
+            raise RuntimeError("a test is already running")
+        run = Run(
+            procedure,
+            bench.rig(),
+            self._root,
+            rig_info=bench.describe(),
+            limits=self._limits,
+            sinks=(_QueueSink(self._messages),),
+        )
+        self._run = run
+        self._thread = threading.Thread(
+            target=self._work, args=(run,), name="test worker", daemon=True
+        )
+        self._thread.start()
+
+    def stop(self, reason: str = "STOP pressed") -> None:
+        """Stop the test at once: the drive first, then the worker."""
+        if self._run is not None:
+            self._run.stop(reason)
+
+    def poll(self) -> list[Message]:
+        """Return every message queued since the last poll."""
+        messages = []
+        while True:
+            try:
+                messages.append(self._messages.get_nowait())
+            except queue.Empty:
+                return messages
+
+    def latest_reading(self) -> DriveState | None:
+        """Return the drive's latest reading, or None before a run."""
+        return None if self._run is None else self._run.drive.last_reading
+
+    def close(self, timeout_s: float = 5.0) -> bool:
+        """Stop any test and wait for its worker, as the window closes.
+
+        Returns:
+            True if no worker is still running.
+        """
+        if self.running:
+            self.stop("window closed")
+        if self._thread is not None:
+            self._thread.join(timeout_s)
+        return not self.running
+
+    def _work(self, run: Run[Any, Any]) -> None:
+        """Run the test in the worker thread, then say how it ended."""
+        try:
+            result, folder = run.execute()
+        except Exception as error:
+            reason = run.drive.stop_reason or f"error: {error!r}"
+            self._messages.put(Stopped(reason, run.folder))
+        else:
+            headline = run.procedure.headline(result)
+            self._messages.put(Finished(headline, folder))
+
+
+def readout(state: DriveState) -> dict[str, str]:
+    """Format a reading for the window, in display units.
+
+    Units are converted here, at the boundary: the model stays in SI,
+    and people read rpm (Lecture 19, slide 19).
+    """
+    speed_rpm = state.speed_rad_s * 60.0 / (2.0 * math.pi)
+    return {
+        "Current": f"{state.iq_a:.2f} A",
+        "Speed": f"{speed_rpm:.0f} rpm",
+        "Bus": f"{state.vbus_v:.1f} V",
+        "Temperature": f"{state.temp_c:.1f} °C",
+    }
