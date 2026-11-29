@@ -20,6 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
+      # The window's tests need Qt's libraries and a display. Windows
+      # runners have both; Ubuntu gets them here (decision 004).
+      - name: Qt libraries and virtual display (Linux)
+        if: runner.os == 'Linux'
+        uses: pyvista/setup-headless-display-action@v5.2.0
+        with:
+          qt: true
+          pyvista: false
       - name: Install Python and locked dependencies
         run: uv sync --locked
       - name: Lint (ruff)

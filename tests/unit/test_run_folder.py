@@ -180,4 +180,4 @@ def test_stop_disables_the_drive_and_ends_the_run(tmp_path: Path) -> None:
     assert run.drive.stop_reason == "STOP pressed"
     assert run.folder is not None
     run_json = read_json(run.folder / "run.json")
-    assert run_json["outcome"] == "stopped: RunStoppedError()"
+    assert run_json["outcome"] == "stopped: STOP pressed"

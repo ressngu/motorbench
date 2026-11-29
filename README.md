@@ -16,6 +16,15 @@ The testing protocol is especially motivated by the following papers:
 1. Lee, U. H., Pan, C.-W., & Rouse, E. J. (2019). Empirical characterization of a high-performance exterior-rotor type brushless DC motor and drive. IEEE/RSJ IROS, 8018–8025.
 2. Torres Rodríguez, I. J., et al. (2026). Toward reproducible actuator characterization: a comprehensive framework for robotics applications. Actuators 15(6), 301. doi.org/10.3390/act15060301.
 
+## Running
+
+```
+uv run motorbench                   # open the window on the simulated bench
+uv run python scripts/kt_demo.py    # torque-constant test without the window
+```
+
+Each run is saved in `runs/` with its settings, raw data, results and plot.
+
 ## Development
 
 Requires [uv](https://docs.astral.sh/uv/). From the repository folder:

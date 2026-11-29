@@ -186,7 +186,9 @@ class Run[DataT, ResultT]:
             result = procedure.run(self._rig, FanOut(folder, *self._sinks))
             outcome = "completed"
         except Exception as error:
-            outcome = f"stopped: {error!r}"
+            # Why, in words: STOP, a safety limit, or else the error.
+            reason = self.drive.stop_reason or repr(error)
+            outcome = f"stopped: {reason}"
             raise
         finally:
             finished = datetime.now().astimezone()

@@ -21,6 +21,7 @@ from motorbench.controller import (
     Message,
     RunController,
     Stopped,
+    progress_text,
     readout,
 )
 from motorbench.events import EventSink, Progress, TrialRow
@@ -93,7 +94,7 @@ def test_stop_ends_a_running_test_at_once(controller: RunController) -> None:
     controller.stop()
     _, end = wait_for_end(controller)
     assert end == Stopped("STOP pressed", end.folder)
-    assert outcome(end.folder).startswith("stopped:")
+    assert outcome(end.folder) == "stopped: STOP pressed"
 
 
 def test_only_one_test_runs_at_a_time(controller: RunController) -> None:
@@ -173,3 +174,19 @@ def test_every_listed_test_describes_itself_for_the_window(
     assert test_type.method
     defaults = {row.name: row.value for row in test_type.params()}
     assert isinstance(test_type.from_params(defaults), test_type)
+
+
+@pytest.mark.parametrize(
+    ("done", "total", "elapsed_s", "text"),
+    [
+        (0, 55, 0.0, "0 of 55 trials"),
+        (1, 55, 10.0, "1 of 55 trials, about 9 min left"),
+        (54, 55, 540.0, "54 of 55 trials, about 10 s left"),
+        (55, 55, 550.0, "55 of 55 trials"),
+    ],
+)
+def test_progress_gives_the_trial_and_the_time_left(
+    done: int, total: int, elapsed_s: float, text: str
+) -> None:
+    # Decision 004: progress shows the trial and the time left.
+    assert progress_text(done, total, elapsed_s) == text
