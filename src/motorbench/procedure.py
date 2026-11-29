@@ -16,6 +16,7 @@ from typing import ClassVar
 
 from motorbench.events import NULL_SINK, EventSink
 from motorbench.interfaces import Clock, MotorDrive, TorqueSensor
+from motorbench.safety import SafetyLimits
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,18 @@ class TestProcedure[DataT, ResultT](ABC):
         finally:
             rig.drive.disable()
         return self.analyze(data)
+
+    def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
+        """Return this test's safety limits: the motor's, or stricter.
+
+        A hook with a default: most tests keep the motor's limits.
+        ``record_run()`` keeps the stricter of each, so a test can
+        tighten limits but never loosen them (decision 006).
+
+        Args:
+            limits: The motor's limits.
+        """
+        return limits
 
     @abstractmethod
     def settings_dict(self) -> dict[str, object]:

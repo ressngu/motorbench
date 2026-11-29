@@ -4,7 +4,8 @@ Implements decision 005. ``record_run()`` creates a folder named
 ``<date>_<time>_<test>``, writes the test conditions to ``run.json``,
 saves every event as it arrives, then adds ``summary.json`` and
 ``plot.png``. If the run crashes or is stopped, everything up to that
-point is already on disk, and ``run.json`` says how it ended.
+point is already on disk, and ``run.json`` says how it ended. Every
+recorded run goes through ``SafeDrive`` (decision 006).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -14,7 +15,7 @@ import json
 import platform
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import astuple, fields
+from dataclasses import asdict, astuple, fields, replace
 from datetime import datetime
 from pathlib import Path
 from typing import TextIO
@@ -31,6 +32,7 @@ from motorbench.events import (
 )
 from motorbench.interfaces import DriveState
 from motorbench.procedure import Rig, TestProcedure
+from motorbench.safety import SafeDrive, SafetyLimits
 
 CURRENT_CONVENTION = "ODrive: q-axis current equals the peak phase current"
 """Recorded in every run, since Kt depends on the current convention."""
@@ -118,26 +120,31 @@ def record_run[DataT, ResultT](
     root: Path,
     *,
     rig_info: Mapping[str, object],
+    limits: SafetyLimits,
     sinks: Sequence[EventSink] = (),
 ) -> tuple[ResultT, Path]:
-    """Run a procedure and save everything to a new run folder.
+    """Run a procedure safely and save everything to a new run folder.
 
     Args:
         procedure: The test to run.
         rig: The devices to run it on.
         root: Folder to create the run folder in, such as ``runs``.
         rig_info: Description of the rig, for ``run.json``.
+        limits: The motor's safety limits. The test may tighten them.
         sinks: Extra listeners, such as the GUI.
 
     Returns:
         The result, and the run folder's path.
     """
+    limits = limits.strictest(procedure.safety_limits(limits))
+    safe_rig = replace(rig, drive=SafeDrive(rig.drive, rig.clock, limits))
     started = datetime.now().astimezone()
     folder = RunFolder(root / f"{started:%Y-%m-%d_%H%M%S}_{procedure.name}")
     info: dict[str, object] = {
         "test": procedure.name,
         "settings": procedure.settings_dict(),
         "rig": dict(rig_info),
+        "limits": asdict(limits),
         "current_convention": CURRENT_CONVENTION,
         "motorbench_version": __version__,
         "git_commit": git_commit(),
@@ -147,7 +154,7 @@ def record_run[DataT, ResultT](
     folder.write_json("run.json", info)
     outcome = "interrupted"
     try:
-        result = procedure.run(rig, FanOut(folder, *sinks))
+        result = procedure.run(safe_rig, FanOut(folder, *sinks))
         outcome = "completed"
     except Exception as error:
         outcome = f"stopped: {error!r}"

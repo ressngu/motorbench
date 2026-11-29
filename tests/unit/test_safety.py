@@ -1,0 +1,261 @@
+"""Unit tests for the safety layer (decision 006).
+
+The wrapped drive is a mock that reports injected readings: faults we
+would never create on the real machine (Lecture 17, slides 9-10).
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import math
+import threading
+from dataclasses import replace
+from unittest.mock import Mock
+
+import pytest
+
+from motorbench.interfaces import DriveState, MotorDrive
+from motorbench.safety import (
+    BOTWHEEL_LIMITS,
+    SafeDrive,
+    SafetyLimits,
+    SafetyStopError,
+)
+from motorbench.sim import SimClock
+
+READ_EVERY_S = 0.1
+"""How often the procedures read the drive."""
+
+NORMAL = {
+    "iq_a": 0.0,
+    "speed_rad_s": 0.0,
+    "angle_rad": 0.0,
+    "vbus_v": 36.0,
+    "temp_c": 25.0,
+}
+
+type Setup = tuple[SafeDrive, Mock, SimClock]
+
+
+def report(drive: Mock, clock: SimClock, **values: float) -> None:
+    """Make the mock drive report these values, with the time."""
+    fields = NORMAL | values
+    drive.read_state.side_effect = lambda: DriveState(
+        t_s=clock.now_s(), **fields
+    )
+
+
+def setup(**values: float) -> Setup:
+    """Wrap a mock drive that reports normal values, except these."""
+    clock = SimClock(lambda dt_s: None, dt_s=0.01)
+    drive = Mock(spec=MotorDrive)
+    report(drive, clock, **values)
+    return SafeDrive(drive, clock, BOTWHEEL_LIMITS), drive, clock
+
+
+def hold(setup: Setup, iq_a: float, duration_s: float) -> None:
+    """Report a current for a while, reading as often as a test does."""
+    safe, drive, clock = setup
+    report(drive, clock, iq_a=iq_a)
+    for _ in range(round(duration_s / READ_EVERY_S)):
+        clock.wait(READ_EVERY_S)
+        safe.read_state()
+
+
+def seconds_until_stop(setup: Setup, iq_a: float) -> float:
+    """Hold a current until I^2*t stops the drive; return how long."""
+    clock = setup[2]
+    start_s = clock.now_s()
+    with pytest.raises(SafetyStopError, match="too long"):
+        hold(setup, iq_a, 60.0)
+    return clock.now_s() - start_s
+
+
+# Commands
+
+
+@pytest.mark.parametrize("iq_a", [15.1, -15.1, math.nan])
+def test_current_command_above_peak_is_never_sent(iq_a: float) -> None:
+    # Lecture 18, slide 16: a rejected command leaves the arm unchanged.
+    safe, drive, _ = setup()
+    safe.enable()
+    with pytest.raises(SafetyStopError, match="current command"):
+        safe.set_current(iq_a)
+    drive.set_current.assert_not_called()
+    drive.disable.assert_called_once()
+
+
+@pytest.mark.parametrize("speed_rad_s", [-30.1, math.nan])
+def test_speed_command_above_limit_is_never_sent(speed_rad_s: float) -> None:
+    safe, drive, _ = setup()
+    safe.enable()
+    with pytest.raises(SafetyStopError, match="speed command"):
+        safe.set_velocity(speed_rad_s)
+    drive.set_velocity.assert_not_called()
+
+
+# Readings
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ({"temp_c": 100.1}, "temperature"),
+        ({"speed_rad_s": -30.1}, "speed"),
+        ({"vbus_v": 31.9}, "bus voltage"),
+        ({"vbus_v": 40.1}, "bus voltage"),
+        ({"temp_c": math.nan}, "NaN"),  # a dead thermistor
+        ({"iq_a": math.nan}, "NaN"),
+    ],
+)
+def test_reading_out_of_limits_stops_the_drive(
+    fault: dict[str, float], message: str
+) -> None:
+    safe, drive, clock = setup()
+    safe.enable()
+    report(drive, clock, **fault)
+    with pytest.raises(SafetyStopError, match=message):
+        safe.read_state()
+    drive.disable.assert_called_once()
+
+
+def test_values_at_the_limits_are_allowed() -> None:
+    safe, drive, clock = setup(temp_c=100.0, speed_rad_s=30.0, vbus_v=40.0)
+    safe.enable()
+    safe.set_current(-15.0)
+    safe.set_velocity(30.0)
+    safe.read_state()
+    report(drive, clock, vbus_v=32.0)
+    safe.read_state()
+    assert safe.stop_reason is None
+
+
+def test_hot_motor_is_not_enabled() -> None:
+    # Back-to-back runs: still hot from the last one.
+    safe, drive, _ = setup(temp_c=100.1)
+    with pytest.raises(SafetyStopError, match="temperature"):
+        safe.enable()
+    drive.enable.assert_not_called()
+
+
+# Current over time (I^2*t)
+
+
+@pytest.mark.parametrize(
+    ("iq_a", "allowed_s"), [(15.0, 3.0), (-10.0, 8.0), (7.0, 25.0)]
+)
+def test_i2t_allows_the_rated_time_above_continuous(
+    iq_a: float, allowed_s: float
+) -> None:
+    # Copley's method with ODrive's ratings: (15^2 - 5^2) * 3 s.
+    rig = setup(iq_a=iq_a)
+    rig[0].enable()
+    stopped_s = seconds_until_stop(rig, iq_a)
+    # Never early, and at most one reading late.
+    assert allowed_s - 1e-9 < stopped_s < allowed_s + READ_EVERY_S + 1e-9
+
+
+def test_i2t_never_stops_the_continuous_current() -> None:
+    rig = setup(iq_a=5.0)
+    rig[0].enable()
+    hold(rig, 5.0, 600.0)
+    assert rig[0].stop_reason is None
+
+
+def test_i2t_drains_below_the_continuous_current() -> None:
+    rig = setup(iq_a=15.0)
+    rig[0].enable()
+    hold(rig, 15.0, 2.5)  # 500 of 600 A^2*s
+    hold(rig, 0.0, 20.0)  # drains 25 A^2 each second
+    hold(rig, 15.0, 2.5)  # would stop if nothing had drained
+    assert rig[0].stop_reason is None
+
+
+def test_i2t_does_not_bank_time_below_zero() -> None:
+    rig = setup()
+    rig[0].enable()
+    hold(rig, 0.0, 60.0)
+    # 3 s, plus one reading to see the new current, plus one late
+    assert seconds_until_stop(rig, 15.0) < 3.0 + 2 * READ_EVERY_S + 1e-9
+
+
+def test_no_current_counts_while_disabled() -> None:
+    rig = setup(iq_a=10.0)
+    safe, drive, clock = rig
+    safe.enable()
+    hold(rig, 10.0, 5.0)  # 375 of 600 A^2*s
+    safe.disable()
+    clock.wait(60.0)  # cooling, with no readings
+    report(drive, clock, iq_a=0.0)
+    safe.enable()
+    assert safe.stop_reason is None
+
+
+def test_lower_continuous_current_is_stricter() -> None:
+    # Why strictest() takes the smaller continuous current.
+    def allowed_s(limits: SafetyLimits, iq_a: float) -> float:
+        excess_a2 = iq_a**2 - limits.continuous_current_a**2
+        return limits.i2t_budget_a2s / excess_a2
+
+    lower = replace(BOTWHEEL_LIMITS, continuous_current_a=4.0)
+    for iq_a in (6.0, 10.0, 14.9):
+        assert allowed_s(lower, iq_a) < allowed_s(BOTWHEEL_LIMITS, iq_a)
+
+
+# Time between calls
+
+
+def test_long_gap_between_calls_stops_an_enabled_drive() -> None:
+    safe, _, clock = setup()
+    clock.wait(10.0)  # gaps don't matter while disabled
+    safe.enable()
+    clock.wait(0.4)
+    safe.read_state()
+    clock.wait(0.6)
+    with pytest.raises(SafetyStopError, match=r"no drive call for 0\.60 s"):
+        safe.read_state()
+
+
+# The latch
+
+
+def test_after_a_stop_only_disable_and_reads_go_through() -> None:
+    # Like an E-stop: stopped operations can't restart until reset
+    # (ISO 13850, 4.1.1). Here, reset means starting a new run.
+    safe, drive, _ = setup(temp_c=101.0)
+    with pytest.raises(SafetyStopError):
+        safe.enable()
+    with pytest.raises(SafetyStopError, match="stopped earlier"):
+        safe.enable()
+    with pytest.raises(SafetyStopError, match="stopped earlier"):
+        safe.set_current(1.0)
+    with pytest.raises(SafetyStopError, match="stopped earlier"):
+        safe.set_velocity(1.0)
+    safe.disable()
+    safe.read_state()
+    drive.enable.assert_not_called()
+    drive.set_current.assert_not_called()
+    drive.set_velocity.assert_not_called()
+
+
+def test_stop_from_another_thread_latches() -> None:
+    # The GUI's STOP will call stop() from its own thread.
+    safe, drive, _ = setup()
+    safe.enable()
+    gui = threading.Thread(target=safe.stop, args=("STOP pressed",))
+    gui.start()
+    gui.join()
+    drive.disable.assert_called_once()
+    with pytest.raises(SafetyStopError, match="STOP pressed"):
+        safe.set_current(1.0)
+    safe.stop("pressed again")
+    assert safe.stop_reason == "STOP pressed"  # the first reason is kept
+
+
+# Combining limits
+
+
+def test_strictest_keeps_the_stricter_of_each_limit() -> None:
+    looser = replace(BOTWHEEL_LIMITS, max_temp_c=150.0, min_bus_v=20.0)
+    tighter = replace(BOTWHEEL_LIMITS, max_speed_rad_s=2.0, max_bus_v=38.0)
+    assert BOTWHEEL_LIMITS.strictest(looser) == BOTWHEEL_LIMITS
+    assert BOTWHEEL_LIMITS.strictest(tighter) == tighter
