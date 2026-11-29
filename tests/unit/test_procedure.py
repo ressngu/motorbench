@@ -71,3 +71,13 @@ def test_run_disables_the_drive_when_the_test_fails() -> None:
 
 def test_tests_keep_the_motors_limits_by_default() -> None:
     assert Passing().safety_limits(BOTWHEEL_LIMITS) == BOTWHEEL_LIMITS
+
+
+def test_headline_lists_the_summary_by_default() -> None:
+    class Summarized(Passing):
+        def summary(self, result: str) -> dict[str, float]:
+            return {"kt_nm_a": 0.951234, "r_squared": 0.99999}
+
+    assert (
+        Summarized().headline("") == "kt_nm_a = 0.951234, r_squared = 0.99999"
+    )

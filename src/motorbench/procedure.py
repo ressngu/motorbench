@@ -84,6 +84,17 @@ class TestProcedure[DataT, ResultT](ABC):
     def summary(self, result: ResultT) -> dict[str, float]:
         """Return the headline numbers of a result."""
 
+    def headline(self, result: ResultT) -> str:
+        """Return the result in one line, for the window.
+
+        A hook with a default: the summary's values.
+
+        Args:
+            result: Output of ``analyze()``.
+        """
+        values = self.summary(result).items()
+        return ", ".join(f"{name} = {value:.6g}" for name, value in values)
+
     @abstractmethod
     def plot(self, result: ResultT, path: Path) -> None:
         """Save a plot of a result to ``path``."""

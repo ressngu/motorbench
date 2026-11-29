@@ -7,6 +7,8 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import dataclasses
 import math
+import threading
+import time
 
 import numpy as np
 import pytest
@@ -57,6 +59,28 @@ def test_clock_rejects_bad_durations() -> None:
         SimClock(lambda dt_s: None, dt_s=0.0)
     with pytest.raises(ValueError, match="negative"):
         SimClock(lambda dt_s: None).wait(-1.0)
+    with pytest.raises(ValueError, match="speed must be positive"):
+        SimClock(lambda dt_s: None, speed=0.0)
+
+
+def test_speed_keeps_pace_with_real_time() -> None:
+    clock = SimClock(lambda dt_s: None, speed=20.0)
+    start_s = time.perf_counter()
+    clock.wait(1.0)
+    # 1 s at 20x is 50 ms, less the first 20 ms step, which sets the
+    # reference.
+    assert time.perf_counter() - start_s >= 0.98 / 20.0
+    assert clock.now_s() == pytest.approx(1.0)
+
+
+def test_stop_ends_a_paced_wait_at_once() -> None:
+    # Slow motion, so each pacing sleep is 2 s: STOP must cut it short.
+    clock = SimClock(lambda dt_s: None, speed=0.01)
+    threading.Timer(0.05, clock.request_stop).start()
+    start_s = time.perf_counter()
+    with pytest.raises(RunStoppedError):
+        clock.wait(10.0)
+    assert time.perf_counter() - start_s < 1.0  # not the full 10 s
 
 
 def test_clock_stops_at_the_step_where_stop_was_requested() -> None:

@@ -119,6 +119,7 @@ class SafeDrive(MotorDrive):
         self._i2t_a2s = 0.0
         self._held_iq_a = 0.0
         self._held_since_s: float | None = None
+        self._last_reading: DriveState | None = None
 
     def enable(self) -> None:
         """Enable the drive, unless a reading is already out of limits.
@@ -202,6 +203,16 @@ class SafeDrive(MotorDrive):
             self._disable()
 
     @property
+    def last_reading(self) -> DriveState | None:
+        """The latest reading, or None before the first.
+
+        Safe to read from another thread: the window shows it, so the
+        operator sees the same numbers the limits are checked against.
+        """
+        with self._lock:
+            return self._last_reading
+
+    @property
     def stop_reason(self) -> str | None:
         """Why the drive was stopped, or None if it is still running."""
         return self._stop_reason
@@ -239,6 +250,7 @@ class SafeDrive(MotorDrive):
         state = self._drive.read_state()
         self._add_i2t(state.t_s)
         self._held_iq_a = state.iq_a
+        self._last_reading = state
         return state
 
     def _add_i2t(self, now_s: float) -> None:

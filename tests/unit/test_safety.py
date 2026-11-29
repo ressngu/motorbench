@@ -259,3 +259,15 @@ def test_strictest_keeps_the_stricter_of_each_limit() -> None:
     tighter = replace(BOTWHEEL_LIMITS, max_speed_rad_s=2.0, max_bus_v=38.0)
     assert BOTWHEEL_LIMITS.strictest(looser) == BOTWHEEL_LIMITS
     assert BOTWHEEL_LIMITS.strictest(tighter) == tighter
+
+
+# What the window shows
+
+
+def test_last_reading_is_the_one_checked() -> None:
+    safe, _, clock = setup(temp_c=30.0)
+    assert safe.last_reading is None
+    safe.enable()
+    clock.wait(0.1)
+    reading = safe.read_state()
+    assert safe.last_reading is reading
