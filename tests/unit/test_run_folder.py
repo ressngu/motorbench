@@ -14,7 +14,14 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from motorbench.events import DriveStates, Progress, TorqueSamples, TrialRow
+from motorbench.events import (
+    DriveStates,
+    EventSink,
+    Progress,
+    TorqueSamples,
+    TrialRow,
+    VoltageSamples,
+)
 from motorbench.interfaces import (
     Clock,
     DriveState,
@@ -22,11 +29,12 @@ from motorbench.interfaces import (
     RunStoppedError,
     TorqueSensor,
     TorqueSeries,
+    VoltageSeries,
 )
-from motorbench.procedure import Rig
+from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.run_folder import Run, RunFolder, git_commit, record_run
-from motorbench.safety import BOTWHEEL_LIMITS, SafetyLimits
-from motorbench.sim import SimBench
+from motorbench.safety import BOTWHEEL_LIMITS, SafetyLimits, SafetyStopError
+from motorbench.sim import SimBench, SimClock
 from motorbench.torque_constant import (
     TorqueConstantSettings,
     TorqueConstantTest,
@@ -67,6 +75,18 @@ def test_events_are_saved_as_csv_rows(tmp_path: Path) -> None:
         ["1.0", "0.95"],
     ]
     assert len(list(path.iterdir())) == 3  # Progress isn't saved
+
+
+def test_voltage_samples_are_saved_as_csv_rows(tmp_path: Path) -> None:
+    folder = RunFolder(tmp_path / "run")
+    series = VoltageSeries(np.array([0.0, 0.0001]), np.array([1.5, -2.0]))
+    folder.emit(VoltageSamples(series))
+    folder.close()
+    assert read_csv(tmp_path / "run" / "voltage_samples.csv") == [
+        ["t_s", "voltage_v"],
+        ["0.0", "1.5"],
+        ["0.0001", "-2.0"],
+    ]
 
 
 def test_trial_rows_must_keep_the_same_columns(tmp_path: Path) -> None:
@@ -181,3 +201,143 @@ def test_stop_disables_the_drive_and_ends_the_run(tmp_path: Path) -> None:
     assert run.folder is not None
     run_json = read_json(run.folder / "run.json")
     assert run_json["outcome"] == "stopped: STOP pressed"
+
+
+# A driven rig: two drives (decision 007)
+
+ABSORBER_LIMITS = replace(BOTWHEEL_LIMITS, peak_current_a=40.0)
+"""Limits for a made-up absorber, different from the motor's."""
+
+
+class SpinsAtSpeed(TestProcedure[float, float]):
+    """Spins the motor with the absorber, as the back-EMF test will."""
+
+    name = "spins"
+    title = "Spins"
+    method = "Absorber at 10 rad/s"
+    configuration = Configuration.DRIVEN
+
+    def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
+        return replace(limits, max_speed_rad_s=23.0)
+
+    def settings_dict(self) -> dict[str, object]:
+        return {}
+
+    def execute(self, rig: Rig, events: EventSink) -> float:
+        assert rig.absorber is not None
+        rig.absorber.enable()
+        rig.absorber.set_velocity(10.0)
+        rig.clock.wait(0.1)
+        return rig.absorber.read_state().speed_rad_s
+
+    def analyze(self, data: float) -> float:
+        return data
+
+    def summary(self, result: float) -> dict[str, float]:
+        return {"speed_rad_s": result}
+
+    def plot(self, result: float, path: Path) -> None:
+        path.write_bytes(b"")
+
+
+def driven_rig(speed_rad_s: float) -> tuple[Rig, Mock, Mock]:
+    """A driven rig of mocks; both drives report this shaft speed."""
+    clock = SimClock(lambda dt_s: None, dt_s=0.01)
+    motor, absorber = Mock(spec=MotorDrive), Mock(spec=MotorDrive)
+    for drive in (motor, absorber):
+        drive.read_state.side_effect = lambda: DriveState(
+            clock.now_s(), 0.0, speed_rad_s, 0.0, 36.0, 25.0
+        )
+    rig = Rig(
+        drive=motor,
+        torque=Mock(spec=TorqueSensor),
+        clock=clock,
+        configuration=Configuration.DRIVEN,
+        absorber=absorber,
+    )
+    return rig, motor, absorber
+
+
+def test_the_absorber_runs_within_its_own_limits_tightened_by_the_test(
+    tmp_path: Path,
+) -> None:
+    rig, motor, absorber = driven_rig(10.0)
+    result, path = record_run(
+        SpinsAtSpeed(),
+        rig,
+        tmp_path,
+        rig_info={},
+        limits=BOTWHEEL_LIMITS,
+        absorber_limits=ABSORBER_LIMITS,
+    )
+    assert result == 10.0
+    run_json = read_json(path / "run.json")
+    assert run_json["configuration"] == "driven"
+    assert run_json["absorber_limits"] == asdict(
+        replace(ABSORBER_LIMITS, max_speed_rad_s=23.0)
+    )
+    absorber.set_velocity.assert_called_once_with(10.0)
+    motor.disable.assert_called()
+    absorber.disable.assert_called()
+
+
+def test_an_absorber_above_the_tests_speed_stops_both_drives(
+    tmp_path: Path,
+) -> None:
+    # The motor's drive is off, so its readings aren't checked: the
+    # absorber's limits guard the shaft (decision 007).
+    rig, motor, _ = driven_rig(24.0)
+    with pytest.raises(SafetyStopError, match=r"absorber: speed 24\.00"):
+        record_run(
+            SpinsAtSpeed(),
+            rig,
+            tmp_path,
+            rig_info={},
+            limits=BOTWHEEL_LIMITS,
+            absorber_limits=ABSORBER_LIMITS,
+        )
+    motor.disable.assert_called()
+    [path] = tmp_path.iterdir()
+    outcome = read_json(path / "run.json")["outcome"]
+    assert outcome == "stopped: absorber: speed 24.00 rad/s is above 23 rad/s"
+
+
+def test_a_run_needs_limits_for_the_absorber(tmp_path: Path) -> None:
+    rig, _, _ = driven_rig(10.0)
+    with pytest.raises(ValueError, match="no limits"):
+        Run(SpinsAtSpeed(), rig, tmp_path, rig_info={}, limits=BOTWHEEL_LIMITS)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_wrong_rig_is_refused_before_a_folder_is_made(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValueError, match="needs the rig driven, but it is"):
+        Run(
+            SpinsAtSpeed(),
+            SimBench().rig(),
+            tmp_path,
+            rig_info={},
+            limits=BOTWHEEL_LIMITS,
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_stop_disables_both_drives(tmp_path: Path) -> None:
+    rig, motor, absorber = driven_rig(10.0)
+    run = Run(
+        SpinsAtSpeed(),
+        rig,
+        tmp_path,
+        rig_info={},
+        limits=BOTWHEEL_LIMITS,
+        absorber_limits=ABSORBER_LIMITS,
+    )
+    run.stop("STOP pressed")
+    motor.disable.assert_called_once()
+    absorber.disable.assert_called_once()
+    with pytest.raises(SafetyStopError, match="stopped earlier: STOP"):
+        run.execute()
+    assert run.folder is not None
+    outcome = read_json(run.folder / "run.json")["outcome"]
+    assert outcome == "stopped: STOP pressed"

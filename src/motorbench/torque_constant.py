@@ -38,7 +38,7 @@ from motorbench.params import (
     param_fields,
     with_params,
 )
-from motorbench.procedure import LivePlot, Rig, TestProcedure
+from motorbench.procedure import Configuration, LivePlot, Rig, TestProcedure
 from motorbench.safety import SafetyLimits
 
 TARE_WAIT_S = 1.0
@@ -167,6 +167,7 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
         x_label="Current (A)",
         y_label="Torque (N·m)",
     )
+    configuration = Configuration.LOCKED
 
     def __init__(
         self, settings: TorqueConstantSettings = DEFAULT_SETTINGS

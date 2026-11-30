@@ -30,10 +30,11 @@ from motorbench.events import (
     Progress,
     TorqueSamples,
     TrialRow,
+    VoltageSamples,
 )
 from motorbench.interfaces import DriveState
 from motorbench.procedure import Rig, TestProcedure
-from motorbench.safety import SafeDrive, SafetyLimits
+from motorbench.safety import SafeDrive, SafetyLatch, SafetyLimits
 
 CURRENT_CONVENTION = "ODrive: q-axis current equals the peak phase current"
 """Recorded in every run, since Kt depends on the current convention."""
@@ -66,6 +67,16 @@ class RunFolder(EventSink):
                     zip(
                         series.t_s.tolist(),
                         series.torque_nm.tolist(),
+                        strict=True,
+                    ),
+                )
+            case VoltageSamples(series):
+                self._append(
+                    "voltage_samples.csv",
+                    ("t_s", "voltage_v"),
+                    zip(
+                        series.t_s.tolist(),
+                        series.voltage_v.tolist(),
                         strict=True,
                     ),
                 )
@@ -124,7 +135,12 @@ class Run[DataT, ResultT]:
     Attributes:
         procedure: The test.
         limits: The limits in force: the motor's, tightened by the test.
-        drive: The protected drive. The window shows its last reading.
+        absorber_limits: The absorber's limits in force, or None if
+            the rig has no absorber.
+        drive: The motor's protected drive. The window shows its last
+            reading.
+        latch: Shared by the run's drives: a trip in one, or STOP,
+            disables them all (decision 007).
         folder: The run folder, once ``execute()`` has made it.
     """
 
@@ -136,6 +152,7 @@ class Run[DataT, ResultT]:
         *,
         rig_info: Mapping[str, object],
         limits: SafetyLimits,
+        absorber_limits: SafetyLimits | None = None,
         sinks: Sequence[EventSink] = (),
     ) -> None:
         """Prepare the run. Nothing moves until ``execute()``.
@@ -147,13 +164,40 @@ class Run[DataT, ResultT]:
             rig_info: Description of the rig, for ``run.json``.
             limits: The motor's safety limits. The test may tighten
                 them (decision 006).
+            absorber_limits: The absorber's safety limits, needed if
+                the rig has one. The test may tighten them too.
             sinks: Extra listeners, such as the GUI.
+
+        Raises:
+            ValueError: If the rig isn't set up for the test, or has an
+                absorber but no limits for it. No folder is made.
         """
+        procedure.check_rig(rig)
         self.procedure = procedure
         self.limits = limits.strictest(procedure.safety_limits(limits))
-        self.drive = SafeDrive(rig.drive, rig.clock, self.limits)
+        self.latch = SafetyLatch()
+        self.drive = SafeDrive(
+            rig.drive, rig.clock, self.limits, latch=self.latch
+        )
+        self.absorber_limits: SafetyLimits | None = None
+        absorber: SafeDrive | None = None
+        if rig.absorber is not None:
+            if absorber_limits is None:
+                raise ValueError(
+                    "The rig has an absorber but no limits for it."
+                )
+            self.absorber_limits = absorber_limits.strictest(
+                procedure.absorber_safety_limits(absorber_limits)
+            )
+            absorber = SafeDrive(
+                rig.absorber,
+                rig.clock,
+                self.absorber_limits,
+                latch=self.latch,
+                name="absorber",
+            )
         self.folder: Path | None = None
-        self._rig = replace(rig, drive=self.drive)
+        self._rig = replace(rig, drive=self.drive, absorber=absorber)
         self._root = root
         self._rig_info = dict(rig_info)
         self._sinks = tuple(sinks)
@@ -173,7 +217,13 @@ class Run[DataT, ResultT]:
             "test": procedure.name,
             "settings": procedure.settings_dict(),
             "rig": self._rig_info,
+            "configuration": self._rig.configuration,
             "limits": asdict(self.limits),
+            "absorber_limits": (
+                None
+                if self.absorber_limits is None
+                else asdict(self.absorber_limits)
+            ),
             "current_convention": CURRENT_CONVENTION,
             "motorbench_version": __version__,
             "git_commit": git_commit(),
@@ -187,7 +237,7 @@ class Run[DataT, ResultT]:
             outcome = "completed"
         except Exception as error:
             # Why, in words: STOP, a safety limit, or else the error.
-            reason = self.drive.stop_reason or repr(error)
+            reason = self.latch.reason or repr(error)
             outcome = f"stopped: {reason}"
             raise
         finally:
@@ -203,10 +253,10 @@ class Run[DataT, ResultT]:
     def stop(self, reason: str) -> None:
         """Stop the run now. Safe to call from another thread.
 
-        Disables the drive and latches it first, then ends the test's
+        Disables every drive and latches first, then ends the test's
         current wait, so the test finishes within milliseconds.
         """
-        self.drive.stop(reason)
+        self.latch.trip(reason)
         self._rig.clock.request_stop()
 
 
@@ -217,6 +267,7 @@ def record_run[DataT, ResultT](
     *,
     rig_info: Mapping[str, object],
     limits: SafetyLimits,
+    absorber_limits: SafetyLimits | None = None,
     sinks: Sequence[EventSink] = (),
 ) -> tuple[ResultT, Path]:
     """Run a procedure safely and save everything to a new run folder.
@@ -227,7 +278,13 @@ def record_run[DataT, ResultT](
         The result, and the run folder's path.
     """
     run = Run(
-        procedure, rig, root, rig_info=rig_info, limits=limits, sinks=sinks
+        procedure,
+        rig,
+        root,
+        rig_info=rig_info,
+        limits=limits,
+        absorber_limits=absorber_limits,
+        sinks=sinks,
     )
     return run.execute()
 
