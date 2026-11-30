@@ -12,13 +12,19 @@ from unittest.mock import Mock
 import pytest
 
 from motorbench.events import EventSink, ListSink, Progress
-from motorbench.interfaces import Clock, MotorDrive, TorqueSensor
-from motorbench.procedure import Rig, TestProcedure
+from motorbench.interfaces import (
+    Clock,
+    MotorDrive,
+    TorqueSensor,
+    VoltageSensor,
+)
+from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.safety import BOTWHEEL_LIMITS
 
 
 class Passing(TestProcedure[int, str]):
     name = "passing"
+    title = "Passing"
 
     def settings_dict(self) -> dict[str, object]:
         return {}
@@ -44,9 +50,29 @@ class Failing(Passing):
         raise RuntimeError("sensor unplugged")
 
 
+class SpinsTheMotor(Passing):
+    """Set up like the back-EMF test: driven, reading the voltage."""
+
+    name = "spins"
+    title = "Back-EMF"
+    configuration = Configuration.DRIVEN
+    needs_voltage = True
+
+
 def make_rig(drive: Mock) -> Rig:
     return Rig(
         drive=drive, torque=Mock(spec=TorqueSensor), clock=Mock(spec=Clock)
+    )
+
+
+def driven_rig(drive: Mock, absorber: Mock, *, voltage: bool = True) -> Rig:
+    return Rig(
+        drive=drive,
+        torque=Mock(spec=TorqueSensor),
+        clock=Mock(spec=Clock),
+        configuration=Configuration.DRIVEN,
+        absorber=absorber,
+        voltage=Mock(spec=VoltageSensor) if voltage else None,
     )
 
 
@@ -89,3 +115,64 @@ def test_tests_have_no_parameters_or_live_plot_by_default() -> None:
     assert Passing.live_plot is None
     with pytest.raises(ValueError, match="'trials' is not a parameter"):
         Passing.from_params({"trials": 5})
+
+
+# The rig's configuration (decision 007)
+
+
+def test_run_disables_both_drives_even_if_one_fails() -> None:
+    drive, absorber = Mock(spec=MotorDrive), Mock(spec=MotorDrive)
+    drive.disable.side_effect = RuntimeError("no answer from the drive")
+    with pytest.raises(RuntimeError, match="no answer"):
+        SpinsTheMotor().run(driven_rig(drive, absorber))
+    absorber.disable.assert_called_once()
+
+
+def test_a_driven_rig_needs_its_absorber() -> None:
+    with pytest.raises(ValueError, match="needs an absorber"):
+        Rig(
+            drive=Mock(spec=MotorDrive),
+            torque=Mock(spec=TorqueSensor),
+            clock=Mock(spec=Clock),
+            configuration=Configuration.DRIVEN,
+        )
+
+
+def test_only_a_driven_rig_has_the_absorber_coupled() -> None:
+    with pytest.raises(ValueError, match="this one is locked"):
+        Rig(
+            drive=Mock(spec=MotorDrive),
+            torque=Mock(spec=TorqueSensor),
+            clock=Mock(spec=Clock),
+            absorber=Mock(spec=MotorDrive),
+        )
+
+
+def test_an_unknown_configuration_is_refused() -> None:
+    with pytest.raises(ValueError, match="sideways"):
+        Configuration("sideways")
+
+
+def test_run_refuses_a_rig_set_up_for_another_test() -> None:
+    # Lecture 18, slide 21: validate inputs in one place, before
+    # anything moves.
+    drive, absorber = Mock(spec=MotorDrive), Mock(spec=MotorDrive)
+    with pytest.raises(
+        ValueError, match="Passing needs the rig locked, but it is driven"
+    ):
+        Passing().run(driven_rig(drive, absorber))
+    assert drive.mock_calls == []
+    assert absorber.mock_calls == []
+
+
+def test_run_refuses_a_rig_without_the_voltage_it_needs() -> None:
+    rig = driven_rig(
+        Mock(spec=MotorDrive), Mock(spec=MotorDrive), voltage=False
+    )
+    with pytest.raises(ValueError, match="no voltage sensor"):
+        SpinsTheMotor().run(rig)
+
+
+def test_tests_keep_the_absorbers_limits_by_default() -> None:
+    limits = Passing().absorber_safety_limits(BOTWHEEL_LIMITS)
+    assert limits == BOTWHEEL_LIMITS

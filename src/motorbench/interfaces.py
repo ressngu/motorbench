@@ -63,6 +63,28 @@ class TorqueSeries:
             raise ValueError("t_s and torque_nm must have the same shape")
 
 
+@dataclass(frozen=True, eq=False)
+class VoltageSeries:
+    """Raw voltage samples from a voltage sensor (decision 007).
+
+    Attributes:
+        t_s: Sample times, from the run's clock.
+        voltage_v: Voltage at each sample time.
+    """
+
+    t_s: NDArray[np.float64]
+    voltage_v: NDArray[np.float64]
+
+    def __post_init__(self) -> None:
+        """Check that every sample has a time.
+
+        Raises:
+            ValueError: If the two arrays have different shapes.
+        """
+        if self.t_s.shape != self.voltage_v.shape:
+            raise ValueError("t_s and voltage_v must have the same shape")
+
+
 class MotorDrive(ABC):
     """A motor drive: the motor under test's, or the absorber's."""
 
@@ -99,6 +121,21 @@ class TorqueSensor(ABC):
 
     @abstractmethod
     def read_block(self, duration_s: float) -> TorqueSeries:
+        """Return the samples from the last ``duration_s`` seconds.
+
+        Doesn't wait: only ``Clock.wait()`` lets time pass.
+        """
+
+
+class VoltageSensor(ABC):
+    """A voltage sensor that buffers timestamped samples.
+
+    On the rig, the Analog Discovery 3 measuring the motor's
+    line-to-line voltage through a probe (decision 007).
+    """
+
+    @abstractmethod
+    def read_block(self, duration_s: float) -> VoltageSeries:
         """Return the samples from the last ``duration_s`` seconds.
 
         Doesn't wait: only ``Clock.wait()`` lets time pass.

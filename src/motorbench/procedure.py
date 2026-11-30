@@ -8,7 +8,9 @@ That's the template method pattern from Lecture 18.
 
 Each test also describes itself for the window: a title, a one-line
 method, its parameters and a live plot, so the window builds itself
-from the tests (decision 004; Lecture 19, slide 17).
+from the tests (decision 004; Lecture 19, slide 17). It also says how
+the rig must be set up, which ``run()`` checks before anything moves
+(decision 007).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -16,22 +18,74 @@ AI usage: drafted with Claude; reviewed and edited by me.
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar, Self
 
 from motorbench.events import NULL_SINK, EventSink
-from motorbench.interfaces import Clock, MotorDrive, TorqueSensor
+from motorbench.interfaces import (
+    Clock,
+    MotorDrive,
+    TorqueSensor,
+    VoltageSensor,
+)
 from motorbench.params import ParamField
 from motorbench.safety import SafetyLimits
 
 
+class Configuration(StrEnum):
+    """How the rig is set up: the rig plan's configurations.
+
+    A ``StrEnum``, so an unknown name is refused when it is made, and
+    each value is saved in ``run.json`` as plain text.
+    """
+
+    LOCKED = "locked"
+    """The motor's shaft is pinned, as in the torque-constant test."""
+
+    DRIVEN = "driven"
+    """The absorber spins the motor, whose phases are open."""
+
+    FREE = "free"
+    """Nothing is attached to the motor's shaft."""
+
+
 @dataclass(frozen=True)
 class Rig:
-    """The devices a procedure uses."""
+    """The devices a procedure uses, and how they are set up.
+
+    Attributes:
+        drive: The motor under test's drive.
+        torque: The torque sensor (on the rig, the cradle).
+        clock: The run's clock.
+        configuration: How the rig is set up (decision 007).
+        absorber: The absorber's drive, when it is coupled to the
+            motor; only in the driven configuration.
+        voltage: The motor's line-to-line voltage, if measured.
+    """
 
     drive: MotorDrive
     torque: TorqueSensor
     clock: Clock
+    configuration: Configuration = Configuration.LOCKED
+    absorber: MotorDrive | None = None
+    voltage: VoltageSensor | None = None
+
+    def __post_init__(self) -> None:
+        """Check that the absorber matches the configuration.
+
+        Raises:
+            ValueError: If a driven rig has no absorber, or another
+                configuration has one.
+        """
+        driven = self.configuration is Configuration.DRIVEN
+        if driven and self.absorber is None:
+            raise ValueError("A driven rig needs an absorber.")
+        if not driven and self.absorber is not None:
+            raise ValueError(
+                "Only a driven rig has the absorber coupled; this one is"
+                f" {self.configuration}."
+            )
 
 
 @dataclass(frozen=True)
@@ -72,6 +126,12 @@ class TestProcedure[DataT, ResultT](ABC):
     live_plot: ClassVar[LivePlot | None] = None
     """What the window plots as trials finish; None plots nothing."""
 
+    configuration: ClassVar[Configuration] = Configuration.LOCKED
+    """How the rig must be set up for this test."""
+
+    needs_voltage: ClassVar[bool] = False
+    """Whether the test reads the motor's voltage."""
+
     @classmethod
     def params(cls) -> list[ParamField]:
         """Return the parameters the window shows, at their defaults.
@@ -101,18 +161,50 @@ class TestProcedure[DataT, ResultT](ABC):
     def run(self, rig: Rig, events: EventSink = NULL_SINK) -> ResultT:
         """Run the test and return its result.
 
-        The drive is disabled afterwards, whether the test finished,
-        failed or was stopped.
+        The rig is checked first. The drives are disabled afterwards,
+        whether the test finished, failed or was stopped.
 
         Args:
             rig: The devices to test with.
             events: Receives data as the test runs (decision 005).
+
+        Raises:
+            ValueError: If the rig isn't set up for this test. Nothing
+                has moved.
         """
+        self.check_rig(rig)
         try:
             data = self.execute(rig, events)
         finally:
-            rig.drive.disable()
+            try:
+                rig.drive.disable()
+            finally:  # even if the motor's drive fails to answer
+                if rig.absorber is not None:
+                    rig.absorber.disable()
         return self.analyze(data)
+
+    def check_rig(self, rig: Rig) -> None:
+        """Check that the rig is set up for this test.
+
+        The one place this is checked (Lecture 18, slide 21: "Validate
+        inputs in one place"). ``Run`` calls it too, so a wrong rig is
+        refused before a run folder is made.
+
+        Raises:
+            ValueError: If the rig is in another configuration, or
+                lacks a device the test needs. The message is in the
+                operator's terms, for the window to show.
+        """
+        if rig.configuration is not self.configuration:
+            raise ValueError(
+                f"{self.title} needs the rig {self.configuration},"
+                f" but it is {rig.configuration}."
+            )
+        if self.needs_voltage and rig.voltage is None:
+            raise ValueError(
+                f"{self.title} needs the motor's voltage, but the rig"
+                " has no voltage sensor."
+            )
 
     def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
         """Return this test's safety limits: the motor's, or stricter.
@@ -123,6 +215,20 @@ class TestProcedure[DataT, ResultT](ABC):
 
         Args:
             limits: The motor's limits.
+        """
+        return limits
+
+    def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
+        """Return this test's absorber limits: its own, or stricter.
+
+        A hook with a default, like ``safety_limits()``. A test that
+        spins the motor with the absorber tightens the speed here: the
+        motor's own drive is disabled, and a disabled drive's readings
+        aren't checked (decision 006), so the absorber's are what
+        guard the shaft.
+
+        Args:
+            limits: The absorber's limits.
         """
         return limits
 

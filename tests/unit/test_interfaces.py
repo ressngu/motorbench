@@ -14,6 +14,7 @@ from motorbench.interfaces import (
     MotorDrive,
     RunStoppedError,
     TorqueSeries,
+    VoltageSeries,
 )
 
 
@@ -67,3 +68,13 @@ def test_wait_moves_time_until_stop_requested() -> None:
     assert clock.stop_requested
     with pytest.raises(RunStoppedError):
         clock.wait(1.0)
+
+
+def test_voltage_series_keeps_matching_arrays() -> None:
+    series = VoltageSeries(t_s=np.arange(3.0), voltage_v=np.full(3, 2.0))
+    assert series.voltage_v.mean() == pytest.approx(2.0)
+
+
+def test_voltage_series_rejects_mismatched_arrays() -> None:
+    with pytest.raises(ValueError, match="same shape"):
+        VoltageSeries(t_s=np.zeros(3), voltage_v=np.zeros(4))

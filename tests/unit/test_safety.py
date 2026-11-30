@@ -17,6 +17,7 @@ from motorbench.interfaces import DriveState, MotorDrive
 from motorbench.safety import (
     BOTWHEEL_LIMITS,
     SafeDrive,
+    SafetyLatch,
     SafetyLimits,
     SafetyStopError,
 )
@@ -249,6 +250,67 @@ def test_stop_from_another_thread_latches() -> None:
         safe.set_current(1.0)
     safe.stop("pressed again")
     assert safe.stop_reason == "STOP pressed"  # the first reason is kept
+
+
+# Two drives on one latch (decision 007)
+
+type TwoDrives = tuple[SafeDrive, Mock, SafeDrive, Mock, SimClock]
+
+
+def two_drives() -> TwoDrives:
+    """The motor's drive and the absorber's, sharing one latch."""
+    clock = SimClock(lambda dt_s: None, dt_s=0.01)
+    latch = SafetyLatch()
+    motor, absorber = Mock(spec=MotorDrive), Mock(spec=MotorDrive)
+    report(motor, clock)
+    report(absorber, clock)
+    return (
+        SafeDrive(motor, clock, BOTWHEEL_LIMITS, latch=latch),
+        motor,
+        SafeDrive(
+            absorber, clock, BOTWHEEL_LIMITS, latch=latch, name="absorber"
+        ),
+        absorber,
+        clock,
+    )
+
+
+def test_a_trip_in_the_absorber_stops_both_drives() -> None:
+    # Decision 006: once there is an absorber, a trip disables both.
+    safe_motor, motor, safe_absorber, absorber, clock = two_drives()
+    safe_absorber.enable()
+    report(absorber, clock, speed_rad_s=31.0)
+    with pytest.raises(SafetyStopError, match=r"^absorber: speed 31\.00"):
+        safe_absorber.read_state()
+    motor.disable.assert_called_once()
+    absorber.disable.assert_called_once()
+    with pytest.raises(SafetyStopError, match="stopped earlier: absorber"):
+        safe_motor.set_current(1.0)
+    motor.set_current.assert_not_called()
+
+
+def test_a_trip_in_the_motor_stops_the_absorber_too() -> None:
+    safe_motor, motor, safe_absorber, absorber, clock = two_drives()
+    safe_absorber.enable()
+    safe_motor.enable()
+    report(motor, clock, temp_c=101.0)
+    with pytest.raises(SafetyStopError, match=r"^temperature"):
+        safe_motor.read_state()
+    absorber.disable.assert_called_once()
+    with pytest.raises(SafetyStopError, match="stopped earlier: temperature"):
+        safe_absorber.set_velocity(5.0)
+    absorber.set_velocity.assert_not_called()
+
+
+def test_stop_from_another_thread_stops_both_drives() -> None:
+    safe_motor, motor, safe_absorber, absorber, _ = two_drives()
+    safe_absorber.enable()
+    gui = threading.Thread(target=safe_motor.stop, args=("STOP pressed",))
+    gui.start()
+    gui.join()
+    motor.disable.assert_called_once()
+    absorber.disable.assert_called_once()
+    assert safe_absorber.stop_reason == "STOP pressed"
 
 
 # Combining limits

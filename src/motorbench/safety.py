@@ -4,7 +4,9 @@
 command before sending it and every reading after receiving it. If a
 limit is crossed it disables the drive, raises ``SafetyStopError``
 and latches, like an E-stop: only ``disable()`` and reads go through
-until a new run starts.
+until a new run starts. When the rig has two drives, the motor's and
+the absorber's, they share one ``SafetyLatch``: a trip in either, or
+STOP, disables both (decision 007).
 
 This layer catches mistakes and records why a run stopped. It is not
 a certified safety function: the E-stop and the drive's firmware are
@@ -91,6 +93,46 @@ BOTWHEEL_LIMITS = SafetyLimits(
 """BotWheel on a 36 V bus. Decision 006 gives the evidence for each."""
 
 
+class SafetyLatch:
+    """One run's latch, shared by all of its drives (decision 007).
+
+    A trip in any drive, or STOP, disables every drive and latches
+    them all, keeping the first reason. All the drives use this one
+    lock. With a lock each, a trip in the test's thread and STOP from
+    the window could each hold one lock while waiting for the other:
+    a circular wait, one of the four conditions for deadlock (Coffman
+    et al., 1971).
+    """
+
+    def __init__(self) -> None:
+        """Start with no drives and no stop."""
+        self.lock = threading.RLock()  # reentrant: a trip disables all
+        self._reason: str | None = None
+        self._drives: list[SafeDrive] = []
+
+    def add(self, drive: SafeDrive) -> None:
+        """Make ``drive`` one of the drives a trip disables."""
+        with self.lock:
+            self._drives.append(drive)
+
+    def trip(self, reason: str) -> None:
+        """Disable every drive and latch. Safe from any thread.
+
+        The first reason is kept; later trips disable again, which is
+        always safe.
+        """
+        with self.lock:
+            if self._reason is None:
+                self._reason = reason
+            for drive in self._drives:
+                drive.disable()
+
+    @property
+    def reason(self) -> str | None:
+        """Why the drives were stopped, or None if they weren't."""
+        return self._reason
+
+
 class SafeDrive(MotorDrive):
     """A drive that enforces safety limits on the drive it wraps.
 
@@ -99,7 +141,13 @@ class SafeDrive(MotorDrive):
     """
 
     def __init__(
-        self, drive: MotorDrive, clock: Clock, limits: SafetyLimits
+        self,
+        drive: MotorDrive,
+        clock: Clock,
+        limits: SafetyLimits,
+        *,
+        latch: SafetyLatch | None = None,
+        name: str = "",
     ) -> None:
         """Wrap a drive. The drive should be disabled.
 
@@ -107,12 +155,18 @@ class SafeDrive(MotorDrive):
             drive: The drive to protect.
             clock: The run's clock, for the time between calls.
             limits: The limits to enforce.
+            latch: The latch this drive shares with the run's other
+                drives; by default, one of its own.
+            name: Put before the reason when this drive trips, such as
+                ``"absorber"``; empty for the motor under test.
         """
         self._drive = drive
         self._clock = clock
         self.limits = limits
-        self._lock = threading.RLock()  # stop() may come from the GUI
-        self._stop_reason: str | None = None
+        self.name = name
+        self._latch = SafetyLatch() if latch is None else latch
+        self._lock = self._latch.lock  # stop() may come from the GUI
+        self._latch.add(self)
         self._enabled = False
         self._last_call_s: float | None = None
         # I^2*t: each reading's current counts until the next reading.
@@ -184,7 +238,7 @@ class SafeDrive(MotorDrive):
                 call is out of limits.
         """
         with self._lock:
-            if self._stop_reason is not None or not self._enabled:
+            if self._latch.reason is not None or not self._enabled:
                 return self._take_reading()
             self._check_gap()
             state = self._take_reading()
@@ -192,15 +246,12 @@ class SafeDrive(MotorDrive):
             return state
 
     def stop(self, reason: str) -> None:
-        """Disable the drive and latch, without raising.
+        """Disable every drive on the latch and latch, without raising.
 
         For STOP in the GUI, which may call it from another thread.
         The test's next drive command then raises ``SafetyStopError``.
         """
-        with self._lock:
-            if self._stop_reason is None:
-                self._stop_reason = reason
-            self._disable()
+        self._latch.trip(reason)
 
     @property
     def last_reading(self) -> DriveState | None:
@@ -214,11 +265,13 @@ class SafeDrive(MotorDrive):
 
     @property
     def stop_reason(self) -> str | None:
-        """Why the drive was stopped, or None if it is still running."""
-        return self._stop_reason
+        """Why the drives were stopped, or None if they are running."""
+        return self._latch.reason
 
     def _trip(self, reason: str) -> None:
-        """Stop and latch, then raise."""
+        """Stop and latch every drive, then raise."""
+        if self.name:
+            reason = f"{self.name}: {reason}"
         self.stop(reason)
         raise SafetyStopError(reason)
 
@@ -231,8 +284,8 @@ class SafeDrive(MotorDrive):
 
     def _check_not_stopped(self) -> None:
         """Refuse commands once stopped: the latch."""
-        if self._stop_reason is not None:
-            raise SafetyStopError(f"stopped earlier: {self._stop_reason}")
+        if self._latch.reason is not None:
+            raise SafetyStopError(f"stopped earlier: {self._latch.reason}")
 
     def _check_gap(self) -> None:
         """Trip if an enabled drive went unchecked for too long."""
