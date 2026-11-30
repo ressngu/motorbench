@@ -6,6 +6,10 @@ timer asks it what happened, so the window never blocks (Lecture 19,
 slides 22-23). Each test describes its own form and live plot, so
 nothing here is specific to one test (Lecture 19, slide 17).
 
+Layout (decision 004, "Window layout"): every region is a titled box,
+the status bar runs along the bottom (Lecture 19, slide 12), and only
+STOP and the readings' values stand out (slide 26, principles 5-6).
+
 Run it with ``uv run motorbench``.
 
 AI usage: drafted with Claude; reviewed and edited by me.
@@ -22,6 +26,7 @@ from PySide6.QtGui import (
     QCloseEvent,
     QDesktopServices,
     QKeySequence,
+    QPalette,
     QShortcut,
 )
 from PySide6.QtWidgets import (
@@ -29,12 +34,14 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -68,11 +75,26 @@ SPEEDS: tuple[tuple[str, float | None], ...] = (
 READOUT_NAMES = tuple(readout(DriveState(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)))
 """The live readings shown along the top, such as ``"Current"``."""
 
-ERROR_STYLE = "color: #b00020;"
+NO_READING = "—"
+"""Shown in place of a reading before the first run."""
+
+PROGRESS_WIDTH = 320
+"""Width of the progress bar, with room for "about 9 min left"."""
+
+RED = "#c62828"
+"""STOP and error messages."""
+
+LARGE_TEXT = "font-size: 20px;"
+"""The window's one larger text size: STOP and the readings' values."""
+
+DATA_COLOUR = "#1f77b4"
+"""Measured data: 4.8:1 contrast on white, 3.5:1 on dark grey."""
+
 STOP_STYLE = (
-    "QPushButton { background-color: #c62828; color: white;"
-    " font-size: 20px; font-weight: bold; padding: 12px; }"
+    f"QPushButton {{ background-color: {RED}; color: white; {LARGE_TEXT}"
+    " font-weight: bold; padding: 12px; }"
 )
+ERROR_STYLE = f"color: {RED};"
 
 type BenchFactory = Callable[[float | None], Bench]
 """Makes a fresh bench for each run, given the simulation speed."""
@@ -106,7 +128,8 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("motorbench")
         self.resize(1200, 750)
 
-        # Left: choose and set up a test, then start or stop it.
+        # Left, in the order the operator works: choose a test, set it
+        # up, run it (Lecture 19, slide 12).
         self.test_box = QComboBox()
         for test_type in TESTS:
             self.test_box.addItem(test_type.title)
@@ -132,55 +155,84 @@ class MainWindow(QMainWindow):
         self.folder_button = QPushButton("Open results folder")
         self.folder_button.setEnabled(False)
         self.folder_button.clicked.connect(self._open_folder)
-
-        left = QVBoxLayout()
-        left.addWidget(QLabel("Test"))
-        left.addWidget(self.test_box)
-        left.addWidget(self.method_label)
-        left.addWidget(settings_group)
-        left.addWidget(QLabel("Simulation speed"))
-        left.addWidget(self.speed_box)
-        left.addWidget(self.start_button)
-        left.addWidget(self.stop_button)
-        left.addWidget(self.folder_button)
-        left.addStretch()
-
-        # Right: live readings, progress, and the plots.
-        self.readout_labels = {name: QLabel(name) for name in READOUT_NAMES}
-        strip = QHBoxLayout()
-        for label in self.readout_labels.values():
-            label.setStyleSheet("font-size: 16px;")
-            strip.addWidget(label)
-        self.progress = QProgressBar()
-        self.status = QLabel("Ready")
-        self.status.setWordWrap(True)
-        pg.setConfigOptions(antialias=True)
-        self.live_plot = pg.PlotWidget()
-        self.live_plot.showGrid(x=True, y=True, alpha=0.3)
-        self.points_item = self.live_plot.plot(
-            [], [], pen=None, symbol="o", symbolSize=8
-        )
-        self.trace_plot = pg.PlotWidget()
-        self.trace_plot.showGrid(x=True, y=True, alpha=0.3)
-        self.trace_plot.setLabel("bottom", "Time (s)")
-        self.trace_plot.setLabel("left", "Drive current (A)")
-        self.trace_item = self.trace_plot.plot([], [], pen=pg.mkPen(width=2))
-
-        right = QVBoxLayout()
-        right.addLayout(strip)
-        right.addWidget(self.progress)
-        right.addWidget(self.status)
-        right.addWidget(self.live_plot, stretch=2)
-        right.addWidget(self.trace_plot, stretch=1)
+        run_form = QFormLayout()
+        run_form.addRow("Simulation speed", self.speed_box)
+        run_form.addRow(self.start_button)
+        run_form.addRow(self.stop_button)
+        run_form.addRow(self.folder_button)
+        run_group = QGroupBox("Run")
+        run_group.setLayout(run_form)
 
         panel = QWidget()
         panel.setFixedWidth(340)
-        panel.setLayout(left)
+        left = QVBoxLayout(panel)
+        left.setContentsMargins(0, 0, 0, 0)  # level with the right side
+        left.addWidget(titled("Test", self.test_box, self.method_label))
+        left.addWidget(settings_group)
+        left.addStretch()
+        left.addWidget(run_group)  # at the bottom: STOP never moves
+
+        # Right: live readings, then the plots.
+        readings = QGroupBox("Live readings")
+        tiles = QGridLayout(readings)
+        self.readout_values: dict[str, QLabel] = {}
+        for column, name in enumerate(READOUT_NAMES):
+            value = QLabel(NO_READING)
+            value.setStyleSheet(LARGE_TEXT)
+            tiles.addWidget(QLabel(name), 0, column)
+            tiles.addWidget(value, 1, column)
+            tiles.setColumnStretch(column, 1)  # equal widths
+            self.readout_values[name] = value
+        # The plots take the window's colours, so it has one style.
+        surface = self.palette().color(QPalette.ColorRole.Base)
+        ink = self.palette().color(QPalette.ColorRole.Text)
+        pg.setConfigOptions(antialias=True, background=surface, foreground=ink)
+        self.live_plot = pg.PlotWidget()
+        self.live_plot.showGrid(x=True, y=True, alpha=0.15)
+        # A ring in the background colour keeps overlapping points
+        # apart.
+        self.points_item = self.live_plot.plot(
+            [],
+            [],
+            pen=None,
+            symbol="o",
+            symbolSize=10,
+            symbolBrush=DATA_COLOUR,
+            symbolPen=pg.mkPen(surface, width=2),
+        )
+        self.trace_plot = pg.PlotWidget()
+        self.trace_plot.showGrid(x=True, y=True, alpha=0.15)
+        self.trace_plot.setLabel("bottom", "Time (s)")
+        self.trace_plot.setLabel("left", "Current (A)")
+        self.trace_item = self.trace_plot.plot(
+            [], [], pen=pg.mkPen(DATA_COLOUR, width=2)
+        )
+
+        right = QVBoxLayout()
+        right.addWidget(readings)
+        right.addWidget(titled("Each trial", self.live_plot), stretch=2)
+        right.addWidget(titled("Drive current", self.trace_plot), stretch=1)
+
         central = QWidget()
         layout = QHBoxLayout(central)
         layout.addWidget(panel)
         layout.addLayout(right, stretch=1)
         self.setCentralWidget(central)
+
+        # Bottom: the status bar (Lecture 19, slide 12).
+        self.status = QLabel("Ready")
+        # Ignored: a long message is cut off instead of widening the
+        # window; the tooltip shows all of it.
+        self.status.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        # Indented to line up with the boxes above it.
+        indent = layout.contentsMargins().left()
+        self.status.setContentsMargins(indent, 0, 0, 0)
+        self.progress = QProgressBar()
+        self.progress.setFixedWidth(PROGRESS_WIDTH)
+        self.statusBar().addWidget(self.status, 1)
+        self.statusBar().addPermanentWidget(self.progress)
 
         self.test_box.currentIndexChanged.connect(self._show_test)
         self._show_test(0)
@@ -202,7 +254,7 @@ class MainWindow(QMainWindow):
         test_type = TESTS[index]
         self.method_label.setText(test_type.method)
         while self.form.rowCount():
-            self.form.removeRow(0)
+            self.form.removeRow(0)  # deletes its widgets (slide 27)
         self.param_boxes = {}
         for row in test_type.params():
             box = make_box(row)
@@ -280,7 +332,7 @@ class MainWindow(QMainWindow):
         if reading is None:
             return
         for name, text in readout(reading).items():
-            self.readout_labels[name].setText(f"{name}: {text}")
+            self.readout_values[name].setText(text)
         times_s, currents_a = self._trace
         if not times_s or reading.t_s > times_s[-1]:
             times_s.append(reading.t_s)
@@ -305,7 +357,17 @@ class MainWindow(QMainWindow):
 
     def _show_status(self, text: str, *, error: bool = False) -> None:
         self.status.setText(text)
+        self.status.setToolTip(text)
         self.status.setStyleSheet(ERROR_STYLE if error else "")
+
+
+def titled(title: str, *widgets: QWidget) -> QGroupBox:
+    """Put widgets in a titled box, one under another."""
+    box = QGroupBox(title)
+    layout = QVBoxLayout(box)
+    for widget in widgets:
+        layout.addWidget(widget)
+    return box
 
 
 def make_box(row: ParamField) -> QSpinBox | QDoubleSpinBox:

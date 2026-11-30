@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from pytestqt.qtbot import QtBot
 
-from motorbench.app import SPEEDS, MainWindow
+from motorbench.app import NO_READING, SPEEDS, MainWindow
 from motorbench.controller import RunController
 from motorbench.safety import BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
@@ -45,12 +45,14 @@ def test_start_runs_a_test_and_shows_its_result(
 ) -> None:
     window.speed_box.setCurrentIndex(FASTEST)
     window.param_boxes["trials"].setValue(1)
+    assert window.readout_values["Current"].text() == NO_READING
     window.start_button.click()
     qtbot.waitUntil(
         lambda: window.status.text().startswith("Kt = "), timeout=15_000
     )
     assert len(window.live_points[0]) == 11  # one trial at each current
     assert window.progress.format() == "11 of 11 trials"
+    assert window.readout_values["Bus"].text().endswith(" V")
     assert window.start_button.isEnabled()
     assert window.folder_button.isEnabled()
 
