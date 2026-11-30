@@ -134,7 +134,7 @@ P = 1.5 · i_q² · R(T_w),   R(T) = R_25 · (1 + 0.0039 · (T − 25 °C))
   - `vel_limit` above 30 rad/s (4.8 turn/s), with `enable_torque_mode_vel_limit` on. In the simulator, which has no such limit, a free wheel reached 90 rad/s before the first reading;
   - overvoltage trip above 42 V; brake resistor ramp 38–42 V;
   - watchdog on, with `watchdog_timeout` longer than 0.5 s.
-- When the rig gets a second drive (the absorber), a trip must disable both.
+- When the rig gets a second drive (the absorber), a trip must disable both. (Designed 2026-11-30 in decision 007: both drives share one latch.)
 - Simulated Kt results don't change: temperature doesn't feed back into torque in the simulator.
 - Pull requests: PR E adds the thermal model; PR F adds `SafeDrive`, the limits and the `record_run` wiring; PR G is the GUI.
 
