@@ -67,7 +67,7 @@ def read_state(self) -> DriveState: ...  # takes nothing, returns a snapshot
 - For the back-EMF test, `disable()` must leave the phases floating, not shorted. They only stay truly open below roughly Kv × Vbus (about 310 rpm at 36 V, 210 rpm at 24 V for the BotWheel). Above that, the drive's diodes conduct and brake the motor.
 - Still open:
   - the fields of `TorqueSeries`;
-  - what measures the voltage in the back-EMF test (not the motor's own drive; a divider into the STM32 hub's ADC is one option), and its interface. A later record will cover it.
+  - what measures the voltage in the back-EMF test (not the motor's own drive; a divider into the STM32 hub's ADC is one option), and its interface. A later record will cover it. (Closed 2026-11-30 by decision 007: the AD3 through a probe, read as a `VoltageSensor`.)
 
 ## Worked example: torque-constant procedure
 
