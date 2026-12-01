@@ -1,23 +1,30 @@
-"""Simulated test bench: a BotWheel motor, its drive and torque sensor.
+"""Simulated test bench: a BotWheel motor, its drive and its sensors.
 
 Lets every test procedure run without hardware (software-in-the-loop,
 Lecture 17). The classes implement the interfaces from decision 001,
 so a procedure can't tell the simulator from the real rig.
 
 Model:
+    - Configuration (decision 007): locked (torque-constant test),
+      free, or driven, where the absorber is coupled to the motor's
+      shaft and spins it with the motor's phases open.
     - Drive: a first-order current loop, with a PI speed loop on top
-      for velocity commands.
-    - Shaft: either locked (torque-constant test) or free. When free,
-      J * dw/dt = Kt * i + cogging - friction, as in Lee et al. (2019),
-      eq. (1), with Coulomb and viscous friction (Armstrong-Helouvry
-      et al., 1994) and sinusoidal cogging.
+      for velocity commands. The absorber has the same kind of drive.
+    - Shaft: one rigid body carrying every coupled rotor. Unless it is
+      locked, J * dw/dt = Kt * i + cogging - friction, as in Lee et al.
+      (2019), eq. (1), with Coulomb and viscous friction (Armstrong-
+      Helouvry et al., 1994) and sinusoidal cogging.
+    - Cradle: the torque sensor measures the motor's stator, as on the
+      rig: the reaction to the motor's torque, cogging and friction.
+    - Back-EMF: with the phases open, the line-to-line voltage is
+      ke_ll * w, with small 5th and 7th harmonics (decision 007).
     - Heat: the two-node model of Lee et al. (2019), Sec. II-C. Copper
       loss heats the winding, the winding heats the housing, and the
       housing cools to the air (decision 006).
-    - Sensors: the drive reports current with noise, an encoder angle
-      in whole counts and the winding temperature; the torque sensor
-      samples once per step (1 kHz by default) into a fixed-length
-      buffer, like the hub.
+    - Sensors: the drives report current with noise, an encoder angle
+      in whole counts and the winding temperature; the torque and
+      voltage sensors sample once per step (1 kHz by default) into
+      fixed-length buffers, like the hub and the AD3.
 
 AI usage: drafted with Claude (Anthropic); reviewed and edited by me.
 """
@@ -38,8 +45,10 @@ from motorbench.interfaces import (
     RunStoppedError,
     TorqueSensor,
     TorqueSeries,
+    VoltageSensor,
+    VoltageSeries,
 )
-from motorbench.procedure import Rig
+from motorbench.procedure import Configuration, Rig
 
 
 @dataclass(frozen=True)
@@ -67,6 +76,20 @@ class MotorParams:
     housing_capacity_j_k: float
     winding_to_housing_k_w: float
     housing_to_ambient_k_w: float
+    emf_5th_fraction: float = 0.0
+    """Back-EMF's 5th harmonic, as a fraction of the fundamental."""
+
+    emf_7th_fraction: float = 0.0
+    """Back-EMF's 7th harmonic, as a fraction of the fundamental."""
+
+    @property
+    def ke_ll_v_s_rad(self) -> float:
+        """Line-to-line back-EMF peak per mechanical rad/s.
+
+        Kt = (sqrt(3) / 2) * ke_ll in ODrive's current convention
+        (decision 007), so ke_ll follows from Kt.
+        """
+        return 2.0 * self.kt_nm_a / math.sqrt(3.0)
 
 
 BOTWHEEL = MotorParams(
@@ -91,8 +114,44 @@ BOTWHEEL = MotorParams(
     housing_capacity_j_k=900.0,
     winding_to_housing_k_w=0.45,
     housing_to_ambient_k_w=1.9,
+    # Assumed until the back-EMF test measures them. Line-to-line, so
+    # no triplen harmonics; concentrated windings leave a noticeable
+    # 5th and 7th (Chen & Nilssen).
+    emf_5th_fraction=0.04,
+    emf_7th_fraction=0.02,
 )
 """ODrive BotWheel: published values, plus labelled assumptions."""
+
+ABSORBER = MotorParams(
+    # The rig plan's absorber module A, a 48 V, 750 W servo, modelled
+    # on StepperOnline's DSY80-750L2B2M17S datasheet: 2.39 N*m rated
+    # and 7.17 N*m peak at 0.129 N*m/A rms, 18.5 A rms rated. Converted
+    # to peak phase current, ODrive's convention: Kt / sqrt(2) and
+    # currents * sqrt(2).
+    kt_nm_a=0.0912,
+    # Listed as 0.11 ohm, taken as line-to-line: half per phase (wye).
+    phase_resistance_ohm=0.055,
+    phase_inductance_h=0.43e-3,
+    pole_pairs=5,
+    continuous_current_a=26.2,
+    peak_current_a=78.6,
+    encoder_cpr=2**17,
+    inertia_kg_m2=1.62e-4,
+    # Assumed: a sealed shaft, no cogging worth modelling, a faster
+    # current loop than the S1's, and heat for a 2.95 kg servo whose
+    # winding settles at 120 °C at its rated current, inside class F
+    # insulation's 155 °C (resistance rising with temperature).
+    coulomb_friction_nm=0.03,
+    viscous_friction_nm_s_rad=0.0002,
+    cogging_amplitude_nm=0.0,
+    cogging_order=1,
+    current_bandwidth_rad_s=3000.0,
+    winding_capacity_j_k=150.0,
+    housing_capacity_j_k=1300.0,
+    winding_to_housing_k_w=0.35,
+    housing_to_ambient_k_w=0.87,
+)
+"""The absorber: a datasheet servo, plus labelled assumptions."""
 
 COPPER_COEFF_PER_K = 0.0039
 """Rise in copper's resistance per kelvin.
@@ -112,6 +171,7 @@ class MeasurementParams:
     current_noise_a: float = 0.02
     torque_noise_nm: float = 0.005
     torque_offset_nm: float = 0.05
+    voltage_noise_v: float = 0.05
     buffer_s: float = 60.0
     tare_window_s: float = 0.5
 
@@ -209,38 +269,104 @@ class SimClock(Clock):
             raise RunStoppedError
 
 
+class SimShaft:
+    """The motor's shaft: one rigid body carrying every coupled rotor.
+
+    The motor's rotor, plus the absorber's when it is coupled. The
+    coupling is assumed stiff. On the rig it must be: the BotWheel has
+    about 25 times the servo's inertia, which a servo controls well
+    only through a stiff coupling (Kollmorgen, inertia mismatch). Each
+    motor on the shaft adds its inertia and friction.
+    """
+
+    def __init__(self, *, held: bool, angle_rad: float) -> None:
+        """Create the shaft at rest, with no motors yet.
+
+        Args:
+            held: Whether a lock holds the shaft still.
+            angle_rad: Starting angle, where it stays if held.
+        """
+        self.held = held
+        self.angle_rad = angle_rad
+        self.speed_rad_s = 0.0
+        self.inertia_kg_m2 = 0.0
+        self._coulomb_nm = 0.0
+        self._viscous_nm_s_rad = 0.0
+
+    def attach(self, params: MotorParams) -> None:
+        """Add a motor's rotor: its inertia and its friction."""
+        self.inertia_kg_m2 += params.inertia_kg_m2
+        self._coulomb_nm += params.coulomb_friction_nm
+        self._viscous_nm_s_rad += params.viscous_friction_nm_s_rad
+
+    def update(self, driving_nm: float, dt_s: float) -> None:
+        """Advance the shaft by one step, given the motors' torque.
+
+        Uses semi-implicit Euler: the new speed is used to move the
+        angle. Static friction holds the shaft until the driving
+        torque exceeds it, and friction can stop the shaft but never
+        reverse it.
+
+        Args:
+            driving_nm: Every motor's electromagnetic plus cogging
+                torque.
+            dt_s: Length of the step.
+        """
+        if self.held:
+            return
+        speed = self.speed_rad_s
+        if speed == 0.0 and abs(driving_nm) <= self._coulomb_nm:
+            return
+        direction = math.copysign(1.0, speed if speed != 0.0 else driving_nm)
+        friction_nm = (
+            direction * self._coulomb_nm + self._viscous_nm_s_rad * speed
+        )
+        new_speed = speed + dt_s * (driving_nm - friction_nm) / (
+            self.inertia_kg_m2
+        )
+        if speed != 0.0 and new_speed * speed < 0.0:
+            new_speed = 0.0
+        self.speed_rad_s = new_speed
+        self.angle_rad += dt_s * new_speed
+
+
 class SimMotor:
-    """The motor: its shaft (locked or free) and its temperatures."""
+    """A motor on the shaft: its torques, back-EMF and temperatures."""
 
     def __init__(
         self,
         params: MotorParams,
+        shaft: SimShaft,
         *,
-        locked: bool,
-        lock_angle_rad: float,
         ambient_c: float = 25.0,
         start_temp_c: float | None = None,
     ) -> None:
-        """Create the motor at rest.
+        """Mount the motor on the shaft.
 
         Args:
             params: Motor parameters.
-            locked: Whether the shaft is held still by the torque
-                sensor (as in the torque-constant test).
-            lock_angle_rad: Shaft angle at the start, and where it is
-                held if locked.
+            shaft: The shaft its rotor is on.
             ambient_c: Air temperature around the motor.
             start_temp_c: Winding and housing temperature at the start,
                 such as after an earlier run. Defaults to ambient.
         """
         self.params = params
-        self.locked = locked
-        self.angle_rad = lock_angle_rad
-        self.speed_rad_s = 0.0
+        self.shaft = shaft
+        shaft.attach(params)
         self.ambient_c = ambient_c
         start_c = ambient_c if start_temp_c is None else start_temp_c
         self.winding_c = start_c
         self.housing_c = start_c
+
+    @property
+    def angle_rad(self) -> float:
+        """The shaft's angle."""
+        return self.shaft.angle_rad
+
+    @property
+    def speed_rad_s(self) -> float:
+        """The shaft's speed."""
+        return self.shaft.speed_rad_s
 
     def cogging_nm(self) -> float:
         """Return the cogging torque at the current angle."""
@@ -249,43 +375,45 @@ class SimMotor:
             p.cogging_order * self.angle_rad
         )
 
-    def shaft_torque_nm(self, iq_a: float) -> float:
-        """Return the torque the shaft passes to the torque sensor.
-
-        When locked, the sensor holds the rotor against the motor's
-        torque and the cogging torque. When free, nothing is attached.
-        """
-        if not self.locked:
-            return 0.0
+    def driving_nm(self, iq_a: float) -> float:
+        """Return the torque this motor puts on the shaft."""
         return self.params.kt_nm_a * iq_a + self.cogging_nm()
 
-    def update(self, iq_a: float, dt_s: float) -> None:
-        """Advance the shaft by one step, given the motor current.
+    def cradle_torque_nm(self, iq_a: float) -> float:
+        """Return the torque on the stator, which the cradle measures.
 
-        Uses semi-implicit Euler: the new speed is used to move the
-        angle. Static friction holds the rotor until the driving
-        torque exceeds it, and friction can stop the rotor but never
-        reverse it.
+        The stator takes the reaction to all it does to the rotor: the
+        motor's torque, cogging, and bearing friction while turning.
+        Locked, that is Kt * i + cogging (the torque-constant test);
+        driven with the phases open, cogging and friction (the cogging
+        test). At standstill, static friction isn't split between the
+        motor's bearings and the absorber's, so it is left out.
         """
-        if self.locked:
-            return
         p = self.params
-        driving_nm = p.kt_nm_a * iq_a + self.cogging_nm()
         speed = self.speed_rad_s
-        if speed == 0.0 and abs(driving_nm) <= p.coulomb_friction_nm:
-            return
-        direction = math.copysign(1.0, speed if speed != 0.0 else driving_nm)
-        friction_nm = (
-            direction * p.coulomb_friction_nm
-            + p.viscous_friction_nm_s_rad * speed
+        friction_nm = 0.0
+        if speed != 0.0:
+            friction_nm = (
+                math.copysign(p.coulomb_friction_nm, speed)
+                + p.viscous_friction_nm_s_rad * speed
+            )
+        return self.driving_nm(iq_a) - friction_nm
+
+    def line_voltage_v(self) -> float:
+        """Return the line-to-line voltage V_AB with the phases open.
+
+        The back-EMF, ke_ll * w * (sin e + h5 sin 5e + h7 sin 7e), where
+        e is the electrical angle: pole pairs times the shaft angle.
+        Only valid while the drive is off.
+        """
+        p = self.params
+        e = p.pole_pairs * self.angle_rad
+        shape = (
+            math.sin(e)
+            + p.emf_5th_fraction * math.sin(5.0 * e)
+            + p.emf_7th_fraction * math.sin(7.0 * e)
         )
-        new_speed = speed + dt_s * (driving_nm - friction_nm) / (
-            p.inertia_kg_m2
-        )
-        if speed != 0.0 and new_speed * speed < 0.0:
-            new_speed = 0.0
-        self.speed_rad_s = new_speed
-        self.angle_rad += dt_s * new_speed
+        return p.ke_ll_v_s_rad * self.speed_rad_s * shape
 
     def heat(self, iq_a: float, dt_s: float) -> None:
         """Advance the winding and housing temperatures by one step.
@@ -353,9 +481,11 @@ class SimMotorDrive(MotorDrive):
         # Speed loop gains: with J * dw/dt = Kt * i, proportional
         # control gives bandwidth Kt * kp / J. The integral corner
         # sits a factor of 5 below, so it removes steady-state error
-        # (from friction) without much overshoot.
+        # (from friction) without much overshoot. J is the whole
+        # shaft's, as a servo drive is tuned for its load's inertia.
         bandwidth_rad_s = 2.0 * math.pi * self.SPEED_BANDWIDTH_HZ
-        self._kp = bandwidth_rad_s * p.inertia_kg_m2 / p.kt_nm_a
+        inertia_kg_m2 = motor.shaft.inertia_kg_m2
+        self._kp = bandwidth_rad_s * inertia_kg_m2 / p.kt_nm_a
         self._ki = self._kp * bandwidth_rad_s / 5.0
         self._mode: Literal["off", "current", "velocity"] = "off"
         self._iq_cmd_a = 0.0
@@ -363,6 +493,11 @@ class SimMotorDrive(MotorDrive):
         self._integral_rad = 0.0
         self.iq_a = 0.0
         """Actual q-axis current flowing in the motor."""
+
+    @property
+    def enabled(self) -> bool:
+        """Whether the drive is energizing the motor."""
+        return self._mode != "off"
 
     def enable(self) -> None:
         """Energize the motor, starting from zero current."""
@@ -448,8 +583,60 @@ class SimMotorDrive(MotorDrive):
             raise RuntimeError("enable() the drive before commanding it")
 
 
+class SampleBuffer:
+    """Timestamped samples in a fixed-length ring buffer.
+
+    Like the hub's and the AD3's buffers: once full, each new sample
+    overwrites the oldest.
+    """
+
+    def __init__(self, buffer_s: float, dt_s: float) -> None:
+        """Create an empty buffer.
+
+        Args:
+            buffer_s: How much time the buffer holds.
+            dt_s: Time between samples.
+        """
+        self._dt_s = dt_s
+        size = round(buffer_s / dt_s)
+        self._t_s = np.zeros(size)
+        self._values = np.zeros(size)
+        self._next = 0
+        self.count = 0
+        """How many samples are buffered."""
+
+    def add(self, t_s: float, value: float) -> None:
+        """Store one sample, overwriting the oldest once full."""
+        self._t_s[self._next] = t_s
+        self._values[self._next] = value
+        self._next = (self._next + 1) % self._t_s.size
+        self.count = min(self.count + 1, self._t_s.size)
+
+    def samples_in(self, duration_s: float) -> int:
+        """Return how many samples ``duration_s`` holds."""
+        return round(duration_s / self._dt_s)
+
+    def latest(
+        self, duration_s: float
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return the times and values of the last ``duration_s``.
+
+        Raises:
+            ValueError: If the duration is under one sample, or longer
+                than what has been buffered.
+        """
+        n = self.samples_in(duration_s)
+        if n < 1:
+            raise ValueError("duration_s is shorter than one sample")
+        if n > self.count:
+            buffered_s = self.count * self._dt_s
+            raise ValueError(f"only {buffered_s:.3f} s is buffered")
+        index = (self._next - n + np.arange(n)) % self._t_s.size
+        return self._t_s[index], self._values[index]
+
+
 class SimTorqueSensor(TorqueSensor):
-    """Simulated torque sensor that buffers samples, like the hub."""
+    """Simulated cradle: buffers torque samples, like the hub."""
 
     def __init__(
         self,
@@ -466,26 +653,14 @@ class SimTorqueSensor(TorqueSensor):
         """
         self._rng = rng
         self._measurement = measurement
-        self._dt_s = dt_s
-        size = round(measurement.buffer_s / dt_s)
-        self._t_s = np.zeros(size)
-        self._raw_nm = np.zeros(size)
-        self._next = 0
-        self._count = 0
+        self._buffer = SampleBuffer(measurement.buffer_s, dt_s)
         self._zero_nm = 0.0
 
     def record(self, t_s: float, torque_nm: float) -> None:
-        """Take one sample of the true shaft torque.
-
-        Adds the sensor's offset and noise, then stores the reading,
-        overwriting the oldest one once the buffer is full.
-        """
+        """Take one sample of the true torque, with offset and noise."""
         m = self._measurement
         noise_nm = self._rng.normal(0.0, m.torque_noise_nm)
-        self._t_s[self._next] = t_s
-        self._raw_nm[self._next] = torque_nm + m.torque_offset_nm + noise_nm
-        self._next = (self._next + 1) % self._t_s.size
-        self._count = min(self._count + 1, self._t_s.size)
+        self._buffer.add(t_s, torque_nm + m.torque_offset_nm + noise_nm)
 
     def tare(self) -> None:
         """Zero the sensor using the last ``tare_window_s`` of samples.
@@ -493,10 +668,11 @@ class SimTorqueSensor(TorqueSensor):
         Raises:
             RuntimeError: If less than ``tare_window_s`` is buffered.
         """
-        n = self._samples_in(self._measurement.tare_window_s)
-        if n > self._count:
+        window_s = self._measurement.tare_window_s
+        if self._buffer.samples_in(window_s) > self._buffer.count:
             raise RuntimeError("not enough samples to tare: wait first")
-        self._zero_nm = float(np.mean(self._raw_nm[self._latest(n)]))
+        _, raw_nm = self._buffer.latest(window_s)
+        self._zero_nm = float(np.mean(raw_nm))
 
     def read_block(self, duration_s: float) -> TorqueSeries:
         """Return the samples from the last ``duration_s`` seconds.
@@ -505,31 +681,56 @@ class SimTorqueSensor(TorqueSensor):
             ValueError: If the duration is under one sample, or longer
                 than what has been buffered.
         """
-        n = self._samples_in(duration_s)
-        if n < 1:
-            raise ValueError("duration_s is shorter than one sample")
-        if n > self._count:
-            buffered_s = self._count * self._dt_s
-            raise ValueError(f"only {buffered_s:.3f} s is buffered")
-        index = self._latest(n)
-        return TorqueSeries(
-            t_s=self._t_s[index],
-            torque_nm=self._raw_nm[index] - self._zero_nm,
-        )
+        t_s, raw_nm = self._buffer.latest(duration_s)
+        return TorqueSeries(t_s=t_s, torque_nm=raw_nm - self._zero_nm)
 
-    def _samples_in(self, duration_s: float) -> int:
-        return round(duration_s / self._dt_s)
 
-    def _latest(self, n: int) -> NDArray[np.intp]:
-        """Return where the newest ``n`` samples are, oldest first."""
-        return (self._next - n + np.arange(n)) % self._t_s.size
+class SimVoltageSensor(VoltageSensor):
+    """Simulated AD3 on the line-to-line voltage, in record mode.
+
+    The noise is about two counts: 14 bits over the AD3's 50 V range,
+    through a 10:1 probe, is 0.03 V per count at the motor.
+    """
+
+    def __init__(
+        self,
+        rng: np.random.Generator,
+        measurement: MeasurementParams,
+        dt_s: float,
+    ) -> None:
+        """Create an empty sensor.
+
+        Args:
+            rng: Random generator for measurement noise.
+            measurement: Noise and buffer settings.
+            dt_s: Time between samples.
+        """
+        self._rng = rng
+        self._noise_v = measurement.voltage_noise_v
+        self._buffer = SampleBuffer(measurement.buffer_s, dt_s)
+
+    def record(self, t_s: float, voltage_v: float) -> None:
+        """Take one sample. NaN (not modelled) stays NaN."""
+        noise_v = self._rng.normal(0.0, self._noise_v)
+        self._buffer.add(t_s, voltage_v + noise_v)
+
+    def read_block(self, duration_s: float) -> VoltageSeries:
+        """Return the samples from the last ``duration_s`` seconds.
+
+        Raises:
+            ValueError: If the duration is under one sample, or longer
+                than what has been buffered.
+        """
+        t_s, voltage_v = self._buffer.latest(duration_s)
+        return VoltageSeries(t_s=t_s, voltage_v=voltage_v)
 
 
 class SimBench:
-    """A simulated test bench: motor, drive, torque sensor and clock.
+    """A simulated test bench in one of the rig's configurations.
 
-    Built by composition (Lecture 18): the bench has a motor, a drive,
-    a sensor and a clock, and each step advances them in order.
+    Built by composition (Lecture 18): the bench has a shaft, a motor,
+    a drive, a cradle and a clock, plus, when driven, the absorber and
+    the voltage measurement. Each step advances them in order.
     """
 
     def __init__(
@@ -537,22 +738,29 @@ class SimBench:
         params: MotorParams = BOTWHEEL,
         measurement: MeasurementParams = DEFAULT_MEASUREMENT,
         *,
-        locked: bool = True,
+        configuration: Configuration = Configuration.LOCKED,
+        lock_holds: bool = True,
         lock_angle_rad: float = 0.0,
+        absorber: MotorParams = ABSORBER,
         ambient_c: float = 25.0,
         start_temp_c: float | None = None,
         seed: int = 0,
         dt_s: float = 1e-3,
         speed: float | None = None,
     ) -> None:
-        """Create the bench at rest, with the drive disabled.
+        """Create the bench at rest, with the drives disabled.
 
         Args:
-            params: Motor parameters.
+            params: The motor under test.
             measurement: Sensor settings.
-            locked: Whether the shaft is locked to the torque sensor.
-            lock_angle_rad: Starting (or locked) shaft angle.
-            ambient_c: Air temperature around the motor.
+            configuration: How the rig is set up (decision 007).
+            lock_holds: False to inject a fault: the rig is set up
+                locked, but the lock is missing or slips, so the shaft
+                is free.
+            lock_angle_rad: Starting shaft angle; where it stays if
+                locked.
+            absorber: The absorber, used when driven.
+            ambient_c: Air temperature around the motors.
             start_temp_c: Motor temperature at the start, such as after
                 an earlier run. Defaults to ambient.
             seed: Seed for all measurement noise, so a run can be
@@ -562,35 +770,68 @@ class SimBench:
                 as possible. It changes how long a run takes, not its
                 data.
         """
-        self.motor = SimMotor(
-            params,
-            locked=locked,
-            lock_angle_rad=lock_angle_rad,
-            ambient_c=ambient_c,
-            start_temp_c=start_temp_c,
+        driven = configuration is Configuration.DRIVEN
+        self.shaft = SimShaft(
+            held=configuration is Configuration.LOCKED and lock_holds,
+            angle_rad=lock_angle_rad,
         )
+        self.motor = SimMotor(
+            params, self.shaft, ambient_c=ambient_c, start_temp_c=start_temp_c
+        )
+        absorber_motor = (
+            SimMotor(absorber, self.shaft, ambient_c=ambient_c)
+            if driven
+            else None
+        )
+        self._configuration = configuration
         self._description: dict[str, object] = {
             "type": "simulator",
             "seed": seed,
             "dt_s": dt_s,
-            "locked": locked,
+            "configuration": configuration,
+            "lock_holds": lock_holds,
             "lock_angle_rad": lock_angle_rad,
             "ambient_c": ambient_c,
             "start_temp_c": self.motor.winding_c,
             "motor": asdict(params),
+            "absorber": asdict(absorber) if driven else None,
             "measurement": asdict(measurement),
         }
-        drive_rng, sensor_rng = np.random.default_rng(seed).spawn(2)
+        # Spawning four streams leaves the first two as they were, so
+        # the locked bench's noise, and its results, don't change.
+        drive_rng, sensor_rng, absorber_rng, voltage_rng = (
+            np.random.default_rng(seed).spawn(4)
+        )
         self.clock = SimClock(self._step, dt_s, speed)
         self.drive = SimMotorDrive(
             self.motor, self.clock.now_s, drive_rng, measurement, dt_s
         )
         self.torque_sensor = SimTorqueSensor(sensor_rng, measurement, dt_s)
+        self._machines = [(self.motor, self.drive)]
+        self.absorber_drive: SimMotorDrive | None = None
+        self.voltage_sensor: SimVoltageSensor | None = None
+        if absorber_motor is not None:
+            self.absorber_drive = SimMotorDrive(
+                absorber_motor,
+                self.clock.now_s,
+                absorber_rng,
+                measurement,
+                dt_s,
+            )
+            self.voltage_sensor = SimVoltageSensor(
+                voltage_rng, measurement, dt_s
+            )
+            self._machines.append((absorber_motor, self.absorber_drive))
 
     def rig(self) -> Rig:
         """Return the bench's devices, ready to hand to a procedure."""
         return Rig(
-            drive=self.drive, torque=self.torque_sensor, clock=self.clock
+            drive=self.drive,
+            torque=self.torque_sensor,
+            clock=self.clock,
+            configuration=self._configuration,
+            absorber=self.absorber_drive,
+            voltage=self.voltage_sensor,
         )
 
     def describe(self) -> dict[str, object]:
@@ -598,10 +839,22 @@ class SimBench:
         return dict(self._description)
 
     def _step(self, dt_s: float) -> None:
-        """Advance everything by one step, then take a sample."""
-        self.drive.update(dt_s)
-        self.motor.update(self.drive.iq_a, dt_s)
-        self.motor.heat(self.drive.iq_a, dt_s)
+        """Advance everything by one step, then take the samples."""
+        driving_nm = 0.0
+        for motor, drive in self._machines:
+            drive.update(dt_s)
+            driving_nm += motor.driving_nm(drive.iq_a)
+        self.shaft.update(driving_nm, dt_s)
+        for motor, drive in self._machines:
+            motor.heat(drive.iq_a, dt_s)
+        now_s = self.clock.now_s()
         self.torque_sensor.record(
-            self.clock.now_s(), self.motor.shaft_torque_nm(self.drive.iq_a)
+            now_s, self.motor.cradle_torque_nm(self.drive.iq_a)
         )
+        if self.voltage_sensor is not None:
+            # With the drive on, the phases carry its switching voltage,
+            # which isn't modelled: NaN, rather than a wrong number.
+            voltage_v = (
+                math.nan if self.drive.enabled else self.motor.line_voltage_v()
+            )
+            self.voltage_sensor.record(now_s, voltage_v)

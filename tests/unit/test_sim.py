@@ -15,24 +15,32 @@ import pytest
 from numpy.typing import NDArray
 
 from motorbench.interfaces import RunStoppedError
+from motorbench.procedure import Configuration
 from motorbench.sim import (
+    ABSORBER,
     BOTWHEEL,
     COPPER_COEFF_PER_K,
     MeasurementParams,
     SimBench,
     SimClock,
     SimMotor,
+    SimShaft,
 )
 
-NO_NOISE = MeasurementParams(current_noise_a=0.0, torque_noise_nm=0.0)
+NO_NOISE = MeasurementParams(
+    current_noise_a=0.0, torque_noise_nm=0.0, voltage_noise_v=0.0
+)
 KT = BOTWHEEL.kt_nm_a
+LOCKED, DRIVEN, FREE = Configuration
 
 
 def make_bench(
-    *, locked: bool = True, lock_angle_rad: float = 0.0
+    configuration: Configuration = LOCKED, *, lock_angle_rad: float = 0.0
 ) -> SimBench:
     return SimBench(
-        measurement=NO_NOISE, locked=locked, lock_angle_rad=lock_angle_rad
+        measurement=NO_NOISE,
+        configuration=configuration,
+        lock_angle_rad=lock_angle_rad,
     )
 
 
@@ -211,26 +219,32 @@ def test_read_block_rejects_bad_durations() -> None:
 
 
 def test_static_friction_holds_a_small_current() -> None:
-    bench = make_bench(locked=False)
+    bench = make_bench(FREE)
     bench.drive.enable()
     bench.drive.set_current(0.03)  # 0.029 N*m, under 0.06 N*m friction
     bench.clock.wait(1.0)
     assert bench.drive.read_state().speed_rad_s == 0.0
 
 
-def test_free_shaft_reads_no_torque() -> None:
-    bench = make_bench(locked=False)
+def test_cradle_on_a_free_shaft_reads_what_accelerates_the_rotor() -> None:
+    # The cradle holds the stator, which takes the reaction to the
+    # torque turning the rotor: J * dw/dt (Newton's second law).
+    bench = make_bench(FREE)
     bench.drive.enable()
     bench.drive.set_current(1.0)
+    bench.clock.wait(0.1)
+    start_rad_s = bench.drive.read_state().speed_rad_s
     bench.clock.wait(0.5)
-    assert bench.drive.read_state().speed_rad_s > 0.0
+    end_rad_s = bench.drive.read_state().speed_rad_s
     torque = bench.torque_sensor.read_block(0.5).torque_nm
-    assert torque.mean() == pytest.approx(NO_NOISE.torque_offset_nm)
+    j_alpha_nm = BOTWHEEL.inertia_kg_m2 * (end_rad_s - start_rad_s) / 0.5
+    reaction_nm = torque.mean() - NO_NOISE.torque_offset_nm
+    assert reaction_nm == pytest.approx(j_alpha_nm, rel=0.01)
 
 
 @pytest.mark.parametrize("speed_rad_s", [10.0, -10.0])
 def test_speed_loop_holds_the_set_speed(speed_rad_s: float) -> None:
-    bench = make_bench(locked=False)
+    bench = make_bench(FREE)
     bench.drive.enable()
     bench.drive.set_velocity(speed_rad_s)
     bench.clock.wait(2.0)
@@ -239,7 +253,7 @@ def test_speed_loop_holds_the_set_speed(speed_rad_s: float) -> None:
 
 
 def test_speed_loop_follows_a_new_set_speed() -> None:
-    bench = make_bench(locked=False)
+    bench = make_bench(FREE)
     bench.drive.enable()
     bench.drive.set_velocity(5.0)
     bench.clock.wait(1.0)
@@ -251,7 +265,7 @@ def test_speed_loop_follows_a_new_set_speed() -> None:
 
 
 def test_speed_loop_output_is_limited() -> None:
-    bench = make_bench(locked=False)
+    bench = make_bench(FREE)
     bench.drive.enable()
     bench.drive.set_velocity(1000.0)
     bench.clock.wait(0.1)
@@ -259,7 +273,7 @@ def test_speed_loop_output_is_limited() -> None:
 
 
 def test_friction_stops_the_shaft_after_disable() -> None:
-    bench = make_bench(locked=False)
+    bench = make_bench(FREE)
     bench.drive.enable()
     bench.drive.set_velocity(10.0)
     bench.clock.wait(2.0)
@@ -272,9 +286,8 @@ def test_friction_stops_the_shaft_after_disable() -> None:
 
 
 def make_motor(start_temp_c: float = 25.0) -> SimMotor:
-    return SimMotor(
-        BOTWHEEL, locked=True, lock_angle_rad=0.0, start_temp_c=start_temp_c
-    )
+    shaft = SimShaft(held=True, angle_rad=0.0)
+    return SimMotor(BOTWHEEL, shaft, start_temp_c=start_temp_c)
 
 
 def copper_loss_w(iq_a: float, winding_c: float) -> float:
@@ -390,9 +403,120 @@ def test_rig_hands_over_the_bench_devices() -> None:
 
 
 def test_describe_records_how_to_rebuild_the_bench() -> None:
-    info = SimBench(seed=7, locked=False).describe()
+    info = SimBench(seed=7, configuration=FREE).describe()
     assert info["seed"] == 7
-    assert info["locked"] is False
+    assert info["configuration"] == "free"
+    assert info["lock_holds"] is True
+    assert info["absorber"] is None
     assert info["ambient_c"] == 25.0
     assert info["start_temp_c"] == 25.0  # the default, written out
     assert info["motor"] == dataclasses.asdict(BOTWHEEL)
+
+
+# Configurations (decision 007)
+
+
+@pytest.mark.parametrize("configuration", list(Configuration))
+def test_rig_reports_its_configuration_and_devices(
+    configuration: Configuration,
+) -> None:
+    rig = make_bench(configuration).rig()
+    driven = configuration is DRIVEN
+    assert rig.configuration is configuration
+    assert (rig.absorber is not None) == driven
+    assert (rig.voltage is not None) == driven
+
+
+def test_a_lock_that_fails_leaves_the_shaft_free() -> None:
+    # A fault to inject: set up locked, but the shaft can turn.
+    bench = SimBench(measurement=NO_NOISE, lock_holds=False)
+    assert bench.rig().configuration is LOCKED
+    bench.drive.enable()
+    bench.drive.set_current(1.0)
+    bench.clock.wait(0.2)
+    assert bench.drive.read_state().speed_rad_s > 0.0
+
+
+def test_back_emf_constant_follows_from_kt() -> None:
+    # Decision 007: Kt = (sqrt(3) / 2) * ke_ll. ODrive's published
+    # 8.7 rpm/V for the BotWheel should come back out.
+    ke_ll = BOTWHEEL.ke_ll_v_s_rad
+    assert ke_ll == pytest.approx(1.098, abs=0.001)
+    assert 60.0 / (2.0 * math.pi * ke_ll) == pytest.approx(8.7, abs=0.01)
+
+
+def driven_at(speed_rad_s: float, *, seed: int = 0) -> SimBench:
+    """A driven bench, tared at rest, then held at a speed for 2 s."""
+    bench = SimBench(measurement=NO_NOISE, configuration=DRIVEN, seed=seed)
+    bench.clock.wait(0.6)
+    bench.torque_sensor.tare()
+    absorber = bench.absorber_drive
+    assert absorber is not None
+    absorber.enable()
+    absorber.set_velocity(speed_rad_s)
+    bench.clock.wait(2.0)
+    return bench
+
+
+def test_absorber_holds_its_speed_with_the_motor_coupled() -> None:
+    bench = driven_at(10.0)
+    assert bench.absorber_drive is not None
+    absorber_rad_s = bench.absorber_drive.read_state().speed_rad_s
+    motor_rad_s = bench.drive.read_state().speed_rad_s  # drive off
+    assert absorber_rad_s == pytest.approx(10.0, rel=0.01)
+    assert motor_rad_s == absorber_rad_s  # one shaft
+
+
+def test_absorber_drive_is_tuned_for_the_whole_shaft() -> None:
+    bench = make_bench(DRIVEN)
+    shaft_kg_m2 = BOTWHEEL.inertia_kg_m2 + ABSORBER.inertia_kg_m2
+    assert bench.shaft.inertia_kg_m2 == pytest.approx(shaft_kg_m2)
+
+
+def test_open_circuit_voltage_is_ke_times_speed() -> None:
+    # 200 rpm: 50 Hz electrical, so 1 s is 50 whole periods and each
+    # harmonic falls exactly on an FFT bin.
+    speed_rad_s = 2.0 * math.pi * 200.0 / 60.0
+    bench = driven_at(speed_rad_s)
+    assert bench.voltage_sensor is not None
+    voltage_v = bench.voltage_sensor.read_block(1.0).voltage_v
+    amplitude_v = 2.0 * np.abs(np.fft.rfft(voltage_v)) / voltage_v.size
+    fundamental_v = amplitude_v[50]
+    expected_v = BOTWHEEL.ke_ll_v_s_rad * speed_rad_s
+    assert fundamental_v == pytest.approx(expected_v, rel=1e-3)
+    assert amplitude_v[250] / fundamental_v == pytest.approx(0.04, abs=1e-3)
+    assert amplitude_v[350] / fundamental_v == pytest.approx(0.02, abs=1e-3)
+    assert amplitude_v[150] / fundamental_v < 1e-3  # no 3rd: line-to-line
+
+
+def test_voltage_is_not_modelled_while_the_motors_drive_is_on() -> None:
+    bench = make_bench(DRIVEN)
+    bench.drive.enable()
+    bench.clock.wait(0.1)
+    assert bench.voltage_sensor is not None
+    voltage_v = bench.voltage_sensor.read_block(0.1).voltage_v
+    assert np.isnan(voltage_v).all()
+
+
+def test_cradle_reads_friction_and_cogging_when_driven() -> None:
+    # The cogging test's method (B5): turning both ways and averaging
+    # cancels friction, which the difference keeps.
+    turn_s = 2.0 * math.pi / 10.0
+    readings = []
+    for speed_rad_s in (10.0, -10.0):
+        bench = driven_at(speed_rad_s)
+        readings.append(bench.torque_sensor.read_block(turn_s).torque_nm)
+    forward, reverse = (torque.mean() for torque in readings)
+    friction_nm = BOTWHEEL.coulomb_friction_nm + (
+        BOTWHEEL.viscous_friction_nm_s_rad * 10.0
+    )
+    assert (forward - reverse) / 2.0 == pytest.approx(-friction_nm, rel=0.01)
+    assert (forward + reverse) / 2.0 == pytest.approx(0.0, abs=0.001)
+    ripple_nm = readings[0].std() * math.sqrt(2.0)  # sine: peak = rms * sqrt 2
+    assert ripple_nm == pytest.approx(BOTWHEEL.cogging_amplitude_nm, rel=0.05)
+
+
+def test_describe_records_the_absorber_when_driven() -> None:
+    info = make_bench(DRIVEN).describe()
+    assert info["configuration"] == "driven"
+    assert info["absorber"] == dataclasses.asdict(ABSORBER)

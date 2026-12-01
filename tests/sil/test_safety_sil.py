@@ -35,8 +35,9 @@ def outcome_of_stopped_run(bench: SimBench, root: Path) -> str:
 
 
 def test_unlocked_rotor_stops_at_the_first_reading(tmp_path: Path) -> None:
-    # Decision 001: the shaft must be locked. Here it isn't.
-    bench = SimBench(locked=False)
+    # Decision 001: the shaft must be locked. The rig is set up locked,
+    # but the lock is missing (an injected fault).
+    bench = SimBench(lock_holds=False)
     outcome = outcome_of_stopped_run(bench, tmp_path)
     assert outcome.startswith("stopped: speed")
     assert bench.clock.now_s() == pytest.approx(TARE_WAIT_S + 0.1)
