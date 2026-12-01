@@ -2,7 +2,7 @@
 
 [project]
 name = "motorbench"
-version = "0.1.0"
+version = "0.2.0"
 description = "Test software for characterizing brushless motors."
 readme = "README.md"
 authors = [{ name = "Ress Nguyen" }]
@@ -26,6 +26,11 @@ motorbench = "motorbench.app:main"
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]
 build-backend = "uv_build"
+
+[tool.uv]
+# An older uv rewrote uv.lock in an older format; this stops it running
+# here. CI's setup-uv installs a version that meets it.
+required-version = ">=0.13.10"
 
 [tool.ruff]
 line-length = 79

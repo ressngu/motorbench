@@ -13,8 +13,9 @@ import pytest
 from pytestqt.qtbot import QtBot
 
 from motorbench.app import NO_READING, SPEEDS, MainWindow
-from motorbench.controller import RunController
-from motorbench.safety import BOTWHEEL_LIMITS
+from motorbench.back_emf import BackEmfTest
+from motorbench.controller import TESTS, RunController
+from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
 from motorbench.torque_constant import TorqueConstantTest
 
@@ -24,8 +25,15 @@ FASTEST = len(SPEEDS) - 1
 
 @pytest.fixture
 def window(qtbot: QtBot, tmp_path: Path) -> MainWindow:
-    controller = RunController(tmp_path, BOTWHEEL_LIMITS)
-    window = MainWindow(controller, lambda speed: SimBench(speed=speed))
+    controller = RunController(
+        tmp_path, BOTWHEEL_LIMITS, absorber_limits=ABSORBER_LIMITS
+    )
+    window = MainWindow(
+        controller,
+        lambda speed, configuration: SimBench(
+            configuration=configuration, speed=speed
+        ),
+    )
     qtbot.addWidget(window)  # closed after the test, which stops a run
     window.show()
     return window
@@ -82,3 +90,42 @@ def test_closing_the_window_stops_the_test(window: MainWindow) -> None:
     window.start_button.click()
     window.close()
     assert not window.controller.running
+
+
+def test_each_test_is_offered_with_its_own_form(window: MainWindow) -> None:
+    # Lecture 19, slide 18: adding a test is one line in TESTS.
+    box = window.test_box
+    titles = [box.itemText(i) for i in range(box.count())]
+    assert titles == [test.title for test in TESTS]
+    box.setCurrentIndex(TESTS.index(BackEmfTest))
+    assert set(window.param_boxes) == {r.name for r in BackEmfTest.params()}
+
+
+def test_back_emf_runs_on_a_bench_built_for_it(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    # The window builds the bench in the configuration the test needs
+    # (decision 007): driven, with the absorber.
+    window.test_box.setCurrentIndex(TESTS.index(BackEmfTest))
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.param_boxes["trials"].setValue(1)
+    window.start_button.click()
+    qtbot.waitUntil(
+        lambda: window.status.text().startswith("ke = "), timeout=30_000
+    )
+    assert len(window.live_points[0]) == 16  # 8 speeds, both ways
+    assert window.readout_values["Speed"].text() != NO_READING
+
+
+def test_a_bench_that_isnt_set_up_is_explained(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    controller = RunController(
+        tmp_path, BOTWHEEL_LIMITS, absorber_limits=ABSORBER_LIMITS
+    )
+    locked_only = MainWindow(controller, lambda speed, _: SimBench())
+    qtbot.addWidget(locked_only)
+    locked_only.test_box.setCurrentIndex(TESTS.index(BackEmfTest))
+    locked_only.start_button.click()
+    assert "needs the rig driven" in locked_only.status.text()
+    assert locked_only.start_button.isEnabled()
