@@ -1,0 +1,67 @@
+"""What tests in the driven configuration share (decision 007).
+
+In the driven configuration the absorber spins the motor, whose drive
+stays off. The back-EMF and cogging tests both change the absorber's
+speed in ramps and keep reading both drives while they wait, so the
+safety layer sees fresh readings (decision 006).
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import math
+
+from motorbench.interfaces import DriveState, MotorDrive
+from motorbench.procedure import Rig
+
+RAMP_RAD_S2 = 20.0
+"""How fast speed commands change.
+
+A step to 200 rpm overshoots by 10% in the simulator, past the
+back-EMF test's speed cap, for only 15 ms: readings every 0.1 s miss
+it. Ramping at 20 rad/s² keeps the overshoot under 1%.
+"""
+
+
+def rpm(speed_rpm: float) -> float:
+    """Convert rpm to rad/s."""
+    return speed_rpm * 2.0 * math.pi / 60.0
+
+
+class AbsorberSpeed:
+    """The absorber's speed, changed in ramps and read on a period."""
+
+    def __init__(self, drive: MotorDrive, rig: Rig, period_s: float) -> None:
+        """Take charge of the absorber's drive.
+
+        Args:
+            drive: The absorber's drive.
+            rig: The rig, for its clock and the motor's drive.
+            period_s: Time between commands and readings.
+        """
+        self.drive = drive
+        self._rig = rig
+        self._period_s = period_s
+        self._command_rad_s = 0.0
+
+    def ramp_to(self, speed_rad_s: float) -> list[DriveState]:
+        """Ramp the command to a speed; return the motor's readings."""
+        step = RAMP_RAD_S2 * self._period_s
+        states = []
+        while self._command_rad_s != speed_rad_s:
+            change = speed_rad_s - self._command_rad_s
+            if abs(change) <= step:
+                self._command_rad_s = speed_rad_s  # exactly, to stop
+            else:
+                self._command_rad_s += math.copysign(step, change)
+            self.drive.set_velocity(self._command_rad_s)
+            states += self.hold(self._period_s)
+        return states
+
+    def hold(self, duration_s: float) -> list[DriveState]:
+        """Wait, reading both drives each period; return the motor's."""
+        states = []
+        for _ in range(round(duration_s / self._period_s)):
+            self._rig.clock.wait(self._period_s)
+            self.drive.read_state()
+            states.append(self._rig.drive.read_state())
+        return states

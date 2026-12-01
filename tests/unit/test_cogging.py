@@ -1,0 +1,353 @@
+"""Unit tests for the cogging test's settings, profile and analysis.
+
+The passes are made up from a known cogging waveform, so each check
+compares the analysis with the answer it should find.
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import math
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
+
+import numpy as np
+import pytest
+from numpy.typing import NDArray
+
+from motorbench.cogging import (
+    ANGLE_BINS,
+    DEFAULT_SETTINGS,
+    SPEED_CAP_RAD_S,
+    CoggingSettings,
+    CoggingTest,
+    Pass,
+    analyze_cogging,
+    angle_profile,
+    order_amplitudes,
+    plot_cogging,
+)
+from motorbench.driven import rpm
+from motorbench.events import NULL_SINK
+from motorbench.interfaces import (
+    AngleSeries,
+    Clock,
+    MotorDrive,
+    ShaftEncoder,
+    TorqueSensor,
+    TorqueSeries,
+)
+from motorbench.params import ParamField
+from motorbench.procedure import Configuration, Rig
+from motorbench.safety import ABSORBER_LIMITS
+from motorbench.sim import SimBench, SimClock
+
+ORDER = 270  # the BotWheel's expected cogging order (decision 008)
+AMPLITUDE_NM = 0.025
+
+type Wave = tuple[tuple[int, float, float], ...]
+"""Cogging as (order, amplitude, phase) terms."""
+
+BOTWHEEL_LIKE: Wave = ((ORDER, AMPLITUDE_NM, 0.0),)
+
+
+def make_pass(
+    direction: int = 1,
+    trial: int = 1,
+    *,
+    cogging: Wave = BOTWHEEL_LIKE,
+    speed_rpm: float = 1.0,
+    revolutions: float = 1.0,
+    drag_nm: float = 0.0,
+    offset_nm: float = 0.0,
+    noise_nm: float = 0.0,
+    ripple: float = 0.0,
+    counts: int = 2**14,
+    seed: int = 0,
+) -> Pass:
+    """A pass sampled at 1 kHz, with the encoder in whole counts.
+
+    ``ripple`` makes the speed swing by that fraction at 4.5 Hz, as
+    cogging makes it on the rig; the angle still comes from the
+    encoder.
+    """
+    speed_rad_s = rpm(speed_rpm)
+    duration_s = revolutions * 60.0 / speed_rpm + 0.01
+    t_s = np.arange(round(duration_s * 1000)) / 1000.0
+    swing_rad_s = 2.0 * math.pi * 4.5
+    travel_rad = speed_rad_s * t_s + (
+        ripple * speed_rad_s / swing_rad_s * np.sin(swing_rad_s * t_s)
+    )
+    angle_rad = 0.3 + direction * travel_rad
+    torque_nm = np.full(t_s.size, offset_nm - direction * drag_nm)
+    for order, amplitude, phase in cogging:
+        torque_nm -= amplitude * np.sin(order * angle_rad + phase)
+    noise = np.random.default_rng(seed).normal(0.0, noise_nm, t_s.size)
+    count_rad = 2.0 * math.pi / counts
+    return Pass(
+        trial=trial,
+        direction=direction,
+        torque=TorqueSeries(t_s=t_s + 10.0, torque_nm=torque_nm + noise),
+        angle=AngleSeries(
+            t_s=t_s + 10.0,
+            angle_rad=np.round(angle_rad / count_rad) * count_rad,
+        ),
+    )
+
+
+def both_ways(trials: int = 3, **kwargs: Any) -> list[Pass]:
+    """A forward then a reverse pass for each trial."""
+    return [
+        make_pass(direction, trial, seed=2 * trial + direction, **kwargs)
+        for trial in range(1, trials + 1)
+        for direction in (1, -1)
+    ]
+
+
+def amplitude_at(profile: NDArray[np.float64], order: int) -> float:
+    return float(order_amplitudes(profile)[order])
+
+
+def rms_difference(a: NDArray[np.float64], b: NDArray[np.float64]) -> float:
+    return float(np.sqrt(np.mean((a - b) ** 2)))
+
+
+# Settings
+
+
+def test_window_starts_from_decision_008s_protocol() -> None:
+    values = {row.name: row.value for row in CoggingTest.params()}
+    assert values == {
+        "speed_rpm": 1.0,
+        "revolutions": 1,
+        "trials": 3,
+        "settle_s": 2.0,
+        "band_hz": 10.0,
+    }
+    assert CoggingTest.from_params(values).settings == DEFAULT_SETTINGS
+
+
+@pytest.mark.parametrize("row", CoggingTest.params(), ids=lambda row: row.name)
+def test_form_limits_are_exactly_what_the_settings_accept(
+    row: ParamField,
+) -> None:
+    # Lecture 19, slide 20: limits are defined once, in the model.
+    p = row.param
+    for value in (p.low, p.high):
+        CoggingTest.from_params({row.name: value})
+    step = 1 if row.whole else 1e-9
+    for value in (p.low - step, p.high + step):
+        with pytest.raises(ValueError, match=p.label):
+            CoggingTest.from_params({row.name: value})
+
+
+@pytest.mark.parametrize(
+    ("speed_rpm", "band_hz", "max_order"),
+    [
+        (1.0, 10.0, 600),  # keeps order 540, twice the cogging order
+        (2.0, 10.0, 300),
+        (0.5, 100.0, ANGLE_BINS // 2 - 1),  # no finer than the bins
+    ],
+)
+def test_orders_kept_are_the_cradles_band_at_the_test_speed(
+    speed_rpm: float, band_hz: float, max_order: int
+) -> None:
+    settings = CoggingSettings(speed_rpm=speed_rpm, band_hz=band_hz)
+    assert settings.max_order == max_order
+
+
+def test_run_record_has_the_cutoff_and_the_bins() -> None:
+    record = CoggingTest().settings_dict()
+    assert record["max_order"] == 600
+    assert record["angle_bins"] == ANGLE_BINS
+
+
+def test_the_absorber_is_capped_near_the_test_speed() -> None:
+    limits = CoggingTest().absorber_safety_limits(ABSORBER_LIMITS)
+    assert limits.max_speed_rad_s == SPEED_CAP_RAD_S
+    assert rpm(5.0) < SPEED_CAP_RAD_S < 2.0 * rpm(5.0) + 0.01
+    assert limits.peak_current_a == ABSORBER_LIMITS.peak_current_a
+
+
+# The angle profile
+
+
+def test_profile_is_the_torque_at_each_angle() -> None:
+    profile = angle_profile(make_pass(), revolutions=1)
+    assert profile.size == ANGLE_BINS
+    # A bin averages over its width, which loses sinc(270 / 8192),
+    # under 0.2%.
+    expected_nm = AMPLITUDE_NM * np.sinc(ORDER / ANGLE_BINS)
+    assert amplitude_at(profile, ORDER) == pytest.approx(expected_nm, rel=1e-3)
+
+
+def test_uneven_speed_does_not_move_the_profile() -> None:
+    # Decision 008: cogging makes the speed swing, so the angle must be
+    # measured. Taking it from time, as if the speed were steady,
+    # smears the cogging away.
+    steady = angle_profile(make_pass(), revolutions=1)
+    uneven = make_pass(ripple=0.8)
+    measured = angle_profile(uneven, revolutions=1)
+    assert rms_difference(measured, steady) < 0.01 * AMPLITUDE_NM
+    t_s = uneven.torque.t_s - uneven.torque.t_s[0]
+    from_time = replace(
+        uneven,
+        angle=AngleSeries(
+            t_s=uneven.angle.t_s, angle_rad=0.3 + rpm(1.0) * t_s
+        ),
+    )
+    smeared = angle_profile(from_time, revolutions=1)
+    assert amplitude_at(smeared, ORDER) < 0.9 * AMPLITUDE_NM
+
+
+def test_only_whole_revolutions_count() -> None:
+    # A second after the first revolution, the torque jumps: none of
+    # it counts.
+    record = make_pass(revolutions=1.3)
+    extra = record.torque.t_s > record.torque.t_s[0] + 61.0
+    jumped = record.torque.torque_nm + np.where(extra, 1.0, 0.0)
+    profile = angle_profile(
+        replace(
+            record,
+            torque=TorqueSeries(t_s=record.torque.t_s, torque_nm=jumped),
+        ),
+        revolutions=1,
+    )
+    assert np.abs(profile).max() < 1.01 * AMPLITUDE_NM
+
+
+def test_reverse_passes_give_the_same_profile() -> None:
+    forward = angle_profile(make_pass(1), revolutions=1)
+    reverse = angle_profile(make_pass(-1), revolutions=1)
+    assert rms_difference(forward, reverse) < 0.01 * AMPLITUDE_NM
+
+
+@pytest.mark.parametrize(
+    ("revolutions", "counts"),
+    [(0.9, 2**14), (1.0, 2**12)],
+    ids=["short pass", "coarse encoder"],
+)
+def test_a_bin_without_samples_is_refused(
+    revolutions: float, counts: int
+) -> None:
+    record = make_pass(revolutions=revolutions, counts=counts)
+    with pytest.raises(ValueError, match="no samples"):
+        angle_profile(record, revolutions=1)
+
+
+def test_counts_on_a_bins_edge_land_in_their_own_bin() -> None:
+    # At 5 rpm the 14-bit encoder moves one or two counts a sample,
+    # and every other count sits exactly on a bin's edge.
+    angle_profile(make_pass(speed_rpm=5.0), revolutions=1)
+
+
+# The analysis
+
+
+def test_the_average_is_cogging_and_half_the_difference_is_drag() -> None:
+    # Leitner et al. (2020): cogging doesn't change with direction,
+    # drag does, and cogging averages to zero over a revolution.
+    result = analyze_cogging(
+        both_ways(drag_nm=0.06, offset_nm=0.05), DEFAULT_SETTINGS
+    )
+    assert result.dominant_order == ORDER
+    assert result.dominant_amplitude_nm == pytest.approx(
+        AMPLITUDE_NM, rel=3e-3
+    )
+    assert result.drag_nm == pytest.approx(0.06)
+    assert result.offset_nm == pytest.approx(0.05, abs=1e-5)
+    assert result.cogging_nm.mean() == pytest.approx(0.0, abs=1e-12)
+
+
+def test_peak_to_peak_is_over_the_whole_revolution() -> None:
+    # IEEE Std 1812: largest minus smallest over one revolution.
+    wave: Wave = ((ORDER, 0.02, 0.0), (2 * ORDER, 0.01, 0.7), (3, 0.004, 0.0))
+    result = analyze_cogging(both_ways(cogging=wave), DEFAULT_SETTINGS)
+    angle_rad = np.linspace(0.0, 2.0 * math.pi, 2_000_000)
+    truth_nm = np.zeros_like(angle_rad)
+    for order, amplitude, phase in wave:
+        truth_nm -= amplitude * np.sin(order * angle_rad + phase)
+    assert result.peak_to_peak_nm == pytest.approx(np.ptp(truth_nm), rel=5e-3)
+    assert result.amplitude_nm[2] == pytest.approx(0.004, rel=1e-3)  # order 3
+
+
+def test_orders_above_the_cradles_band_are_dropped() -> None:
+    # Order 900 at 1 rpm is 15 Hz, past the cradle's 10 Hz.
+    wave: Wave = ((ORDER, 0.02, 0.0), (900, 0.01, 0.0))
+    result = analyze_cogging(both_ways(cogging=wave), DEFAULT_SETTINGS)
+    assert result.orders[-1] == 600
+    assert result.peak_to_peak_nm == pytest.approx(0.04, rel=5e-3)
+    assert result.above_band_order == 900
+    expected_nm = 0.01 * np.sinc(900 / ANGLE_BINS)  # the bin's width
+    assert result.above_band_nm == pytest.approx(expected_nm, rel=1e-3)
+
+
+def test_noise_averages_down_and_the_interval_covers_the_trials() -> None:
+    # 5 mN·m of noise per sample, as in the simulator.
+    passes = both_ways(noise_nm=0.005)
+    result = analyze_cogging(passes, DEFAULT_SETTINGS)
+    assert result.dominant_amplitude_nm == pytest.approx(
+        AMPLITUDE_NM, rel=0.01
+    )
+    assert 0.0 < result.dominant_ci95_nm < 0.01 * AMPLITUDE_NM
+    assert result.peak_to_peak_nm == pytest.approx(2 * AMPLITUDE_NM, rel=0.05)
+
+
+def test_headline_gives_cogging_its_order_and_drag() -> None:
+    result = analyze_cogging(both_ways(drag_nm=0.06), DEFAULT_SETTINGS)
+    headline = CoggingTest().headline(result)
+    assert headline.startswith("Cogging = 0.0499 N·m peak to peak")
+    assert "(order 270: 0.0250 ± 0.0000 N·m, 95%)" in headline
+    assert headline.endswith("drag = 0.0600 N·m")
+
+
+def test_headline_says_when_cogging_is_above_the_band() -> None:
+    # 5 rpm puts order 270 at 22.5 Hz: the test should run slower.
+    settings = CoggingSettings(speed_rpm=5.0)
+    result = analyze_cogging(both_ways(speed_rpm=5.0), settings)
+    assert result.above_band_order == ORDER
+    assert "Order 270 is larger but above" in CoggingTest().headline(result)
+
+
+def test_plot_saves_a_file(tmp_path: Path) -> None:
+    path = tmp_path / "plot.png"
+    plot_cogging(analyze_cogging(both_ways(), DEFAULT_SETTINGS), path)
+    assert path.stat().st_size > 0
+
+
+# Running
+
+
+def test_execute_needs_the_absorber_and_the_encoder() -> None:
+    clock = SimClock(lambda dt_s: None, dt_s=0.01)
+    rig = Rig(
+        drive=Mock(spec=MotorDrive),
+        torque=Mock(spec=TorqueSensor),
+        clock=clock,
+    )
+    with pytest.raises(ValueError, match="absorber and the encoder"):
+        CoggingTest().execute(rig, NULL_SINK)
+
+
+class StuckEncoder(ShaftEncoder):
+    """An encoder whose shaft never turns: the coupling has slipped."""
+
+    def __init__(self, clock: Clock) -> None:
+        self._clock = clock
+
+    def read_block(self, duration_s: float) -> AngleSeries:
+        n = round(duration_s * 1000)
+        t_s = self._clock.now_s() - np.arange(n)[::-1] / 1000.0
+        return AngleSeries(t_s=t_s, angle_rad=np.zeros(n))
+
+
+def test_a_slipping_coupling_stops_the_test() -> None:
+    # The absorber turns but the shaft between the motors doesn't.
+    bench = SimBench(configuration=Configuration.DRIVEN)
+    rig = replace(bench.rig(), encoder=StuckEncoder(bench.clock))
+    settings = CoggingSettings(speed_rpm=5.0, trials=2, settle_s=0.5)
+    with pytest.raises(RuntimeError, match="check the coupling"):
+        CoggingTest(settings).run(rig)
+    assert bench.absorber_drive is not None
+    assert not bench.absorber_drive.enabled  # run() turned it off

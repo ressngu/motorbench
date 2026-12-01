@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from motorbench.back_emf import BackEmfTest
+from motorbench.cogging import CoggingTest
 from motorbench.events import Event, EventSink
 from motorbench.interfaces import DriveState
 from motorbench.procedure import Rig, TestProcedure
@@ -27,6 +28,7 @@ from motorbench.torque_constant import TorqueConstantTest
 TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (
     TorqueConstantTest,
     BackEmfTest,
+    CoggingTest,
 )
 """The tests the window offers.
 

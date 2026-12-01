@@ -26,6 +26,7 @@ from motorbench.events import NULL_SINK, EventSink
 from motorbench.interfaces import (
     Clock,
     MotorDrive,
+    ShaftEncoder,
     TorqueSensor,
     VoltageSensor,
 )
@@ -62,6 +63,7 @@ class Rig:
         absorber: The absorber's drive, when it is coupled to the
             motor; only in the driven configuration.
         voltage: The motor's line-to-line voltage, if measured.
+        encoder: The rig's shaft encoder, if fitted (decision 008).
     """
 
     drive: MotorDrive
@@ -70,6 +72,7 @@ class Rig:
     configuration: Configuration = Configuration.LOCKED
     absorber: MotorDrive | None = None
     voltage: VoltageSensor | None = None
+    encoder: ShaftEncoder | None = None
 
     def __post_init__(self) -> None:
         """Check that the absorber matches the configuration.
@@ -131,6 +134,9 @@ class TestProcedure[DataT, ResultT](ABC):
 
     needs_voltage: ClassVar[bool] = False
     """Whether the test reads the motor's voltage."""
+
+    needs_encoder: ClassVar[bool] = False
+    """Whether the test reads the rig's shaft encoder."""
 
     @classmethod
     def params(cls) -> list[ParamField]:
@@ -204,6 +210,11 @@ class TestProcedure[DataT, ResultT](ABC):
             raise ValueError(
                 f"{self.title} needs the motor's voltage, but the rig"
                 " has no voltage sensor."
+            )
+        if self.needs_encoder and rig.encoder is None:
+            raise ValueError(
+                f"{self.title} needs the shaft angle, but the rig has no"
+                " shaft encoder."
             )
 
     def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:

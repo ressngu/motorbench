@@ -49,6 +49,7 @@ Each device gets its own interface (option 3), defined as an abstract base class
 - `tare()` zeros the torque sensor with no load on it.
 - `read_block(duration_s)` returns the samples from the last `duration_s` seconds. It doesn't wait itself.
 - `now_s()` returns seconds since the run started. On hardware it uses a monotonic clock (Python's `time.monotonic()`), so it can't jump when the PC syncs its clock.
+- (Added 2026-12-01: decision 008 adds a fourth interface, `ShaftEncoder`, for the rig's own encoder on the shaft. Its `read_block(duration_s)` returns an `AngleSeries` of times and angles, read by the hub at the same instants as the torque.)
 
 ### Naming
 

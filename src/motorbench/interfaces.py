@@ -85,6 +85,29 @@ class VoltageSeries:
             raise ValueError("t_s and voltage_v must have the same shape")
 
 
+@dataclass(frozen=True, eq=False)
+class AngleSeries:
+    """Raw shaft angles from the shaft encoder (decision 008).
+
+    Attributes:
+        t_s: Sample times, from the run's clock.
+        angle_rad: Shaft angle at each sample time. It counts whole
+            turns rather than wrapping at 2 pi.
+    """
+
+    t_s: NDArray[np.float64]
+    angle_rad: NDArray[np.float64]
+
+    def __post_init__(self) -> None:
+        """Check that every sample has a time.
+
+        Raises:
+            ValueError: If the two arrays have different shapes.
+        """
+        if self.t_s.shape != self.angle_rad.shape:
+            raise ValueError("t_s and angle_rad must have the same shape")
+
+
 class MotorDrive(ABC):
     """A motor drive: the motor under test's, or the absorber's."""
 
@@ -136,6 +159,22 @@ class VoltageSensor(ABC):
 
     @abstractmethod
     def read_block(self, duration_s: float) -> VoltageSeries:
+        """Return the samples from the last ``duration_s`` seconds.
+
+        Doesn't wait: only ``Clock.wait()`` lets time pass.
+        """
+
+
+class ShaftEncoder(ABC):
+    """The rig's own encoder, which buffers timestamped angles.
+
+    On the rig, an encoder on the shaft between the motor and the
+    absorber, read by the sensor hub at the same instants as the load
+    cells (decision 008).
+    """
+
+    @abstractmethod
+    def read_block(self, duration_s: float) -> AngleSeries:
         """Return the samples from the last ``duration_s`` seconds.
 
         Doesn't wait: only ``Clock.wait()`` lets time pass.

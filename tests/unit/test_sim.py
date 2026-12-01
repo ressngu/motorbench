@@ -425,6 +425,7 @@ def test_rig_reports_its_configuration_and_devices(
     assert rig.configuration is configuration
     assert (rig.absorber is not None) == driven
     assert (rig.voltage is not None) == driven
+    assert (rig.encoder is not None) == driven
 
 
 def test_a_lock_that_fails_leaves_the_shaft_free() -> None:
@@ -514,6 +515,19 @@ def test_cradle_reads_friction_and_cogging_when_driven() -> None:
     assert (forward + reverse) / 2.0 == pytest.approx(0.0, abs=0.001)
     ripple_nm = readings[0].std() * math.sqrt(2.0)  # sine: peak = rms * sqrt 2
     assert ripple_nm == pytest.approx(BOTWHEEL.cogging_amplitude_nm, rel=0.05)
+
+
+def test_shaft_encoder_reads_the_shaft_in_whole_counts() -> None:
+    # Decision 008: the hub reads the shaft encoder with the cradle.
+    bench = driven_at(1.0)
+    assert bench.shaft_encoder is not None
+    angles = bench.shaft_encoder.read_block(0.5)
+    torque = bench.torque_sensor.read_block(0.5)
+    count_rad = 2.0 * math.pi / NO_NOISE.shaft_encoder_cpr
+    counts = angles.angle_rad / count_rad
+    assert np.allclose(counts, np.round(counts))
+    assert np.array_equal(angles.t_s, torque.t_s)  # the same instants
+    assert abs(angles.angle_rad[-1] - bench.shaft.angle_rad) <= count_rad / 2
 
 
 def test_describe_records_the_absorber_when_driven() -> None:

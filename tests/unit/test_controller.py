@@ -15,7 +15,8 @@ from typing import Any
 
 import pytest
 
-from motorbench.back_emf import BackEmfSettings, BackEmfTest, rpm
+from motorbench.back_emf import BackEmfSettings, BackEmfTest
+from motorbench.cogging import CoggingSettings, CoggingTest
 from motorbench.controller import (
     TESTS,
     Finished,
@@ -25,6 +26,7 @@ from motorbench.controller import (
     progress_text,
     readout,
 )
+from motorbench.driven import rpm
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.interfaces import DriveState
 from motorbench.procedure import Configuration, Rig, TestProcedure
@@ -231,3 +233,19 @@ def test_a_bench_set_up_for_another_test_is_refused(
     with pytest.raises(ValueError, match="needs the rig driven"):
         controller.start(BackEmfTest(QUICK_BACK_EMF), SimBench())
     assert not controller.running
+
+
+QUICK_COGGING = CoggingSettings(speed_rpm=5.0, trials=2, settle_s=0.5)
+
+
+def test_the_cogging_test_runs_on_a_driven_bench(tmp_path: Path) -> None:
+    controller = RunController(
+        tmp_path, BOTWHEEL_LIMITS, absorber_limits=ABSORBER_LIMITS
+    )
+    driven = SimBench(configuration=Configuration.DRIVEN)
+    controller.start(CoggingTest(QUICK_COGGING), driven)
+    _, end = wait_for_end(controller)
+    assert controller.close()
+    assert isinstance(end, Finished)
+    assert end.headline.startswith("Cogging = ")
+    assert outcome(end.folder) == "completed"

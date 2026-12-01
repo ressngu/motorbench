@@ -23,8 +23,8 @@ Model:
       housing cools to the air (decision 006).
     - Sensors: the drives report current with noise, an encoder angle
       in whole counts and the winding temperature; the torque and
-      voltage sensors sample once per step (1 kHz by default) into
-      fixed-length buffers, like the hub and the AD3.
+      voltage sensors and the shaft encoder sample once per step (1 kHz
+      by default) into fixed-length buffers, like the hub and the AD3.
 
 AI usage: drafted with Claude (Anthropic); reviewed and edited by me.
 """
@@ -39,10 +39,12 @@ import numpy as np
 from numpy.typing import NDArray
 
 from motorbench.interfaces import (
+    AngleSeries,
     Clock,
     DriveState,
     MotorDrive,
     RunStoppedError,
+    ShaftEncoder,
     TorqueSensor,
     TorqueSeries,
     VoltageSensor,
@@ -172,6 +174,9 @@ class MeasurementParams:
     torque_noise_nm: float = 0.005
     torque_offset_nm: float = 0.05
     voltage_noise_v: float = 0.05
+    # 14 bits: two counts in each of the cogging test's angle bins
+    # (decision 008).
+    shaft_encoder_cpr: int = 2**14
     buffer_s: float = 60.0
     tare_window_s: float = 0.5
 
@@ -725,12 +730,47 @@ class SimVoltageSensor(VoltageSensor):
         return VoltageSeries(t_s=t_s, voltage_v=voltage_v)
 
 
+class SimShaftEncoder(ShaftEncoder):
+    """Simulated shaft encoder: buffers angles in whole counts.
+
+    Read by the hub at the same instants as the cradle, like the rig's
+    (decision 008). An encoder's error is its resolution, so there is
+    no noise.
+    """
+
+    def __init__(self, measurement: MeasurementParams, dt_s: float) -> None:
+        """Create an empty encoder.
+
+        Args:
+            measurement: Resolution and buffer settings.
+            dt_s: Time between samples.
+        """
+        self._count_rad = 2.0 * math.pi / measurement.shaft_encoder_cpr
+        self._buffer = SampleBuffer(measurement.buffer_s, dt_s)
+
+    def record(self, t_s: float, angle_rad: float) -> None:
+        """Take one sample of the shaft angle, in whole counts."""
+        counts = round(angle_rad / self._count_rad)
+        self._buffer.add(t_s, counts * self._count_rad)
+
+    def read_block(self, duration_s: float) -> AngleSeries:
+        """Return the samples from the last ``duration_s`` seconds.
+
+        Raises:
+            ValueError: If the duration is under one sample, or longer
+                than what has been buffered.
+        """
+        t_s, angle_rad = self._buffer.latest(duration_s)
+        return AngleSeries(t_s=t_s, angle_rad=angle_rad)
+
+
 class SimBench:
     """A simulated test bench in one of the rig's configurations.
 
     Built by composition (Lecture 18): the bench has a shaft, a motor,
-    a drive, a cradle and a clock, plus, when driven, the absorber and
-    the voltage measurement. Each step advances them in order.
+    a drive, a cradle and a clock, plus, when driven, the absorber, the
+    voltage measurement and the shaft encoder. Each step advances them
+    in order.
     """
 
     def __init__(
@@ -810,6 +850,7 @@ class SimBench:
         self._machines = [(self.motor, self.drive)]
         self.absorber_drive: SimMotorDrive | None = None
         self.voltage_sensor: SimVoltageSensor | None = None
+        self.shaft_encoder: SimShaftEncoder | None = None
         if absorber_motor is not None:
             self.absorber_drive = SimMotorDrive(
                 absorber_motor,
@@ -821,6 +862,7 @@ class SimBench:
             self.voltage_sensor = SimVoltageSensor(
                 voltage_rng, measurement, dt_s
             )
+            self.shaft_encoder = SimShaftEncoder(measurement, dt_s)
             self._machines.append((absorber_motor, self.absorber_drive))
 
     def rig(self) -> Rig:
@@ -832,6 +874,7 @@ class SimBench:
             configuration=self._configuration,
             absorber=self.absorber_drive,
             voltage=self.voltage_sensor,
+            encoder=self.shaft_encoder,
         )
 
     def describe(self) -> dict[str, object]:
@@ -858,3 +901,5 @@ class SimBench:
                 math.nan if self.drive.enabled else self.motor.line_voltage_v()
             )
             self.voltage_sensor.record(now_s, voltage_v)
+        if self.shaft_encoder is not None:
+            self.shaft_encoder.record(now_s, self.shaft.angle_rad)
