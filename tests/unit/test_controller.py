@@ -104,7 +104,7 @@ def test_only_one_test_runs_at_a_time(controller: RunController) -> None:
 
 
 def test_a_safety_stop_gives_its_reason(controller: RunController) -> None:
-    controller.start(TorqueConstantTest(QUICK), SimBench(locked=False))
+    controller.start(TorqueConstantTest(QUICK), SimBench(lock_holds=False))
     _, end = wait_for_end(controller)
     assert isinstance(end, Stopped)
     assert end.reason.startswith("speed")
