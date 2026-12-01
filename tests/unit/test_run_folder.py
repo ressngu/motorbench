@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from motorbench.events import (
+    AngleSamples,
     DriveStates,
     EventSink,
     Progress,
@@ -23,6 +24,7 @@ from motorbench.events import (
     VoltageSamples,
 )
 from motorbench.interfaces import (
+    AngleSeries,
     Clock,
     DriveState,
     MotorDrive,
@@ -86,6 +88,18 @@ def test_voltage_samples_are_saved_as_csv_rows(tmp_path: Path) -> None:
         ["t_s", "voltage_v"],
         ["0.0", "1.5"],
         ["0.0001", "-2.0"],
+    ]
+
+
+def test_angle_samples_are_saved_as_csv_rows(tmp_path: Path) -> None:
+    folder = RunFolder(tmp_path / "run")
+    series = AngleSeries(np.array([0.0, 0.001]), np.array([6.25, 6.5]))
+    folder.emit(AngleSamples(series))
+    folder.close()
+    assert read_csv(tmp_path / "run" / "angle_samples.csv") == [
+        ["t_s", "angle_rad"],
+        ["0.0", "6.25"],
+        ["0.001", "6.5"],
     ]
 
 

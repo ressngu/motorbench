@@ -12,9 +12,7 @@ import pytest
 
 from motorbench.back_emf import (
     DEFAULT_SETTINGS,
-    RAMP_RAD_S2,
     SPEED_CAP_RAD_S,
-    AbsorberSpeed,
     BackEmfSettings,
     BackEmfTest,
     Trial,
@@ -22,8 +20,8 @@ from motorbench.back_emf import (
     fundamental,
     measure_trial,
     plot_back_emf,
-    rpm,
 )
+from motorbench.driven import rpm
 from motorbench.events import NULL_SINK
 from motorbench.interfaces import (
     DriveState,
@@ -239,19 +237,6 @@ def test_plot_saves_a_file(tmp_path: Path) -> None:
 
 
 # Running
-
-
-def test_ramp_changes_the_command_at_20_rad_s2_and_stops_exactly() -> None:
-    clock = SimClock(lambda dt_s: None, dt_s=0.01)
-    absorber, motor = Mock(spec=MotorDrive), Mock(spec=MotorDrive)
-    rig = Rig(drive=motor, torque=Mock(spec=TorqueSensor), clock=clock)
-    speed = AbsorberSpeed(absorber, rig, period_s=0.1)
-    speed.ramp_to(rpm(200.0))
-    commands = [call.args[0] for call in absorber.set_velocity.call_args_list]
-    steps = np.diff([0.0, *commands])
-    assert np.all(np.abs(steps) <= RAMP_RAD_S2 * 0.1 + 1e-12)
-    assert commands[-1] == rpm(200.0)
-    assert absorber.read_state.call_count == len(commands)  # watched
 
 
 def test_execute_needs_the_absorber_and_the_voltage() -> None:

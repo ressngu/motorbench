@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from motorbench.interfaces import (
+    AngleSeries,
     Clock,
     DriveState,
     MotorDrive,
@@ -78,3 +79,13 @@ def test_voltage_series_keeps_matching_arrays() -> None:
 def test_voltage_series_rejects_mismatched_arrays() -> None:
     with pytest.raises(ValueError, match="same shape"):
         VoltageSeries(t_s=np.zeros(3), voltage_v=np.zeros(4))
+
+
+def test_angle_series_keeps_matching_arrays() -> None:
+    series = AngleSeries(t_s=np.arange(3.0), angle_rad=np.arange(3.0) * 7.0)
+    assert series.angle_rad[-1] == pytest.approx(14.0)  # no wrapping
+
+
+def test_angle_series_rejects_mismatched_arrays() -> None:
+    with pytest.raises(ValueError, match="same shape"):
+        AngleSeries(t_s=np.zeros(3), angle_rad=np.zeros(4))

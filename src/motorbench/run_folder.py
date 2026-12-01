@@ -23,6 +23,7 @@ from typing import TextIO
 
 from motorbench import __version__
 from motorbench.events import (
+    AngleSamples,
     DriveStates,
     Event,
     EventSink,
@@ -77,6 +78,16 @@ class RunFolder(EventSink):
                     zip(
                         series.t_s.tolist(),
                         series.voltage_v.tolist(),
+                        strict=True,
+                    ),
+                )
+            case AngleSamples(series):
+                self._append(
+                    "angle_samples.csv",
+                    ("t_s", "angle_rad"),
+                    zip(
+                        series.t_s.tolist(),
+                        series.angle_rad.tolist(),
                         strict=True,
                     ),
                 )

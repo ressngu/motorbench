@@ -15,6 +15,7 @@ from motorbench.events import EventSink, ListSink, Progress
 from motorbench.interfaces import (
     Clock,
     MotorDrive,
+    ShaftEncoder,
     TorqueSensor,
     VoltageSensor,
 )
@@ -59,13 +60,28 @@ class SpinsTheMotor(Passing):
     needs_voltage = True
 
 
+class TurnsTheMotorSlowly(Passing):
+    """Set up like the cogging test: driven, reading the shaft angle."""
+
+    name = "turns"
+    title = "Cogging"
+    configuration = Configuration.DRIVEN
+    needs_encoder = True
+
+
 def make_rig(drive: Mock) -> Rig:
     return Rig(
         drive=drive, torque=Mock(spec=TorqueSensor), clock=Mock(spec=Clock)
     )
 
 
-def driven_rig(drive: Mock, absorber: Mock, *, voltage: bool = True) -> Rig:
+def driven_rig(
+    drive: Mock,
+    absorber: Mock,
+    *,
+    voltage: bool = True,
+    encoder: bool = True,
+) -> Rig:
     return Rig(
         drive=drive,
         torque=Mock(spec=TorqueSensor),
@@ -73,6 +89,7 @@ def driven_rig(drive: Mock, absorber: Mock, *, voltage: bool = True) -> Rig:
         configuration=Configuration.DRIVEN,
         absorber=absorber,
         voltage=Mock(spec=VoltageSensor) if voltage else None,
+        encoder=Mock(spec=ShaftEncoder) if encoder else None,
     )
 
 
@@ -171,6 +188,14 @@ def test_run_refuses_a_rig_without_the_voltage_it_needs() -> None:
     )
     with pytest.raises(ValueError, match="no voltage sensor"):
         SpinsTheMotor().run(rig)
+
+
+def test_run_refuses_a_rig_without_the_encoder_it_needs() -> None:
+    rig = driven_rig(
+        Mock(spec=MotorDrive), Mock(spec=MotorDrive), encoder=False
+    )
+    with pytest.raises(ValueError, match="no shaft encoder"):
+        TurnsTheMotorSlowly().run(rig)
 
 
 def test_tests_keep_the_absorbers_limits_by_default() -> None:

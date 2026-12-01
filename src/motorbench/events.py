@@ -10,7 +10,12 @@ AI usage: drafted with Claude; reviewed and edited by me.
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-from motorbench.interfaces import DriveState, TorqueSeries, VoltageSeries
+from motorbench.interfaces import (
+    AngleSeries,
+    DriveState,
+    TorqueSeries,
+    VoltageSeries,
+)
 
 
 @dataclass(frozen=True)
@@ -25,6 +30,13 @@ class VoltageSamples:
     """Raw voltage samples, exactly as read from the sensor."""
 
     series: VoltageSeries
+
+
+@dataclass(frozen=True)
+class AngleSamples:
+    """Raw shaft angles, exactly as read from the encoder."""
+
+    series: AngleSeries
 
 
 @dataclass(frozen=True)
@@ -50,7 +62,14 @@ class Progress:
     message: str
 
 
-type Event = TorqueSamples | VoltageSamples | DriveStates | TrialRow | Progress
+type Event = (
+    TorqueSamples
+    | VoltageSamples
+    | AngleSamples
+    | DriveStates
+    | TrialRow
+    | Progress
+)
 
 
 class EventSink(ABC):
