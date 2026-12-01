@@ -59,7 +59,8 @@ from motorbench.controller import (
 from motorbench.events import Progress, TrialRow
 from motorbench.interfaces import DriveState
 from motorbench.params import ParamField
-from motorbench.safety import BOTWHEEL_LIMITS
+from motorbench.procedure import Configuration
+from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
 
 POLL_MS = 50
@@ -96,8 +97,12 @@ STOP_STYLE = (
 )
 ERROR_STYLE = f"color: {RED};"
 
-type BenchFactory = Callable[[float | None], Bench]
-"""Makes a fresh bench for each run, given the simulation speed."""
+type BenchFactory = Callable[[float | None, Configuration], Bench]
+"""Makes a fresh bench for each run.
+
+Given the simulation speed and the configuration the test needs
+(decision 007).
+"""
 
 
 class MainWindow(QMainWindow):
@@ -276,12 +281,17 @@ class MainWindow(QMainWindow):
             self._show_status(str(error), error=True)
             return
         _, speed = SPEEDS[self.speed_box.currentIndex()]
+        bench = self._make_bench(speed, test_type.configuration)
+        try:
+            self.controller.start(procedure, bench)
+        except ValueError as error:  # the rig isn't set up for it
+            self._show_status(str(error), error=True)
+            return
         self._clear_plots()
         self._folder = None
         self.progress.reset()
         self._started_s = time.monotonic()
         self._show_status("Running")
-        self.controller.start(procedure, self._make_bench(speed))
         self._update_controls()
 
     def _stop(self) -> None:
@@ -399,7 +409,14 @@ def row_label(row: ParamField) -> str:
 def main() -> int:
     """Open the window on the simulated bench."""
     app = QApplication(sys.argv)
-    controller = RunController(Path("runs"), BOTWHEEL_LIMITS)
-    window = MainWindow(controller, lambda speed: SimBench(speed=speed))
+    controller = RunController(
+        Path("runs"), BOTWHEEL_LIMITS, absorber_limits=ABSORBER_LIMITS
+    )
+    window = MainWindow(
+        controller,
+        lambda speed, configuration: SimBench(
+            configuration=configuration, speed=speed
+        ),
+    )
     window.show()
     return app.exec()

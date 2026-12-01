@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from motorbench.back_emf import BackEmfSettings, BackEmfTest, rpm
 from motorbench.controller import (
     TESTS,
     Finished,
@@ -26,8 +27,8 @@ from motorbench.controller import (
 )
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.interfaces import DriveState
-from motorbench.procedure import Rig, TestProcedure
-from motorbench.safety import BOTWHEEL_LIMITS
+from motorbench.procedure import Configuration, Rig, TestProcedure
+from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
 from motorbench.torque_constant import (
     TorqueConstantSettings,
@@ -190,3 +191,43 @@ def test_progress_gives_the_trial_and_the_time_left(
 ) -> None:
     # Decision 004: progress shows the trial and the time left.
     assert progress_text(done, total, elapsed_s) == text
+
+
+QUICK_BACK_EMF = BackEmfSettings(
+    speeds_rad_s=(rpm(50.0), rpm(100.0), rpm(150.0)),
+    trials=1,
+    settle_s=0.5,
+    record_s=1.0,
+)
+
+
+def test_a_driven_test_runs_within_the_absorbers_limits(
+    tmp_path: Path,
+) -> None:
+    controller = RunController(
+        tmp_path, BOTWHEEL_LIMITS, absorber_limits=ABSORBER_LIMITS
+    )
+    driven = SimBench(configuration=Configuration.DRIVEN)
+    controller.start(BackEmfTest(QUICK_BACK_EMF), driven)
+    _, end = wait_for_end(controller)
+    assert controller.close()
+    assert isinstance(end, Finished)
+    assert end.headline.startswith("ke = ")
+    assert outcome(end.folder) == "completed"
+
+
+def test_a_driven_test_needs_the_absorbers_limits(
+    controller: RunController,
+) -> None:
+    driven = SimBench(configuration=Configuration.DRIVEN)
+    with pytest.raises(ValueError, match="no limits"):
+        controller.start(BackEmfTest(QUICK_BACK_EMF), driven)
+    assert not controller.running
+
+
+def test_a_bench_set_up_for_another_test_is_refused(
+    controller: RunController,
+) -> None:
+    with pytest.raises(ValueError, match="needs the rig driven"):
+        controller.start(BackEmfTest(QUICK_BACK_EMF), SimBench())
+    assert not controller.running

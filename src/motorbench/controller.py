@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from motorbench.back_emf import BackEmfTest
 from motorbench.events import Event, EventSink
 from motorbench.interfaces import DriveState
 from motorbench.procedure import Rig, TestProcedure
@@ -23,7 +24,10 @@ from motorbench.run_folder import Run
 from motorbench.safety import SafetyLimits
 from motorbench.torque_constant import TorqueConstantTest
 
-TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (TorqueConstantTest,)
+TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (
+    TorqueConstantTest,
+    BackEmfTest,
+)
 """The tests the window offers.
 
 Adding a test is one line here, as adding a robot is one line in
@@ -86,15 +90,23 @@ class _QueueSink(EventSink):
 class RunController:
     """Starts, stops and reports on one test at a time."""
 
-    def __init__(self, root: Path, limits: SafetyLimits) -> None:
+    def __init__(
+        self,
+        root: Path,
+        limits: SafetyLimits,
+        absorber_limits: SafetyLimits | None = None,
+    ) -> None:
         """Create the controller, with no test running.
 
         Args:
             root: Folder for run folders, such as ``runs``.
             limits: The motor's safety limits (decision 006).
+            absorber_limits: The absorber's, for tests that use it
+                (decision 007).
         """
         self._root = root
         self._limits = limits
+        self._absorber_limits = absorber_limits
         self._messages: queue.SimpleQueue[Message] = queue.SimpleQueue()
         self._run: Run[Any, Any] | None = None
         self._thread: threading.Thread | None = None
@@ -109,6 +121,8 @@ class RunController:
 
         Raises:
             RuntimeError: If a test is already running.
+            ValueError: If the bench isn't set up for the test. Nothing
+                has started.
         """
         if self.running:
             raise RuntimeError("a test is already running")
@@ -118,6 +132,7 @@ class RunController:
             self._root,
             rig_info=bench.describe(),
             limits=self._limits,
+            absorber_limits=self._absorber_limits,
             sinks=(_QueueSink(self._messages),),
         )
         self._run = run

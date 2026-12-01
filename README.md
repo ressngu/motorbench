@@ -23,7 +23,7 @@ uv run motorbench                   # open the window on the simulated bench
 uv run python scripts/kt_demo.py    # torque-constant test without the window
 ```
 
-Each run is saved in `runs/` with its settings, raw data, results and plot.
+The window offers the torque-constant test (locked rotor) and the back-EMF test (the absorber spins the motor). Each run is saved in `runs/` with its settings, raw data, results and plot.
 
 ## Development
 
