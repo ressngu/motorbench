@@ -49,7 +49,13 @@ from motorbench.params import (
     param_fields,
     with_params,
 )
-from motorbench.procedure import Configuration, LivePlot, Rig, TestProcedure
+from motorbench.procedure import (
+    Configuration,
+    DatasheetRow,
+    LivePlot,
+    Rig,
+    TestProcedure,
+)
 from motorbench.safety import SafetyLimits
 
 ANGLE_BINS = 8192
@@ -393,6 +399,40 @@ class CoggingTest(TestProcedure[list[Pass], CoggingResult]):
             "above_band_nm": result.above_band_nm,
             "speed_rpm": result.speed_rpm,
         }
+
+    @classmethod
+    def datasheet_rows(
+        cls, summary: Mapping[str, float]
+    ) -> list[DatasheetRow]:
+        """Return the cogging, its main order and the drag."""
+        speed = summary["speed_rpm"]
+        return [
+            DatasheetRow(
+                "cogging_pp_nm",
+                "Cogging torque, peak to peak",
+                summary["peak_to_peak_nm"],
+                "N·m",
+            ),
+            DatasheetRow(
+                "cogging_order",
+                "Main cogging order",
+                summary["dominant_order"],
+                "per revolution",
+            ),
+            DatasheetRow(
+                "cogging_amplitude_nm",
+                "Cogging amplitude at that order",
+                summary["dominant_amplitude_nm"],
+                "N·m",
+                summary["dominant_ci95_nm"],
+            ),
+            DatasheetRow(
+                "drag_nm",
+                f"Drag torque at {speed:.2g} rpm",
+                summary["drag_nm"],
+                "N·m",
+            ),
+        ]
 
     def headline(self, result: CoggingResult) -> str:
         """Return the cogging, its main order and the drag.

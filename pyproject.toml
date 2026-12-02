@@ -22,6 +22,7 @@ hardware = [
 
 [project.scripts]
 motorbench = "motorbench.app:main"
+motorbench-datasheet = "motorbench.datasheet:main"
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]

@@ -20,10 +20,11 @@ The testing protocol is especially motivated by the following papers:
 
 ```
 uv run motorbench                   # open the window on the simulated bench
+uv run motorbench-datasheet         # datasheet from the runs in runs/
 uv run python scripts/kt_demo.py    # torque-constant test without the window
 ```
 
-The window offers the torque-constant test (locked rotor), the back-EMF test (the absorber spins the motor) and the cogging test (the absorber turns the motor at 1 rpm, both ways). Each run is saved in `runs/` with its settings, raw data, results and plot.
+The window offers the torque-constant test (locked rotor), the back-EMF test (the absorber spins the motor) and the cogging test (the absorber turns the motor at 1 rpm, both ways). Each run is saved in `runs/` with its settings, raw data, results and plot. "Make datasheet" collects the latest run of each test into `runs/datasheet.md`, beside the motor's published values.
 
 ## Development
 

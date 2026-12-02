@@ -86,6 +86,8 @@ def test_a_run_reports_its_data_then_its_result(
     assert isinstance(end, Finished)
     assert end.headline.startswith("Kt = ")
     assert outcome(end.folder) == "completed"
+    assert end.folder is not None
+    assert end.folder.parent == controller.root  # where the datasheet looks
 
 
 def test_stop_ends_a_running_test_at_once(controller: RunController) -> None:

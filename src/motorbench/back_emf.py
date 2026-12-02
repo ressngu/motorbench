@@ -43,7 +43,13 @@ from motorbench.params import (
     param_fields,
     with_params,
 )
-from motorbench.procedure import Configuration, LivePlot, Rig, TestProcedure
+from motorbench.procedure import (
+    Configuration,
+    DatasheetRow,
+    LivePlot,
+    Rig,
+    TestProcedure,
+)
 from motorbench.safety import SafetyLimits
 
 SPEED_CAP_RAD_S = 23.0
@@ -299,6 +305,54 @@ class BackEmfTest(TestProcedure[list[Trial], BackEmfResult]):
             "kt_ci95_nm_a": result.kt_ci95_nm_a,
             "thd": result.thd,
         }
+
+    @classmethod
+    def datasheet_rows(
+        cls, summary: Mapping[str, float]
+    ) -> list[DatasheetRow]:
+        """Return Kt, Kv and the back-EMF constants, and the THD.
+
+        Kv and Ke are proportional to ke_ll or its inverse, so they
+        carry its relative interval.
+        """
+        ke = summary["ke_ll_v_s_rad"]
+        relative = summary["ke_ci95_v_s_rad"] / ke
+        return [
+            DatasheetRow(
+                "kt_nm_a",
+                "Torque constant from back-EMF, (√3/2)·ke_ll",
+                summary["kt_nm_a"],
+                "N·m/A",
+                summary["kt_ci95_nm_a"],
+            ),
+            DatasheetRow(
+                "kv_rpm_v",
+                "Speed constant, Kv",
+                summary["kv_rpm_v"],
+                "rpm/V",
+                summary["kv_rpm_v"] * relative,
+            ),
+            DatasheetRow(
+                "ke_ll_v_s_rad",
+                "Back-EMF constant, line to line, ke_ll",
+                ke,
+                "V·s/rad",
+                summary["ke_ci95_v_s_rad"],
+            ),
+            DatasheetRow(
+                "ke_vrms_krpm",
+                "Back-EMF constant, Ke",
+                summary["ke_vrms_krpm"],
+                "V rms/krpm",
+                summary["ke_vrms_krpm"] * relative,
+            ),
+            DatasheetRow(
+                "back_emf_thd",
+                "Back-EMF distortion (THD)",
+                100.0 * summary["thd"],
+                "%",
+            ),
+        ]
 
     def headline(self, result: BackEmfResult) -> str:
         """Return ke_ll with its 95% interval, and Kt and Kv from it."""

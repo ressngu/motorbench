@@ -130,6 +130,7 @@ def test_tests_have_no_parameters_or_live_plot_by_default() -> None:
     assert Passing.params() == []
     assert isinstance(Passing.from_params({}), Passing)
     assert Passing.live_plot is None
+    assert Passing.datasheet_rows({"kt_nm_a": 0.951}) == []
     with pytest.raises(ValueError, match="'trials' is not a parameter"):
         Passing.from_params({"trials": 5})
 
