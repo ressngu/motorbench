@@ -114,6 +114,11 @@ class RunController:
         self._thread: threading.Thread | None = None
 
     @property
+    def root(self) -> Path:
+        """The folder the run folders go in."""
+        return self._root
+
+    @property
     def running(self) -> bool:
         """Whether a test is running."""
         return self._thread is not None and self._thread.is_alive()

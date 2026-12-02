@@ -1,0 +1,278 @@
+"""Unit tests for the datasheet: which runs, which rows, what it says.
+
+The run folders are written by hand, with made-up summaries, so each
+check knows the answer.
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import json
+import math
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+from motorbench.back_emf import BackEmfTest
+from motorbench.cogging import CoggingTest
+from motorbench.datasheet import (
+    BOTWHEEL_PUBLISHED,
+    DATASHEET_NAME,
+    build_datasheet,
+    en_number,
+    latest_runs,
+    main,
+    with_interval,
+    write_datasheet,
+)
+from motorbench.torque_constant import TorqueConstantTest
+
+MADE = datetime(2026, 12, 1, 15, 30)
+BOTWHEEL = {"kt_nm_a": 0.951, "pole_pairs": 15}
+"""How the simulator describes the motor, shortened."""
+
+KT = {
+    "kt_nm_a": 0.9509,
+    "kt_ci95_nm_a": 0.0027,
+    "intercept_nm": 0.0,
+    "r_squared": 0.99999,
+}
+BACK_EMF = {
+    "ke_ll_v_s_rad": 1.098,
+    "ke_ci95_v_s_rad": 0.0011,
+    "intercept_v": 0.0,
+    "r_squared": 0.99999,
+    "ke_forward_v_s_rad": 1.098,
+    "ke_reverse_v_s_rad": 1.098,
+    "kv_rpm_v": 8.697,
+    "ke_vrms_krpm": 81.30,
+    "kt_nm_a": 0.9509,
+    "kt_ci95_nm_a": 0.00095,
+    "thd": 0.0448,
+}
+COGGING = {
+    "peak_to_peak_nm": 0.05126,
+    "dominant_order": 270.0,
+    "dominant_amplitude_nm": 0.02478,
+    "dominant_ci95_nm": 0.00004,
+    "drag_nm": 0.06039,
+    "offset_nm": 0.05,
+    "max_order": 600.0,
+    "above_band_order": 1760.0,
+    "above_band_nm": 0.00005,
+    "speed_rpm": 1.00002,
+}
+
+
+def save_run(
+    root: Path,
+    test: str,
+    summary: dict[str, float] | None,
+    *,
+    minute: int,
+    outcome: str = "completed",
+    motor: object = BOTWHEEL,
+    bench: str = "simulator",
+) -> Path:
+    """Write a run folder as ``record_run()`` would, minus the data."""
+    started = datetime(2026, 12, 1, 14, minute).astimezone()
+    folder = root / f"{started:%Y-%m-%d_%H%M%S}_{test}"
+    folder.mkdir(parents=True)
+    info = {
+        "test": test,
+        "rig": {"type": bench, "motor": motor},
+        "current_convention": "ODrive: q-axis current equals the peak"
+        " phase current",
+        "motorbench_version": "0.2.0",
+        "git_commit": "347e99f0123456789",
+        "started": started.isoformat(timespec="seconds"),
+        "outcome": outcome,
+    }
+    (folder / "run.json").write_text(json.dumps(info), encoding="utf-8")
+    if summary is not None:
+        (folder / "summary.json").write_text(
+            json.dumps(summary), encoding="utf-8"
+        )
+    return folder
+
+
+def all_three(root: Path) -> list[Path]:
+    return [
+        save_run(root, "torque_constant", KT, minute=1),
+        save_run(root, "back_emf", BACK_EMF, minute=2),
+        save_run(root, "cogging", COGGING, minute=3),
+    ]
+
+
+def made_from(root: Path) -> str:
+    return build_datasheet(latest_runs(root), BOTWHEEL_PUBLISHED, MADE)
+
+
+# Which runs
+
+
+def test_the_latest_completed_run_of_each_test_is_used(tmp_path: Path) -> None:
+    save_run(tmp_path, "torque_constant", KT, minute=1)
+    newer_kt = save_run(tmp_path, "torque_constant", KT, minute=4)
+    emf = save_run(tmp_path, "back_emf", BACK_EMF, minute=2)
+    stopped = "stopped: STOP pressed"
+    save_run(tmp_path, "back_emf", BACK_EMF, minute=5, outcome=stopped)
+    save_run(tmp_path, "cogging", None, minute=6)  # crashed before summary
+    assert [run.folder for run in latest_runs(tmp_path)] == [newer_kt, emf]
+
+
+def test_runs_on_another_motor_are_left_out(tmp_path: Path) -> None:
+    # The datasheet follows the motor tested last.
+    save_run(tmp_path, "torque_constant", KT, minute=1)
+    other = save_run(tmp_path, "back_emf", BACK_EMF, minute=2, motor="U5")
+    assert [run.folder for run in latest_runs(tmp_path)] == [other]
+
+
+def test_runs_come_in_the_windows_order(tmp_path: Path) -> None:
+    folders = all_three(tmp_path)
+    save_run(tmp_path, "frequency_response", {"bandwidth_hz": 9.0}, minute=0)
+    assert [run.folder for run in latest_runs(tmp_path)] == folders
+
+
+def test_no_completed_run_is_explained(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="no completed runs"):
+        latest_runs(tmp_path)
+    with pytest.raises(ValueError, match="no runs folder"):
+        latest_runs(tmp_path / "missing")
+
+
+# Numbers
+
+
+@pytest.mark.parametrize(
+    ("value", "u95", "text"),
+    [
+        (0.950903, 0.00027, "0.95090 ± 0.00027"),
+        (8.696192, 0.000951, "8.69619 ± 0.00095"),
+        (1.2345, 0.0996, "1.23 ± 0.10"),  # rounds up a decade
+        (1234.5, 123.0, "1230 ± 120"),
+        (0.0512574, None, "0.05126"),
+        (2.0, 0.0, "2"),
+    ],
+)
+def test_intervals_keep_two_significant_digits(
+    value: float, u95: float | None, text: str
+) -> None:
+    # NIST GLP 9: two significant digits in the uncertainty, and the
+    # value rounded to the same decimal place.
+    assert with_interval(value, u95) == text
+
+
+def test_en_is_the_difference_over_the_combined_intervals() -> None:
+    # ISO 13528: |E_n| <= 1 means agreement within the intervals.
+    assert en_number(1.05, 0.03, 1.0, 0.04) == pytest.approx(1.0)
+    assert en_number(1.0, 0.03, 1.0, 0.04) == 0.0
+
+
+def test_kv_and_ke_carry_ke_lls_relative_interval() -> None:
+    rows = {row.key: row for row in BackEmfTest.datasheet_rows(BACK_EMF)}
+    relative = 0.0011 / 1.098
+    assert rows["kv_rpm_v"].u95 == pytest.approx(8.697 * relative)
+    assert rows["ke_vrms_krpm"].u95 == pytest.approx(81.30 * relative)
+    assert rows["back_emf_thd"].value == pytest.approx(4.48)
+    assert rows["back_emf_thd"].u95 is None
+
+
+def test_each_test_puts_its_own_results_on_the_datasheet() -> None:
+    # Decision 009: a hook on each test, like its form (Lecture 18).
+    kt = TorqueConstantTest.datasheet_rows(KT)
+    assert [(r.key, r.value, r.u95) for r in kt] == [
+        ("kt_nm_a", 0.9509, 0.0027)
+    ]
+    cogging = {r.key: r for r in CoggingTest.datasheet_rows(COGGING)}
+    assert cogging["cogging_order"].value == 270
+    assert cogging["drag_nm"].label == "Drag torque at 1 rpm"
+
+
+# The datasheet
+
+
+def test_measured_rows_sit_beside_the_published_values(
+    tmp_path: Path,
+) -> None:
+    all_three(tmp_path)
+    text = made_from(tmp_path)
+    assert text.startswith("# Datasheet: ODrive BotWheel\n")
+    assert (
+        "| Torque constant, Kt | 0.9509 ± 0.0027 | N·m/A | 0.951 | -0.011%"
+        " | Torque constant |"
+    ) in text
+    assert "| Speed constant, Kv | 8.6970 ± 0.0087 | rpm/V | 8.7 |" in text
+    assert "| Main cogging order | 270 | per revolution |  |  |" in text
+
+
+def test_two_measurements_of_kt_are_checked_against_each_other(
+    tmp_path: Path,
+) -> None:
+    all_three(tmp_path / "agree")
+    assert (
+        "| Torque constant | Torque constant and Back-EMF constant | +0%"
+        " | 0.00 | yes |"
+    ) in made_from(tmp_path / "agree")
+    save_run(tmp_path / "differ", "torque_constant", KT, minute=1)
+    low_kt = {**BACK_EMF, "kt_nm_a": 0.9400}
+    save_run(tmp_path / "differ", "back_emf", low_kt, minute=2)
+    en = (0.9509 - 0.9400) / math.hypot(0.0027, 0.00095)
+    assert f"| {en:.2f} | no: check both calibrations |" in made_from(
+        tmp_path / "differ"
+    )
+
+
+def test_published_values_not_measured_are_listed(tmp_path: Path) -> None:
+    all_three(tmp_path)
+    text = made_from(tmp_path)
+    unmeasured = text.split("## Published, not measured yet")[1]
+    unmeasured = unmeasured.split("## Methods")[0]
+    assert "| Phase resistance | 0.8 | Ω | phase to neutral |" in unmeasured
+    assert "Torque constant" not in unmeasured
+
+
+def test_simulated_runs_are_labelled_as_such(tmp_path: Path) -> None:
+    save_run(tmp_path / "sim", "torque_constant", KT, minute=1)
+    save_run(tmp_path / "rig", "torque_constant", KT, minute=1, bench="rig")
+    assert "Simulated bench" in made_from(tmp_path / "sim")
+    assert "Simulated bench" not in made_from(tmp_path / "rig")
+
+
+def test_a_motor_without_published_values_still_gets_a_datasheet(
+    tmp_path: Path,
+) -> None:
+    all_three(tmp_path)
+    text = build_datasheet(latest_runs(tmp_path), None, MADE)
+    assert text.startswith("# Datasheet: motor under test\n")
+    assert "Published values:" not in text
+    assert "not measured yet" not in text
+    assert "| yes |" in text  # the cross-check needs no published value
+
+
+def test_every_number_points_to_its_run(tmp_path: Path) -> None:
+    folders = all_three(tmp_path)
+    text = made_from(tmp_path)
+    name = folders[2].name
+    assert f"![Cogging torque]({name}/plot.png)" in text
+    assert f"| Cogging torque | {name} |" in text
+    assert "| simulator | 0.2.0 | 347e99f01234 |" in text
+    assert "Sec. II-B-1" in text  # each test's method and paper
+
+
+def test_the_datasheet_is_saved_in_the_runs_folder(tmp_path: Path) -> None:
+    all_three(tmp_path)
+    path = write_datasheet(tmp_path, BOTWHEEL_PUBLISHED)
+    assert path == tmp_path / DATASHEET_NAME
+    assert path.read_text(encoding="utf-8").startswith("# Datasheet")
+    assert len(latest_runs(tmp_path)) == 3  # not mistaken for a run
+
+
+def test_the_command_writes_it_or_says_why_not(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([str(tmp_path)]) == 1
+    assert "no completed runs" in capsys.readouterr().err
+    all_three(tmp_path)
+    assert main([str(tmp_path)]) == 0
+    assert DATASHEET_NAME in capsys.readouterr().out

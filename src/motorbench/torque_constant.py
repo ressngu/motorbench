@@ -38,7 +38,13 @@ from motorbench.params import (
     param_fields,
     with_params,
 )
-from motorbench.procedure import Configuration, LivePlot, Rig, TestProcedure
+from motorbench.procedure import (
+    Configuration,
+    DatasheetRow,
+    LivePlot,
+    Rig,
+    TestProcedure,
+)
 from motorbench.safety import SafetyLimits
 
 TARE_WAIT_S = 1.0
@@ -258,6 +264,21 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
             "intercept_nm": result.intercept_nm,
             "r_squared": result.r_squared,
         }
+
+    @classmethod
+    def datasheet_rows(
+        cls, summary: Mapping[str, float]
+    ) -> list[DatasheetRow]:
+        """Return Kt, from the locked-rotor fit."""
+        return [
+            DatasheetRow(
+                "kt_nm_a",
+                "Torque constant, Kt",
+                summary["kt_nm_a"],
+                "N·m/A",
+                summary["kt_ci95_nm_a"],
+            )
+        ]
 
     def headline(self, result: TorqueConstantResult) -> str:
         """Return Kt with its 95% interval, and R²."""

@@ -8,13 +8,17 @@ AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from PySide6.QtCore import QUrl
 from pytestqt.qtbot import QtBot
 
+from motorbench import app
 from motorbench.app import NO_READING, SPEEDS, MainWindow
 from motorbench.back_emf import BackEmfTest
 from motorbench.controller import TESTS, RunController
+from motorbench.datasheet import BOTWHEEL_PUBLISHED, DATASHEET_NAME
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
 from motorbench.torque_constant import TorqueConstantTest
@@ -33,6 +37,7 @@ def window(qtbot: QtBot, tmp_path: Path) -> MainWindow:
         lambda speed, configuration: SimBench(
             configuration=configuration, speed=speed
         ),
+        BOTWHEEL_PUBLISHED,
     )
     qtbot.addWidget(window)  # closed after the test, which stops a run
     window.show()
@@ -129,3 +134,31 @@ def test_a_bench_that_isnt_set_up_is_explained(
     locked_only.start_button.click()
     assert "needs the rig driven" in locked_only.status.text()
     assert locked_only.start_button.isEnabled()
+
+
+def test_make_datasheet_writes_it_and_opens_it(
+    qtbot: QtBot,
+    window: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # Decision 009: the datasheet comes from the saved runs.
+    opened: list[QUrl] = []
+    monkeypatch.setattr(
+        app, "QDesktopServices", SimpleNamespace(openUrl=opened.append)
+    )
+    window.datasheet_button.click()
+    assert "no completed runs" in window.status.text()
+    assert opened == []
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.param_boxes["trials"].setValue(1)
+    window.start_button.click()
+    qtbot.waitUntil(
+        lambda: window.status.text().startswith("Kt = "), timeout=15_000
+    )
+    window.datasheet_button.click()
+    path = tmp_path / DATASHEET_NAME
+    assert window.status.text() == f"Datasheet written to {path}"
+    assert opened == [QUrl.fromLocalFile(str(path.resolve()))]
+    text = path.read_text(encoding="utf-8")
+    assert "| Torque constant, Kt |" in text

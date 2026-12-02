@@ -56,6 +56,11 @@ from motorbench.controller import (
     progress_text,
     readout,
 )
+from motorbench.datasheet import (
+    BOTWHEEL_PUBLISHED,
+    PublishedSpec,
+    write_datasheet,
+)
 from motorbench.events import Progress, TrialRow
 from motorbench.interfaces import DriveState
 from motorbench.params import ParamField
@@ -114,7 +119,10 @@ class MainWindow(QMainWindow):
     """
 
     def __init__(
-        self, controller: RunController, make_bench: BenchFactory
+        self,
+        controller: RunController,
+        make_bench: BenchFactory,
+        published: PublishedSpec | None = None,
     ) -> None:
         """Build the window.
 
@@ -122,10 +130,13 @@ class MainWindow(QMainWindow):
             controller: Runs the tests.
             make_bench: Makes the bench for each run; the simulator
                 for now.
+            published: The motor's published values, for the datasheet
+                (decision 009).
         """
         super().__init__()
         self.controller = controller
         self._make_bench = make_bench
+        self._published = published
         self._folder: Path | None = None
         self._started_s = 0.0
         self.live_points: tuple[list[float], list[float]] = ([], [])
@@ -160,11 +171,14 @@ class MainWindow(QMainWindow):
         self.folder_button = QPushButton("Open results folder")
         self.folder_button.setEnabled(False)
         self.folder_button.clicked.connect(self._open_folder)
+        self.datasheet_button = QPushButton("Make datasheet")
+        self.datasheet_button.clicked.connect(self._make_datasheet)
         run_form = QFormLayout()
         run_form.addRow("Simulation speed", self.speed_box)
         run_form.addRow(self.start_button)
         run_form.addRow(self.stop_button)
         run_form.addRow(self.folder_button)
+        run_form.addRow(self.datasheet_button)
         run_group = QGroupBox("Run")
         run_group.setLayout(run_form)
 
@@ -304,6 +318,16 @@ class MainWindow(QMainWindow):
             url = QUrl.fromLocalFile(str(self._folder.resolve()))
             QDesktopServices.openUrl(url)
 
+    def _make_datasheet(self) -> None:
+        """Write the datasheet from the saved runs, then open it."""
+        try:
+            path = write_datasheet(self.controller.root, self._published)
+        except ValueError as error:  # no completed runs yet
+            self._show_status(str(error), error=True)
+            return
+        self._show_status(f"Datasheet written to {path}")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve())))
+
     def _tick(self) -> None:
         """Every 50 ms: draw what happened, then show the readings."""
         for message in self.controller.poll():
@@ -358,6 +382,7 @@ class MainWindow(QMainWindow):
         for box in self.param_boxes.values():
             box.setEnabled(idle)
         self.folder_button.setEnabled(idle and self._folder is not None)
+        self.datasheet_button.setEnabled(idle)
 
     def _clear_plots(self) -> None:
         self.live_points = ([], [])
@@ -417,6 +442,7 @@ def main() -> int:
         lambda speed, configuration: SimBench(
             configuration=configuration, speed=speed
         ),
+        BOTWHEEL_PUBLISHED,
     )
     window.show()
     return app.exec()

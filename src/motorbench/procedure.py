@@ -10,7 +10,8 @@ Each test also describes itself for the window: a title, a one-line
 method, its parameters and a live plot, so the window builds itself
 from the tests (decision 004; Lecture 19, slide 17). It also says how
 the rig must be set up, which ``run()`` checks before anything moves
-(decision 007).
+(decision 007), and which of its results go on the datasheet (decision
+009).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -108,6 +109,28 @@ class LivePlot:
     y_label: str
 
 
+@dataclass(frozen=True)
+class DatasheetRow:
+    """One line of the datasheet, from a test's saved summary.
+
+    Attributes:
+        key: What is measured, such as ``"kt_nm_a"``. A published
+            value with the same key is shown beside it, and rows from
+            two tests with the same key are compared.
+        label: Name shown, such as ``"Torque constant, Kt"``.
+        value: The measured value.
+        unit: Its unit, such as ``"N·m/A"``.
+        u95: Half-width of its 95% interval, or None if the test
+            gives none.
+    """
+
+    key: str
+    label: str
+    value: float
+    unit: str
+    u95: float | None = None
+
+
 class TestProcedure[DataT, ResultT](ABC):
     """A test: collect data on a rig, then analyze it.
 
@@ -163,6 +186,21 @@ class TestProcedure[DataT, ResultT](ABC):
             name = next(iter(values))
             raise ValueError(f"{name!r} is not a parameter")
         return cls()
+
+    @classmethod
+    def datasheet_rows(
+        cls, summary: Mapping[str, float]
+    ) -> list[DatasheetRow]:
+        """Return the datasheet's lines from a saved summary.
+
+        A hook with a default: nothing on the datasheet. It reads the
+        run folder's ``summary.json`` rather than a live result, so the
+        datasheet can be made from saved runs (decision 009).
+
+        Args:
+            summary: What ``summary()`` returned, as saved.
+        """
+        return []
 
     def run(self, rig: Rig, events: EventSink = NULL_SINK) -> ResultT:
         """Run the test and return its result.
