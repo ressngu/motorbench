@@ -240,6 +240,7 @@ class CoggingTest(TestProcedure[list[Pass], CoggingResult]):
     )
     configuration = Configuration.DRIVEN
     needs_encoder = True
+    trace = "speed_rad_s"  # the motor's drive is off
 
     def __init__(self, settings: CoggingSettings = DEFAULT_SETTINGS) -> None:
         """Create the test.
@@ -307,7 +308,7 @@ class CoggingTest(TestProcedure[list[Pass], CoggingResult]):
                 events.emit(
                     Progress(len(passes), total, f"Trial {trial} {way} done")
                 )
-        absorber.ramp_to(0.0)
+        events.emit(DriveStates(tuple(absorber.ramp_to(0.0))))
         return passes
 
     def _record_pass(

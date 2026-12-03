@@ -6,15 +6,17 @@ timer asks it what happened, so the window never blocks (Lecture 19,
 slides 22-23). Each test describes its own form and live plot, so
 nothing here is specific to one test (Lecture 19, slide 17).
 
-Layout (decision 004, "Window layout"): every region is a titled box,
-the status bar runs along the bottom (Lecture 19, slide 12), and only
-STOP and the readings' values stand out (slide 26, principles 5-6).
+Layout (decision 004, "Window layout" and "Grid and time plot"): every
+region is a titled box in one grid, the status bar runs along the
+bottom (Lecture 19, slide 12), and only STOP and the readings' values
+stand out (slide 26, principles 5-6).
 
 Run it with ``uv run motorbench``.
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import bisect
 import sys
 import time
 from collections.abc import Callable
@@ -36,7 +38,6 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGridLayout,
     QGroupBox,
-    QHBoxLayout,
     QLabel,
     QMainWindow,
     QProgressBar,
@@ -48,12 +49,15 @@ from PySide6.QtWidgets import (
 )
 
 from motorbench.controller import (
+    READINGS,
     TESTS,
     Bench,
     Finished,
     RunController,
     Stopped,
+    display_value,
     progress_text,
+    reading_for,
     readout,
 )
 from motorbench.datasheet import (
@@ -61,7 +65,7 @@ from motorbench.datasheet import (
     PublishedSpec,
     write_datasheet,
 )
-from motorbench.events import Progress, TrialRow
+from motorbench.events import DriveStates, Progress, TrialRow
 from motorbench.interfaces import DriveState
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration
@@ -78,8 +82,11 @@ SPEEDS: tuple[tuple[str, float | None], ...] = (
 )
 """Simulation speeds offered (decision 004)."""
 
-READOUT_NAMES = tuple(readout(DriveState(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)))
+READOUT_NAMES = tuple(reading.name for reading in READINGS)
 """The live readings shown along the top, such as ``"Current"``."""
+
+LEFT_WIDTH = 340
+"""Width of the left column: the test, its settings and the Run box."""
 
 NO_READING = "—"
 """Shown in place of a reading before the first run."""
@@ -116,6 +123,7 @@ class MainWindow(QMainWindow):
     Attributes:
         controller: Runs the tests.
         live_points: The live plot's x and y values, one per trial.
+        grid: The window's layout: three rows of two boxes.
     """
 
     def __init__(
@@ -140,17 +148,23 @@ class MainWindow(QMainWindow):
         self._folder: Path | None = None
         self._started_s = 0.0
         self.live_points: tuple[list[float], list[float]] = ([], [])
-        self._trace: tuple[list[float], list[float]] = ([], [])
+        # The time plot: the run's recorded readings, then the latest
+        # readings that are newer than the record.
+        self._recorded: tuple[list[float], list[float]] = ([], [])
+        self._preview: tuple[list[float], list[float]] = ([], [])
+        self._trace_reading = READINGS[0]  # set for each test
         self.setWindowTitle("motorbench")
         self.resize(1200, 750)
 
-        # Left, in the order the operator works: choose a test, set it
-        # up, run it (Lecture 19, slide 12).
+        # Left: the test, its settings, and the Run box.
         self.test_box = QComboBox()
         for test_type in TESTS:
             self.test_box.addItem(test_type.title)
         self.method_label = QLabel()
         self.method_label.setWordWrap(True)
+        self.method_label.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+        )
         self.form = QFormLayout()
         settings_group = QGroupBox("Settings")
         settings_group.setLayout(self.form)
@@ -182,15 +196,6 @@ class MainWindow(QMainWindow):
         run_group = QGroupBox("Run")
         run_group.setLayout(run_form)
 
-        panel = QWidget()
-        panel.setFixedWidth(340)
-        left = QVBoxLayout(panel)
-        left.setContentsMargins(0, 0, 0, 0)  # level with the right side
-        left.addWidget(titled("Test", self.test_box, self.method_label))
-        left.addWidget(settings_group)
-        left.addStretch()
-        left.addWidget(run_group)  # at the bottom: STOP never moves
-
         # Right: live readings, then the plots.
         readings = QGroupBox("Live readings")
         tiles = QGridLayout(readings)
@@ -202,6 +207,7 @@ class MainWindow(QMainWindow):
             tiles.addWidget(value, 1, column)
             tiles.setColumnStretch(column, 1)  # equal widths
             self.readout_values[name] = value
+        tiles.setRowStretch(2, 1)  # names and values stay together
         # The plots take the window's colours, so it has one style.
         surface = self.palette().color(QPalette.ColorRole.Base)
         ink = self.palette().color(QPalette.ColorRole.Text)
@@ -222,20 +228,34 @@ class MainWindow(QMainWindow):
         self.trace_plot = pg.PlotWidget()
         self.trace_plot.showGrid(x=True, y=True, alpha=0.15)
         self.trace_plot.setLabel("bottom", "Time (s)")
-        self.trace_plot.setLabel("left", "Current (A)")
         self.trace_item = self.trace_plot.plot(
             [], [], pen=pg.mkPen(DATA_COLOUR, width=2)
         )
+        self.trace_group = titled("", self.trace_plot)  # named by the test
+        # A plot asks for the size it already has, so its box ignores
+        # that, and the Run box alone sets the bottom row's height.
+        self.trace_group.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored
+        )
 
-        right = QVBoxLayout()
-        right.addWidget(readings)
-        right.addWidget(titled("Each trial", self.live_plot), stretch=2)
-        right.addWidget(titled("Drive current", self.trace_plot), stretch=1)
-
+        # One grid, so boxes side by side share their top and bottom
+        # edges. The left column is in the order the operator works:
+        # choose a test, set it up, run it (Lecture 19, slide 12).
         central = QWidget()
-        layout = QHBoxLayout(central)
-        layout.addWidget(panel)
-        layout.addLayout(right, stretch=1)
+        self.grid = QGridLayout(central)
+        rows = (
+            (titled("Test", self.test_box, self.method_label), readings),
+            (settings_group, titled("Each trial", self.live_plot)),
+            (run_group, self.trace_group),
+        )
+        for row, (left, right) in enumerate(rows):
+            left.setFixedWidth(LEFT_WIDTH)
+            self.grid.addWidget(left, row, 0)
+            self.grid.addWidget(right, row, 1)
+        self.grid.setColumnStretch(1, 1)  # the plots take the extra width
+        # Only the middle row takes extra height, so the Run box stays
+        # at the bottom and STOP never moves, whatever the test.
+        self.grid.setRowStretch(1, 1)
         self.setCentralWidget(central)
 
         # Bottom: the status bar (Lecture 19, slide 12).
@@ -246,7 +266,7 @@ class MainWindow(QMainWindow):
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
         # Indented to line up with the boxes above it.
-        indent = layout.contentsMargins().left()
+        indent = self.grid.contentsMargins().left()
         self.status.setContentsMargins(indent, 0, 0, 0)
         self.progress = QProgressBar()
         self.progress.setFixedWidth(PROGRESS_WIDTH)
@@ -269,7 +289,7 @@ class MainWindow(QMainWindow):
         event.accept()
 
     def _show_test(self, index: int) -> None:
-        """Rebuild the form and the live plot for the chosen test."""
+        """Rebuild the form and the plots for the chosen test."""
         test_type = TESTS[index]
         self.method_label.setText(test_type.method)
         while self.form.rowCount():
@@ -282,6 +302,10 @@ class MainWindow(QMainWindow):
         plot = test_type.live_plot
         self.live_plot.setLabel("bottom", plot.x_label if plot else "")
         self.live_plot.setLabel("left", plot.y_label if plot else "")
+        reading = reading_for(test_type.trace)
+        self._trace_reading = reading
+        self.trace_group.setTitle(reading.title)
+        self.trace_plot.setLabel("left", f"{reading.name} ({reading.unit})")
         self._clear_plots()
 
     def _start(self) -> None:
@@ -332,6 +356,8 @@ class MainWindow(QMainWindow):
         """Every 50 ms: draw what happened, then show the readings."""
         for message in self.controller.poll():
             match message:
+                case DriveStates(states) if states:
+                    self._add_record(states)
                 case TrialRow(values):
                     self._add_point(values)
                 case Progress(done, total, _):
@@ -356,22 +382,50 @@ class MainWindow(QMainWindow):
         if plot is None:
             return
         xs, ys = self.live_points
-        xs.append(values[plot.x])
+        xs.append(values[plot.x] * plot.x_scale)
         ys.append(values[plot.y])
         self.points_item.setData(xs, ys)
 
+    def _add_record(self, states: tuple[DriveState, ...]) -> None:
+        """Add recorded readings to the time plot.
+
+        The record has every reading the test took, so the plot keeps
+        them all, at any simulation speed. The latest readings it
+        replaces were only a preview.
+        """
+        times_s, values = self._recorded
+        times_s.extend(state.t_s for state in states)
+        values.extend(
+            display_value(state, self._trace_reading) for state in states
+        )
+        preview_s, preview = self._preview
+        newer = bisect.bisect_right(preview_s, times_s[-1])
+        self._preview = (preview_s[newer:], preview[newer:])
+        self._draw_trace()
+
     def _show_reading(self) -> None:
-        """Show the latest reading, and add it to the time plot."""
-        reading = self.controller.latest_reading()
-        if reading is None:
+        """Show the latest reading, and preview it on the time plot.
+
+        A test sends its record out in blocks, such as one per trial,
+        so the latest reading shows what happens in between.
+        """
+        state = self.controller.latest_reading()
+        if state is None:
             return
-        for name, text in readout(reading).items():
+        for name, text in readout(state).items():
             self.readout_values[name].setText(text)
-        times_s, currents_a = self._trace
-        if not times_s or reading.t_s > times_s[-1]:
-            times_s.append(reading.t_s)
-            currents_a.append(reading.iq_a)
-            self.trace_item.setData(times_s, currents_a)
+        shown_s = self._preview[0] or self._recorded[0]
+        if not shown_s or state.t_s > shown_s[-1]:
+            self._preview[0].append(state.t_s)
+            self._preview[1].append(display_value(state, self._trace_reading))
+            self._draw_trace()
+
+    def _draw_trace(self) -> None:
+        """Draw the record, then the preview after it."""
+        self.trace_item.setData(
+            self._recorded[0] + self._preview[0],
+            self._recorded[1] + self._preview[1],
+        )
 
     def _update_controls(self) -> None:
         """Allow changes only while no test is running."""
@@ -386,7 +440,8 @@ class MainWindow(QMainWindow):
 
     def _clear_plots(self) -> None:
         self.live_points = ([], [])
-        self._trace = ([], [])
+        self._recorded = ([], [])
+        self._preview = ([], [])
         self.points_item.setData([], [])
         self.trace_item.setData([], [])
 
