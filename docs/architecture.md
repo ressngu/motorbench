@@ -1,0 +1,293 @@
+# Architecture
+
+motorbench is split the way Lecture 19 (slide 16) splits a machine-control program. The model is the `motorbench` package: the devices, the tests, the simulator and the analysis. The controller (`RunController`) runs one test at a time in a worker thread. The view (`MainWindow`) only draws. Neither the model nor the controller imports Qt, so both are tested without a display (decision 004).
+
+Four ideas hold the model together:
+
+| Idea | Where | Source |
+| --- | --- | --- |
+| Every device is an abstract base class, so a test runs unchanged on the simulator or the rig | `interfaces.py`, `sim.py` | Decision [001](decisions/001-interfaces.md) |
+| Every test is a template method: `run()` checks the rig, calls the test's `execute()`, then its `analyze()` | `procedure.py` and one module per test | Lecture 18; decisions [004](decisions/004-gui.md) and [009](decisions/009-datasheet.md) |
+| A test sends what it reads as events, and sinks such as the run folder and the window receive them | `events.py`, `run_folder.py` | Decision [005](decisions/005-events-and-run-folders.md) |
+| A decorator checks every command and reading against the safety limits | `safety.py` | Decision [006](decisions/006-safety-layer.md) |
+
+The class diagrams use the notation of Lecture 18 (slide 14): a hollow triangle is inheritance (is-a), a filled diamond is composition (has-a), and `«abstract»` marks an abstract base class. They add three standard UML marks. A hollow diamond is a reference to an object that something else owns, a dashed arrow is use, and abstract methods are in italics. Each diagram shows the classes and members that explain the design, not every field. GitHub draws the diagrams from their text, and `tests/unit/test_docs.py` checks that every class and member they name exists in the code.
+
+## Devices and the rig
+
+A test only ever sees a `Rig`: the motor's drive, the torque sensor and the clock, plus the absorber, the voltage probe and the shaft encoder when the rig is driven (decision 007). The simulator provides one implementation of each device, and the rig's own implementations follow in the hardware phase. `SafeDrive` is a `MotorDrive` that wraps another `MotorDrive`, so a test cannot tell it apart from a plain drive (the decorator pattern; decision 006). All the drives in a run share one `SafetyLatch`, so a trip or STOP in one disables them all.
+
+```mermaid
+classDiagram
+    direction TB
+    class MotorDrive {
+        <<abstract>>
+        +enable()*
+        +disable()*
+        +set_current(iq_a)*
+        +set_velocity(speed_rad_s)*
+        +read_state()* DriveState
+    }
+    class TorqueSensor {
+        <<abstract>>
+        +tare()*
+        +read_block(duration_s)* TorqueSeries
+    }
+    class VoltageSensor {
+        <<abstract>>
+        +read_block(duration_s)* VoltageSeries
+    }
+    class ShaftEncoder {
+        <<abstract>>
+        +read_block(duration_s)* AngleSeries
+    }
+    class Clock {
+        <<abstract>>
+        +now_s()* float
+        +wait(duration_s)*
+        +request_stop()
+    }
+    class Rig {
+        +configuration : Configuration
+    }
+    class SafeDrive {
+        +limits : SafetyLimits
+        +last_reading : DriveState
+        +stop(reason)
+    }
+    class SafetyLatch {
+        +reason : str
+        +trip(reason)
+    }
+    class SafetyLimits {
+        +strictest(other) SafetyLimits
+    }
+    class SimBench {
+        +rig() Rig
+        +describe() dict
+    }
+    class SimMotorDrive
+    class SimTorqueSensor
+    class SimVoltageSensor
+    class SimShaftEncoder
+    class SimClock
+
+    Rig *-- "1" MotorDrive : drive
+    Rig *-- "0..1" MotorDrive : absorber
+    Rig *-- "1" TorqueSensor : torque
+    Rig *-- "0..1" VoltageSensor : voltage
+    Rig *-- "0..1" ShaftEncoder : encoder
+    Rig *-- "1" Clock : clock
+    MotorDrive <|-- SimMotorDrive
+    MotorDrive <|-- SafeDrive
+    TorqueSensor <|-- SimTorqueSensor
+    VoltageSensor <|-- SimVoltageSensor
+    ShaftEncoder <|-- SimShaftEncoder
+    Clock <|-- SimClock
+    SafeDrive o-- "1" MotorDrive : protects
+    SafeDrive --> SafetyLimits : checks against
+    SafetyLatch o-- "1..*" SafeDrive : stops together
+    SimBench ..> Rig : builds
+```
+
+## Tests
+
+`TestProcedure` fixes the order of every test in `run()` and leaves the test-specific steps to each subclass (the template method; Lecture 18). Its class variables and class methods are hooks with defaults: each test declares its form, its live plot, its rig configuration, the reading it plots against time and its datasheet lines, so the window has no code for any one test (Lecture 19, slide 17). Each test keeps its settings in a frozen dataclass whose fields are declared with `param()`, so their limits live in one place.
+
+```mermaid
+classDiagram
+    direction TB
+    class TestProcedure {
+        <<abstract>>
+        +name : str
+        +title : str
+        +method : str
+        +live_plot : LivePlot
+        +configuration : Configuration
+        +trace : str
+        +run(rig, events) ResultT
+        +check_rig(rig)
+        +execute(rig, events)* DataT
+        +analyze(data)* ResultT
+        +summary(result)* dict
+        +plot(result, path)*
+        +headline(result) str
+        +params() list
+        +from_params(values) TestProcedure
+        +datasheet_rows(summary) list
+    }
+    class TorqueConstantTest {
+        +settings : TorqueConstantSettings
+        +plan() list
+    }
+    class BackEmfTest {
+        +settings : BackEmfSettings
+        +plan() list
+    }
+    class CoggingTest {
+        +settings : CoggingSettings
+    }
+    class TorqueConstantSettings
+    class BackEmfSettings
+    class CoggingSettings
+    class AbsorberSpeed {
+        +ramp_to(speed_rad_s) list
+        +hold(duration_s) list
+    }
+    class LivePlot {
+        +x : str
+        +y : str
+        +x_scale : float
+    }
+    class DatasheetRow {
+        +key : str
+        +value : float
+        +u95 : float
+    }
+    class Rig
+    class EventSink {
+        <<abstract>>
+        +emit(event)*
+    }
+
+    TestProcedure <|-- TorqueConstantTest
+    TestProcedure <|-- BackEmfTest
+    TestProcedure <|-- CoggingTest
+    TorqueConstantTest *-- "1" TorqueConstantSettings
+    BackEmfTest *-- "1" BackEmfSettings
+    CoggingTest *-- "1" CoggingSettings
+    BackEmfTest ..> AbsorberSpeed : ramps the absorber
+    CoggingTest ..> AbsorberSpeed : ramps the absorber
+    TestProcedure ..> Rig : runs on
+    TestProcedure ..> EventSink : sends data to
+    TestProcedure ..> LivePlot : declares
+    TestProcedure ..> DatasheetRow : returns
+```
+
+## Running a test from the window
+
+The window asks a `RunController` to start a test on a fresh bench. The controller makes a `Run`, which wraps the rig's drives in `SafeDrive`s and makes the run folder, then executes it in a worker thread. Every event goes to the run folder and to a queue, and the window empties the queue every 50 ms (decision 004; Lecture 19, slides 22–23).
+
+```mermaid
+classDiagram
+    direction TB
+    class MainWindow {
+        <<view>>
+        +controller : RunController
+        +grid : QGridLayout
+    }
+    class RunController {
+        <<controller>>
+        +running : bool
+        +root : Path
+        +start(procedure, bench)
+        +stop(reason)
+        +poll() list
+        +latest_reading() DriveState
+        +close(timeout_s) bool
+    }
+    class Bench {
+        <<interface>>
+        +rig() Rig
+        +describe() dict
+    }
+    class Run {
+        +procedure : TestProcedure
+        +drive : SafeDrive
+        +latch : SafetyLatch
+        +folder : Path
+        +execute() tuple
+        +stop(reason)
+    }
+    class EventSink {
+        <<abstract>>
+        +emit(event)*
+    }
+    class RunFolder {
+        +write_json(name, data)
+    }
+    class FanOut
+    class ListSink
+    class NullSink
+    class _QueueSink
+    class SimBench
+    class TestProcedure
+
+    MainWindow --> "1" RunController : starts and polls
+    MainWindow ..> Bench : makes one for each run
+    SimBench ..|> Bench
+    RunController *-- "0..1" Run : current run
+    RunController ..> _QueueSink : makes one for each run
+    Run --> "1" TestProcedure : runs
+    Run ..> RunFolder : makes
+    Run ..> FanOut : sends events through
+    Run o-- "0..*" EventSink : extra sinks
+    EventSink <|-- RunFolder
+    EventSink <|-- FanOut
+    EventSink <|-- ListSink
+    EventSink <|-- NullSink
+    EventSink <|-- _QueueSink
+    FanOut o-- "1..*" EventSink : passes each event to
+```
+
+A run, from Start to the result:
+
+```mermaid
+sequenceDiagram
+    actor Operator
+    participant MainWindow
+    participant RunController
+    participant Run as Run (worker thread)
+    participant TestProcedure
+    participant Sinks as RunFolder and queue
+
+    Operator->>MainWindow: Start
+    MainWindow->>MainWindow: from_params(form values)
+    MainWindow->>RunController: start(procedure, bench)
+    RunController->>Run: Run(procedure, bench.rig(), limits)
+    Note over Run: checks the rig, wraps the drives in SafeDrives
+    RunController-)Run: start the worker thread
+    RunController-->>MainWindow: returns at once
+    par worker thread
+        Run->>Sinks: run.json
+        Run->>TestProcedure: run(rig, events)
+        loop each trial
+            TestProcedure->>Sinks: emit(DriveStates, TorqueSamples, ...)
+            TestProcedure->>Sinks: emit(TrialRow, Progress)
+        end
+        TestProcedure-->>Run: result
+        Run->>Sinks: run.json outcome, summary.json, plot.png
+        Run-->>RunController: result and folder
+        Note over RunController: the worker queues Finished(headline, folder)
+    and window, every 50 ms
+        MainWindow->>RunController: poll()
+        RunController-->>MainWindow: events since the last poll
+        MainWindow->>MainWindow: draw the plots, readings and status
+    end
+    opt STOP or Esc
+        Operator->>MainWindow: STOP
+        MainWindow->>RunController: stop()
+        RunController->>Run: stop("STOP pressed")
+        Note over Run: the latch disables every drive at once, and the test ends at its next wait
+    end
+```
+
+## Modules
+
+| Module | What it holds |
+| --- | --- |
+| `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`) |
+| `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock |
+| `procedure.py` | `TestProcedure`, `Rig`, `LivePlot` and `DatasheetRow` |
+| `params.py` | `param()`, which declares a setting's label, unit and limits once |
+| `torque_constant.py`, `back_emf.py`, `cogging.py` | One test each: its settings, protocol, analysis and plot |
+| `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share |
+| `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder |
+| `safety.py` | `SafeDrive`, `SafetyLatch`, `SafetyLimits` and the limits for the BotWheel and the absorber |
+| `controller.py` | `RunController`, the list of tests the window offers, and the readings in display units |
+| `app.py` | The window |
+| `datasheet.py` | The datasheet summary and its command |
+
+---
+
+AI usage: drafted with Claude; reviewed and edited by me.

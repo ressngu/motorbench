@@ -79,7 +79,7 @@ BotWheel limits, for a 36 V bus:
 | Peak current: larger commands are refused and never sent | Every command | 15 A | ODrive: 15 A peak (phase amplitude) |
 | I²t: ∫(i² − 5²) dt ≤ (15² − 5²) × 3 = 600 A²s, using measured current; drains below 5 A, never below zero | Every reading | 5 A continuous, 15 A for 3 s | ODrive ratings and Copley's I²t method. Allows 3 s at 15 A, 8 s at 10 A, 25 s at 7 A, and any time at 5 A |
 | Motor temperature, also checked before enabling | Every reading, `enable()` | 100 °C | Lee et al. assume a 125 °C maximum winding temperature (§IV-C); 25 K margin for thermistor lag and the locked-rotor hot spot |
-| Speed | Every reading | 30 rad/s (287 rpm) | Above the S1's no-load speed at 36 V (8.7 rpm/V × 36 V × 0.78 = 244 rpm); below 8.7 × 36 = 313 rpm, where the back-EMF reaches the bus voltage and the drive's diodes start to conduct, braking the wheel and charging the bus |
+| Speed | Every reading | 30 rad/s (286 rpm; corrected 2026-12-03 in the documentation PR, from 287) | Above the S1's no-load speed at 36 V (8.7 rpm/V × 36 V × 0.78 = 244 rpm); below 8.7 × 36 = 313 rpm, where the back-EMF reaches the bus voltage and the drive's diodes start to conduct, braking the wheel and charging the bus |
 | Bus voltage | Every reading | 32–40 V | Above 38 V the brake resistor starts absorbing regeneration; it reaches full duty at 42 V (ODrive's suggested ramp, 36 V + 2 V to 36 V + 6 V). Stopping at 40 V leaves margin before it saturates; 32 V keeps the same 4 V margin below |
 | Time between drive calls while enabled | Every call | 0.5 s | The layer sees only what it's shown. Procedures read every 0.1 s; this mirrors the ODrive watchdog |
 
