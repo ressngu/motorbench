@@ -190,18 +190,67 @@ class RunController:
             self._messages.put(Finished(headline, folder))
 
 
-def readout(state: DriveState) -> dict[str, str]:
-    """Format a reading for the window, in display units.
+@dataclass(frozen=True)
+class Reading:
+    """A drive reading as the window shows it.
 
-    Units are converted here, at the boundary: the model stays in SI,
-    and people read rpm (Lecture 19, slide 19).
+    Attributes:
+        field: The ``DriveState`` field it comes from, in SI units.
+        name: Short name, over its value in the live readings.
+        title: Longer name, over its plot against time.
+        unit: The unit shown.
+        scale: Converts the SI value to the unit shown.
+        decimals: Decimal places shown.
     """
-    speed_rpm = state.speed_rad_s * 60.0 / (2.0 * math.pi)
+
+    field: str
+    name: str
+    title: str
+    unit: str
+    scale: float = 1.0
+    decimals: int = 1
+
+
+READINGS = (
+    Reading("iq_a", "Current", "Drive current", "A", decimals=2),
+    Reading(
+        "speed_rad_s", "Speed", "Shaft speed", "rpm", 60.0 / (2.0 * math.pi), 0
+    ),
+    Reading("vbus_v", "Bus", "Bus voltage", "V"),
+    Reading("temp_c", "Temperature", "Motor temperature", "°C"),
+)
+"""The live readings, in the order the window shows them.
+
+Units are converted here, at the boundary: the model stays in SI, and
+people read rpm (Lecture 19, slide 19).
+"""
+
+
+def reading_for(field: str) -> Reading:
+    """Return the reading shown for a ``DriveState`` field.
+
+    Raises:
+        ValueError: If the window shows no such reading.
+    """
+    for reading in READINGS:
+        if reading.field == field:
+            return reading
+    raise ValueError(f"the window shows no reading called {field!r}")
+
+
+def display_value(state: DriveState, reading: Reading) -> float:
+    """Return a reading's value in the unit shown."""
+    return float(getattr(state, reading.field)) * reading.scale
+
+
+def readout(state: DriveState) -> dict[str, str]:
+    """Format every reading for the window, with its unit."""
     return {
-        "Current": f"{state.iq_a:.2f} A",
-        "Speed": f"{speed_rpm:.0f} rpm",
-        "Bus": f"{state.vbus_v:.1f} V",
-        "Temperature": f"{state.temp_c:.1f} °C",
+        reading.name: (
+            f"{display_value(state, reading):.{reading.decimals}f}"
+            f" {reading.unit}"
+        )
+        for reading in READINGS
     }
 
 

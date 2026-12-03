@@ -204,11 +204,13 @@ class BackEmfTest(TestProcedure[list[Trial], BackEmfResult]):
     live_plot = LivePlot(
         x="speed_rad_s",
         y="amplitude_v",
-        x_label="Speed (rad/s)",
+        x_label="Speed (rpm)",
         y_label="Back-EMF peak, line to line (V)",
+        x_scale=60.0 / (2.0 * math.pi),  # rad/s to rpm
     )
     configuration = Configuration.DRIVEN
     needs_voltage = True
+    trace = "speed_rad_s"  # the motor's drive is off
 
     def __init__(self, settings: BackEmfSettings = DEFAULT_SETTINGS) -> None:
         """Create the test.
@@ -254,8 +256,8 @@ class BackEmfTest(TestProcedure[list[Trial], BackEmfResult]):
         The motor's drive is never enabled. Both drives are read every
         ``state_period_s``: the absorber's readings are what the safety
         layer checks, and the motor's encoder gives the speed. Every
-        reading of a trial is sent out, ramp and settling included, so
-        the run folder keeps them (decision 005).
+        reading is sent out, ramps and settling included, so the run
+        folder keeps them (decision 005).
         """
         if rig.absorber is None or rig.voltage is None:
             raise ValueError("Back-EMF needs the absorber and the voltage.")
@@ -283,7 +285,7 @@ class BackEmfTest(TestProcedure[list[Trial], BackEmfResult]):
                     " done",
                 )
             )
-        absorber.ramp_to(0.0)
+        events.emit(DriveStates(tuple(absorber.ramp_to(0.0))))
         return trials
 
     def analyze(self, data: list[Trial]) -> BackEmfResult:

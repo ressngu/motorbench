@@ -24,6 +24,7 @@ from motorbench.controller import (
     RunController,
     Stopped,
     progress_text,
+    reading_for,
     readout,
 )
 from motorbench.driven import rpm
@@ -164,6 +165,19 @@ def test_readout_shows_display_units() -> None:
         "Bus": "36.0 V",
         "Temperature": "33.5 °C",
     }
+
+
+def test_each_test_plots_the_reading_that_moves() -> None:
+    # A locked test commands current; in a driven test the motor's
+    # drive is off, and its speed is what changes.
+    traces = {test: reading_for(test.trace).title for test in TESTS}
+    assert traces == {
+        TorqueConstantTest: "Drive current",
+        BackEmfTest: "Shaft speed",
+        CoggingTest: "Shaft speed",
+    }
+    with pytest.raises(ValueError, match="no reading called 'torque_nm'"):
+        reading_for("torque_nm")
 
 
 def test_the_window_offers_the_torque_constant_test() -> None:

@@ -7,11 +7,14 @@ simulated bench.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import csv
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QPoint, QUrl
+from PySide6.QtWidgets import QGroupBox
 from pytestqt.qtbot import QtBot
 
 from motorbench import app
@@ -44,6 +47,51 @@ def window(qtbot: QtBot, tmp_path: Path) -> MainWindow:
     return window
 
 
+def box_at(window: MainWindow, row: int, column: int) -> QGroupBox:
+    """Return the box in one cell of the window's grid."""
+    item = window.grid.itemAtPosition(row, column)
+    assert item is not None
+    box = item.widget()
+    assert isinstance(box, QGroupBox)
+    return box
+
+
+def test_the_window_is_three_rows_of_two_boxes(window: MainWindow) -> None:
+    # Decision 004: one grid, so boxes side by side share their top and
+    # bottom edges, and only the middle row takes extra height.
+    titles = [
+        [box_at(window, r, c).title() for c in (0, 1)] for r in (0, 1, 2)
+    ]
+    assert titles == [
+        ["Test", "Live readings"],
+        ["Settings", "Each trial"],
+        ["Run", "Drive current"],
+    ]
+    assert [window.grid.rowStretch(row) for row in (0, 1, 2)] == [0, 1, 0]
+    assert [window.grid.columnStretch(col) for col in (0, 1)] == [0, 1]
+
+
+def test_stop_stays_put_whatever_the_test(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    # Decision 004: the Run box stays at the bottom, whichever test is
+    # chosen and however long its description.
+    def stop_at() -> QPoint:
+        qtbot.wait(50)  # lets the layout settle
+        return window.stop_button.mapTo(window, QPoint(0, 0))
+
+    first = stop_at()
+    for index in range(1, len(TESTS)):
+        window.test_box.setCurrentIndex(index)
+        assert stop_at() == first
+    test_group = box_at(window, 0, 0)
+    height = test_group.height()
+    longer = [TESTS[-1].method, "A second line.", "A third line."]
+    window.method_label.setText("\n".join(longer))
+    assert stop_at() == first
+    assert test_group.height() > height  # the top row grew instead
+
+
 def test_form_is_built_from_the_tests_parameters(window: MainWindow) -> None:
     # Lecture 19, slide 17: the GUI adapts to what the model declares.
     for row in TorqueConstantTest.params():
@@ -68,6 +116,27 @@ def test_start_runs_a_test_and_shows_its_result(
     assert window.readout_values["Bus"].text().endswith(" V")
     assert window.start_button.isEnabled()
     assert window.folder_button.isEnabled()
+
+
+def test_the_time_plot_is_the_runs_record(
+    qtbot: QtBot, window: MainWindow, tmp_path: Path
+) -> None:
+    # At any simulation speed, the plot has every reading the run saved,
+    # not only those the window happened to poll (decision 004).
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.param_boxes["trials"].setValue(1)
+    window.start_button.click()
+    qtbot.waitUntil(
+        lambda: window.status.text().startswith("Kt = "), timeout=15_000
+    )
+    times_s, currents_a = window.trace_item.getData()
+    (folder,) = tmp_path.glob("*_torque_constant")
+    with (folder / "drive_states.csv").open(encoding="utf-8") as file:
+        saved = list(csv.DictReader(file))
+    np.testing.assert_array_equal(times_s, [float(r["t_s"]) for r in saved])
+    np.testing.assert_array_equal(
+        currents_a, [float(r["iq_a"]) for r in saved]
+    )
 
 
 def test_stop_button_stops_a_running_test(
@@ -120,6 +189,13 @@ def test_back_emf_runs_on_a_bench_built_for_it(
     )
     assert len(window.live_points[0]) == 16  # 8 speeds, both ways
     assert window.readout_values["Speed"].text() != NO_READING
+    # The motor's drive is off, so the time plot shows its speed, and
+    # both plots show rpm, as the readings do (Lecture 19, slide 19).
+    assert box_at(window, 2, 1).title() == "Shaft speed"
+    assert max(window.live_points[0]) == pytest.approx(200.0, rel=0.01)
+    speeds_rpm = np.asarray(window.trace_item.getData()[1])
+    assert np.abs(speeds_rpm).max() == pytest.approx(200.0, rel=0.02)
+    assert abs(speeds_rpm[-1]) < 1.0  # the ramp to rest is recorded
 
 
 def test_a_bench_that_isnt_set_up_is_explained(

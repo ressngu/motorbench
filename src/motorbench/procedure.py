@@ -101,12 +101,16 @@ class LivePlot:
         y: Column for the vertical axis.
         x_label: Horizontal axis label, with its unit.
         y_label: Vertical axis label, with its unit.
+        x_scale: Converts the x column, in SI units, to the unit in
+            ``x_label``. The window converts at the boundary, so the
+            model stays in SI (Lecture 19, slide 19).
     """
 
     x: str
     y: str
     x_label: str
     y_label: str
+    x_scale: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -160,6 +164,13 @@ class TestProcedure[DataT, ResultT](ABC):
 
     needs_encoder: ClassVar[bool] = False
     """Whether the test reads the rig's shaft encoder."""
+
+    trace: ClassVar[str] = "iq_a"
+    """The motor's reading the window plots against time.
+
+    A ``DriveState`` field: the drive current by default, since that
+    is what a locked test commands.
+    """
 
     @classmethod
     def params(cls) -> list[ParamField]:

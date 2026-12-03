@@ -75,6 +75,13 @@ def test_the_speed_swings_but_the_profile_holds(run: Run) -> None:
     assert result.speed_rpm == pytest.approx(1.0, rel=1e-3)
 
 
+def test_the_record_runs_until_the_shaft_is_at_rest(run: Run) -> None:
+    # Decision 005: the last ramp, back to rest, is kept too.
+    _, _, folder = run
+    speeds = column(folder, "drive_states.csv", "speed_rad_s")
+    assert abs(speeds[-1]) < 0.1 * rpm(1.0)
+
+
 def test_the_shaft_stays_far_under_the_cap(run: Run) -> None:
     _, _, folder = run
     speeds = column(folder, "drive_states.csv", "speed_rad_s")

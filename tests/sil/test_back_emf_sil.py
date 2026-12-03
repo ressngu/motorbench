@@ -79,6 +79,15 @@ def test_ramping_keeps_the_shaft_well_under_the_cap(run: Run) -> None:
     assert max(speeds) < 1.02 * top_rad_s < SPEED_CAP_RAD_S
 
 
+def test_the_record_runs_until_the_shaft_is_at_rest(run: Run) -> None:
+    # Decision 005: a procedure sends out everything it reads, so the
+    # last ramp, back to rest, is kept too.
+    _, _, folder = run
+    with (folder / "drive_states.csv").open(encoding="utf-8") as file:
+        speeds = [float(row["speed_rad_s"]) for row in csv.DictReader(file)]
+    assert abs(speeds[-1]) < 0.01 * SPEED_CAP_RAD_S
+
+
 def test_run_folder_keeps_the_voltage_and_the_record(run: Run) -> None:
     _, result, folder = run
     run_json = json.loads((folder / "run.json").read_text(encoding="utf-8"))
