@@ -1,0 +1,181 @@
+# User manual
+
+motorbench runs characterization tests on a brushless motor, saves everything each run measured, and sums the results up in a datasheet. For now it runs on a simulated bench: a simulated ODrive BotWheel on a torque cradle, with an absorber motor that can spin it. The same tests will run on the real rig in the hardware phase; until then, every number it reports comes from the simulator.
+
+## Install
+
+motorbench needs [uv](https://docs.astral.sh/uv/getting-started/installation/), version 0.13.10 or later. uv installs the right Python (3.14) and every package the first time it runs.
+
+```
+git clone https://github.com/ressngu/motorbench.git
+cd motorbench
+uv sync
+```
+
+## Open the window
+
+```
+uv run motorbench
+```
+
+The window works from top to bottom on the left, in the order you work: choose a test, set it up, run it. The right side shows what the test is doing.
+
+```text
++-- Test ---------------------------+  +-- Live readings -------------------+
+| [Torque constant            v]    |  | Current  Speed  Bus    Temperature |
+| method and paper                  |  | 1.00 A   0 rpm  36.0 V 31.2 °C     |
++-----------------------------------+  +------------------------------------+
++-- Settings -----------------------+  +-- Each trial ----------------------+
+| Settling time (0 to 5 s) [1.00 s] |  | one point per trial                |
+| ... one row per setting           |  |                                    |
++-----------------------------------+  +------------------------------------+
++-- Run ----------------------------+  +-- Drive current or Shaft speed ----+
+| Simulation speed  [10x        v]  |  | the test's reading against time    |
+| [Start]                           |  |                                    |
+| [#######   STOP (Esc)   #######]  |  |                                    |
+| [Open results folder]             |  |                                    |
+| [Make datasheet]                  |  |                                    |
++-----------------------------------+  +------------------------------------+
+Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
+```
+
+| Part | What it shows |
+| --- | --- |
+| Test | The test, with one line on its method and the paper it comes from |
+| Settings | The test's settings, each with its limits beside its name |
+| Run | The simulation speed, Start, STOP, the last run's folder and the datasheet |
+| Live readings | The motor drive's latest current, speed, bus voltage and temperature |
+| Each trial | One point for each trial as it finishes |
+| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, and shaft speed for the tests where the absorber turns the motor |
+| Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows the trials done and the time left |
+
+## Run a test
+
+1. Choose the test in the Test box. The settings change to that test's own.
+2. Change any settings. Each one is limited to the range beside its name, and the defaults follow the test's method.
+3. Choose the simulation speed. 1x runs in real time, like the rig will. 10x and "As fast as possible" give the same results sooner, because the simulator's clock only counts steps.
+4. Press Start. The settings are locked until the test ends.
+5. Watch the readings, the plots and the progress bar. When the test ends, the status bar shows the result, such as `Kt = 0.9508 ± 0.0002 N·m/A (95%), R² = 1.00000` from the simulator.
+6. Press "Open results folder" to see everything the run saved.
+
+If a setting is refused, the status bar says why in red, and nothing starts.
+
+## Stop a test
+
+Press STOP, or Esc while the window is active, at any time. STOP disables every drive at once, then the test ends at its next wait. Closing the window does the same. The run folder keeps every trial finished before the stop, and `run.json` records why the run stopped.
+
+The safety layer stops a test the same way if a command or a reading crosses a limit. The status bar then shows the reason, such as `Stopped: speed 2.13 rad/s is above 2 rad/s`. A stopped run stays stopped: start a new run to try again.
+
+### Safety limits
+
+These are the BotWheel's limits. A test may only tighten them: the torque-constant test caps the speed at 2 rad/s, so a rotor that isn't locked stops the test at once.
+
+| Limit | Value | Why |
+| --- | --- | --- |
+| Current command | 15 A | The BotWheel's peak current |
+| Current above 5 A | 600 A²s of I²t, which allows 15 A for 3 s | The BotWheel's 5 A continuous and 15 A peak ratings |
+| Motor temperature | 100 °C | 25 K below the 125 °C winding limit Lee et al. (2019) assume |
+| Speed | 30 rad/s (286 rpm) | Below the speed where the back-EMF reaches the bus voltage |
+| Bus voltage | 32 to 40 V | Around the 36 V supply, below where the brake resistor saturates |
+| Time between drive calls | 0.5 s | Like the ODrive's own watchdog |
+
+A missing reading also stops the test. Decision 006 gives the evidence for each limit.
+
+## The tests
+
+Each test follows a published method. Its defaults come from that method or from the test's decision record.
+
+### Torque constant
+
+The rotor is locked to the torque sensor, and the drive holds currents from −5 A to +5 A in 1 A steps, in random order. Kt is the slope of torque against current, with its 95% interval. Method: Lee et al. (2019), Sec. II-B-1. It takes about 8 minutes with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Trials at each current | 1 to 20 | 5 | How many times each current is held |
+| Settling time | 0 to 5 s | 1 s | Time discarded at the start of each trial |
+| Recording time | 0.1 to 60 s | 7 s | Time averaged in each trial |
+| Discarded time at the end | 0 to 5 s | 1 s | Time discarded at the end of each trial |
+| Trial order seed | 0 to 999999 | 0 | Sets the random trial order, so the same order can be run again |
+
+### Back-EMF constant
+
+The absorber spins the motor with its phases open, from 25 to 200 rpm in 25 rpm steps, both ways. The back-EMF constant is the slope of the line-to-line voltage's fundamental against speed, and Kt and Kv follow from it. Method: the no-load test described by Bojoi and Armando, with conventions from Lee et al. (2023). It takes about 5 minutes with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Trials at each speed | 1 to 10 | 3 | How many times each speed is run, each way |
+| Settling time | 0.5 to 10 s | 2 s | Time at each speed before recording |
+| Recording time | 0.5 to 30 s | 3 s | Time recorded at each speed |
+| Trial order seed | 0 to 999999 | 0 | Sets the random trial order, so the same order can be run again |
+
+### Cogging torque
+
+The absorber turns the motor slowly with its phases open, one revolution each way. The shaft encoder gives the angle of every torque sample. The average of the two directions is the cogging torque, and half their difference is the drag. Methods: Leitner et al. (2020) for the two directions, and IEEE Std 1812 as described by Taran et al. (2019) for the peak-to-peak value. It takes about 6 minutes with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Speed | 0.5 to 5 rpm | 1 rpm | Shaft speed, the same both ways |
+| Revolutions each way | 1 to 5 | 1 | Whole revolutions recorded in each pass |
+| Trials | 2 to 10 | 3 | Trials, each a forward and then a reverse pass |
+| Settling time | 0.5 to 10 s | 2 s | Time at speed before recording |
+| Cradle bandwidth | 1 to 100 Hz | 10 Hz | The highest frequency the torque cradle follows faithfully. Cogging orders above it at the test speed are left out, and the status bar says if a larger one was found. |
+
+## Results
+
+Each run is saved in its own folder in `runs/`, named by its start time and test, such as `runs/2026-12-03_101500_torque_constant/`. Files are written as the data arrives, so a crash keeps every finished trial.
+
+| File | What it holds |
+| --- | --- |
+| `run.json` | The test, its settings, the rig, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended |
+| `trials.csv` | One row for each trial |
+| `drive_states.csv` | Every reading of the motor's drive: time, current, speed, angle, bus voltage and temperature |
+| `torque_samples.csv` | Every torque sample |
+| `voltage_samples.csv` | Every voltage sample (back-EMF test) |
+| `angle_samples.csv` | Every shaft-encoder sample (cogging test) |
+| `summary.json` | The results, such as Kt, its 95% interval and R² |
+| `plot.png` | The result plot |
+
+The CSV files open in Python, Excel or MATLAB, so any run can be analyzed again later.
+
+## The datasheet
+
+Press "Make datasheet", or run:
+
+```
+uv run motorbench-datasheet
+```
+
+It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). Decision 009 explains each choice.
+
+## Messages
+
+| Message | What to do |
+| --- | --- |
+| `Stopped: STOP pressed` | Start a new run when ready. |
+| `Stopped:` and a limit, such as `temperature 100.20 °C is above 100 °C` | Find out why the limit was crossed before running again. `run.json` keeps the reason. A reason that starts with `absorber:` came from the absorber's drive. |
+| `Stopped: error:` and a description | Something unexpected happened. The run folder keeps the data up to the error. |
+| `Stopped: error: RuntimeError('The shaft turned ...; check the coupling.')` | The cogging test found the shaft falling behind the absorber. Check the coupling. |
+| `There is no runs folder at runs.` or `There are no completed runs in runs.` | Complete at least one run before making the datasheet. |
+
+## Without the window
+
+A script can run a test and save it the same way:
+
+```
+uv run python scripts/kt_demo.py
+```
+
+## References
+
+- Lee, U. H., Pan, C.-W., & Rouse, E. J. (2019). Empirical characterization of a high-performance exterior-rotor type brushless DC motor and drive. *IEEE/RSJ IROS*, 8018–8025.
+- Lee, U. H., et al. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080.
+- Bojoi, R., & Armando, E. (n.d.). *Getting the back-EMF voltage constant of permanent magnet motors with just one lap wrist using GEN3i data recorder* [Technical article]. HBM.
+- Leitner, S., Krenn, G., Gruebler, H., & Muetze, A. (2020). Rheometer-based cogging and hysteresis torque and iron loss determination of sub-fractional horsepower motors. *IEEE Transactions on Industry Applications*, 56(4), 3679–3690.
+- Taran, N., Rallabandi, V., Ionel, D. M., Zhou, P., Thiele, M., & Heins, G. (2019). A systematic study on the effects of dimensional and materials tolerances on permanent magnet synchronous machines based on the IEEE Std 1812. *IEEE Transactions on Industry Applications*, 55(2).
+- ISO 13528:2015, *Statistical methods for use in proficiency testing by interlaboratory comparison*, §9.7.
+
+The decision records in [decisions](decisions) give the full references and the reasons behind each choice.
+
+---
+
+AI usage: drafted with Claude; reviewed and edited by me.

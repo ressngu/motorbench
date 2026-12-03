@@ -16,29 +16,43 @@ The testing protocol is especially motivated by the following papers:
 1. Lee, U. H., Pan, C.-W., & Rouse, E. J. (2019). Empirical characterization of a high-performance exterior-rotor type brushless DC motor and drive. IEEE/RSJ IROS, 8018–8025.
 2. Torres Rodríguez, I. J., et al. (2026). Toward reproducible actuator characterization: a comprehensive framework for robotics applications. Actuators 15(6), 301. doi.org/10.3390/act15060301.
 
+## Status
+
+Version 0.3.0 runs three tests on a simulated ODrive BotWheel: the torque constant (locked rotor), the back-EMF constant (the absorber spins the motor) and cogging torque (the absorber turns the motor at 1 rpm, both ways). The hardware rig follows after the course, and the same tests will run on it unchanged.
+
 ## Running
 
+Requires [uv](https://docs.astral.sh/uv/) 0.13.10 or later, which installs Python 3.14 and every package.
+
 ```
+git clone https://github.com/ressngu/motorbench.git
+cd motorbench
+uv sync                             # create .venv from uv.lock
 uv run motorbench                   # open the window on the simulated bench
 uv run motorbench-datasheet         # datasheet from the runs in runs/
 uv run python scripts/kt_demo.py    # torque-constant test without the window
 ```
 
-The window offers the torque-constant test (locked rotor), the back-EMF test (the absorber spins the motor) and the cogging test (the absorber turns the motor at 1 rpm, both ways). Each run is saved in `runs/` with its settings, raw data, results and plot. "Make datasheet" collects the latest run of each test into `runs/datasheet.md`, beside the motor's published values.
+Each run is saved in `runs/` with its settings, raw data, results and plot. "Make datasheet" collects the latest run of each test into `runs/datasheet.md`, beside the motor's published values.
+
+## Documentation
+
+- [User manual](docs/user-manual.md): running tests, their settings, the safety limits, and the results.
+- [Architecture](docs/architecture.md): the class diagrams and how a run works.
+- [Decision records](docs/decisions): each design decision, the options considered and the evidence.
 
 ## Development
 
-Requires [uv](https://docs.astral.sh/uv/). From the repository folder:
+From the repository folder, after `uv sync`:
 
 ```
-uv sync               # create .venv and install everything from uv.lock
 uv run ruff check     # lint
 uv run ruff format    # format
 uv run mypy           # type check
 uv run pytest --cov   # tests with coverage (must stay at or above 85%)
 ```
 
-Design decisions are recorded in [docs/decisions](docs/decisions).
+Every change goes through a feature branch and a pull request, and CI runs these checks on Ubuntu and Windows. Tests in `tests/unit/test_docs.py` check that the documentation matches the code.
 
 ## AI usage
 

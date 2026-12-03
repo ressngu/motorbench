@@ -1,0 +1,239 @@
+"""Tests that keep the documents matched to the code (decision 010).
+
+The class diagrams, the user manual's settings and limits, and the
+links between documents are checked against the code, so a change that
+makes a document wrong fails in its own pull request. The source is
+read with ``ast``, so nothing here imports Qt.
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import ast
+import math
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from motorbench.controller import TESTS
+from motorbench.procedure import TestProcedure
+from motorbench.safety import BOTWHEEL_LIMITS
+from motorbench.torque_constant import LOCKED_SPEED_RAD_S
+
+ROOT = Path(__file__).parents[2]
+SOURCE = ROOT / "src" / "motorbench"
+ARCHITECTURE = ROOT / "docs" / "architecture.md"
+MANUAL = ROOT / "docs" / "user-manual.md"
+DOCUMENTS = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
+
+INTERFACES = (
+    "MotorDrive",
+    "TorqueSensor",
+    "VoltageSensor",
+    "ShaftEncoder",
+    "Clock",
+    "EventSink",
+    "TestProcedure",
+)
+"""Every class that implements one of these must be in a diagram."""
+
+ARROW = re.compile(
+    r'^(\w+)\s+(?:"[^"]*"\s+)?(?:<\|--|\*--|o--|-->|\.\.>|\.\.\|>)'
+    r'\s+(?:"[^"]*"\s+)?(\w+)'
+)
+"""A relationship line in a class diagram, such as ``A <|-- B``."""
+
+
+class SourceClass:
+    """A class in ``src/motorbench``: its bases and its own members."""
+
+    def __init__(self, node: ast.ClassDef) -> None:
+        self.bases = [base_name(base) for base in node.bases]
+        self.members: set[str] = set()
+        for item in node.body:
+            if isinstance(item, ast.FunctionDef):
+                self.members.add(item.name)
+            elif isinstance(item, ast.AnnAssign) and isinstance(
+                item.target, ast.Name
+            ):
+                self.members.add(item.target.id)
+            elif isinstance(item, ast.Assign):
+                self.members.update(
+                    t.id for t in item.targets if isinstance(t, ast.Name)
+                )
+        for found in ast.walk(node):  # self.name = ... in any method
+            if (
+                isinstance(found, ast.Attribute)
+                and isinstance(found.ctx, ast.Store)
+                and isinstance(found.value, ast.Name)
+                and found.value.id == "self"
+            ):
+                self.members.add(found.attr)
+
+
+def base_name(base: ast.expr) -> str:
+    """Return a base class's name, without its type arguments."""
+    if isinstance(base, ast.Subscript):
+        base = base.value
+    return base.id if isinstance(base, ast.Name) else ast.unparse(base)
+
+
+def source_classes() -> dict[str, SourceClass]:
+    """Return every class defined at the top of a module, by name."""
+    classes = {}
+    for path in sorted(SOURCE.glob("*.py")):
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.ClassDef):
+                classes[node.name] = SourceClass(node)
+    return classes
+
+
+CLASSES = source_classes()
+
+
+def ancestors(name: str) -> set[str]:
+    """Return a class's bases, their bases, and so on."""
+    found: set[str] = set()
+    for base in CLASSES[name].bases:
+        found.add(base)
+        if base in CLASSES:
+            found |= ancestors(base)
+    return found
+
+
+def members(name: str) -> set[str]:
+    """Return a class's members, with those it inherits here."""
+    own = set(CLASSES[name].members)
+    for base in ancestors(name):
+        if base in CLASSES:
+            own |= CLASSES[base].members
+    return own
+
+
+def class_diagrams() -> list[str]:
+    """Return the text of each Mermaid class diagram."""
+    text = ARCHITECTURE.read_text(encoding="utf-8")
+    blocks = re.findall(r"```mermaid\n(.*?)```", text, re.DOTALL)
+    return [block for block in blocks if block.startswith("classDiagram")]
+
+
+def drawn() -> dict[str, set[str]]:
+    """Return each class the diagrams declare, with its members."""
+    classes: dict[str, set[str]] = {}
+    for block in class_diagrams():
+        current = None
+        for line in block.splitlines():
+            line = line.strip()
+            if found := re.match(r"class (\w+)", line):
+                current = found.group(1) if line.endswith("{") else None
+                classes.setdefault(found.group(1), set())
+            elif line == "}":
+                current = None
+            elif current and line and not line.startswith("<<"):
+                member = line.lstrip("+-#~")
+                name = re.split(r"[(\s:]", member, maxsplit=1)[0]
+                classes[current].add(name)
+    return classes
+
+
+# The class diagrams
+
+
+def test_the_diagrams_name_only_classes_that_exist() -> None:
+    missing = set(drawn()) - set(CLASSES)
+    assert not missing, f"drawn but not in src/motorbench: {missing}"
+
+
+def test_the_diagrams_list_only_members_that_exist() -> None:
+    wrong = {
+        (name, member)
+        for name, listed in drawn().items()
+        for member in listed
+        if member not in members(name)
+    }
+    assert not wrong, f"members not in the code: {wrong}"
+
+
+def test_every_device_sink_and_test_is_drawn() -> None:
+    # A new implementation must be added to the diagram (decision 010).
+    needed = {
+        name
+        for name in CLASSES
+        if name in INTERFACES or ancestors(name) & set(INTERFACES)
+    }
+    left_out = needed - set(drawn())
+    assert not left_out, f"add to docs/architecture.md: {left_out}"
+
+
+def test_relationships_join_declared_classes() -> None:
+    # Mermaid draws an undeclared name as a new class, so a typo in a
+    # relationship would add a class that doesn't exist.
+    declared = set(drawn())
+    for block in class_diagrams():
+        for line in block.splitlines():
+            if found := ARROW.match(line.strip()):
+                assert set(found.groups()) <= declared, line
+
+
+# The user manual
+
+
+def manual_section(title: str) -> str:
+    """Return the user manual's section about one test."""
+    text = MANUAL.read_text(encoding="utf-8")
+    assert f"\n### {title}\n" in text, f"no section for {title}"
+    return text.split(f"\n### {title}\n")[1].split("\n#")[0]
+
+
+def with_unit(value: float, unit: str) -> str:
+    return f"{value:g} {unit}" if unit else f"{value:g}"
+
+
+@pytest.mark.parametrize("test_type", TESTS, ids=lambda t: t.name)
+def test_the_manual_gives_every_setting_its_range_and_default(
+    test_type: type[TestProcedure[Any, Any]],
+) -> None:
+    # The operator reads the limits the code enforces (Lecture 19,
+    # slide 20).
+    section = manual_section(test_type.title)
+    for row in test_type.params():
+        p = row.param
+        expected = (
+            f"| {p.label} | {p.low:g} to {with_unit(p.high, p.unit)}"
+            f" | {with_unit(row.value, p.unit)} |"
+        )
+        assert expected in section
+
+
+def test_the_manual_gives_the_limits_in_force() -> None:
+    lim = BOTWHEEL_LIMITS
+    speed_rpm = round(lim.max_speed_rad_s * 60.0 / (2.0 * math.pi))
+    rows = [
+        f"| Current command | {lim.peak_current_a:g} A |",
+        f"| Current above {lim.continuous_current_a:g} A"
+        f" | {lim.i2t_budget_a2s:.0f} A²s of I²t, which allows"
+        f" {lim.peak_current_a:g} A for {lim.peak_time_s:g} s |",
+        f"| Motor temperature | {lim.max_temp_c:g} °C |",
+        f"| Speed | {lim.max_speed_rad_s:g} rad/s ({speed_rpm} rpm) |",
+        f"| Bus voltage | {lim.min_bus_v:g} to {lim.max_bus_v:g} V |",
+        f"| Time between drive calls | {lim.max_call_gap_s:g} s |",
+        f"caps the speed at {LOCKED_SPEED_RAD_S:g} rad/s",
+    ]
+    text = MANUAL.read_text(encoding="utf-8")
+    for row in rows:
+        assert row in text
+
+
+# Links
+
+
+@pytest.mark.parametrize(
+    "document", DOCUMENTS, ids=lambda p: str(p.relative_to(ROOT))
+)
+def test_links_between_documents_resolve(document: Path) -> None:
+    text = document.read_text(encoding="utf-8")
+    for target in re.findall(r"\]\(([^)\s]+)\)", text):
+        path = target.split("#")[0]
+        if path and not re.match(r"[a-z]+:", path):  # not https: etc.
+            assert (document.parent / path).exists(), target

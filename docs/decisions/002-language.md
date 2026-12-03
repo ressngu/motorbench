@@ -38,6 +38,7 @@ Python 3.14, the version I use for the MECH 410G assignments.
 - It's slower than compiled languages, but that doesn't matter here: the fast, time-critical work runs on the ODrive and the microcontroller, and numpy does the heavy maths in compiled code.
 - Its files are plain text, so every change can be reviewed in a pull request.
 - C# matches the course, but Python is allowed and was approved in my proposal, and it's more widely used in robotics, so it's better practice for the work I want to do.
+  (Note added 2026-12-03 in the documentation PR: Lectures 4–13 give their examples in C#, but Lectures 17–19, on testing, object-oriented programming and GUIs, give theirs in Python. The course's later material therefore matches this decision.)
 
 ## Consequences
 
