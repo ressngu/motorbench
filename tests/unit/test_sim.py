@@ -35,7 +35,7 @@ NO_NOISE = MeasurementParams(
     temp_noise_c=0.0,
 )
 KT = BOTWHEEL.kt_nm_a
-LOCKED, DRIVEN, FREE = Configuration
+LOCKED, DRIVEN, LOADED, FREE = Configuration
 
 
 def make_bench(
@@ -483,11 +483,11 @@ def test_rig_reports_its_configuration_and_devices(
     configuration: Configuration,
 ) -> None:
     rig = make_bench(configuration).rig()
-    driven = configuration is DRIVEN
+    coupled = configuration in (DRIVEN, LOADED)
     assert rig.configuration is configuration
-    assert (rig.absorber is not None) == driven
-    assert (rig.voltage is not None) == driven
-    assert (rig.encoder is not None) == driven
+    assert (rig.absorber is not None) == coupled
+    assert (rig.voltage is not None) == coupled
+    assert (rig.encoder is not None) == coupled
 
 
 def test_a_lock_that_fails_leaves_the_shaft_free() -> None:
@@ -596,3 +596,14 @@ def test_describe_records_the_absorber_when_driven() -> None:
     info = make_bench(DRIVEN).describe()
     assert info["configuration"] == "driven"
     assert info["absorber"] == dataclasses.asdict(ABSORBER)
+
+
+def test_a_loaded_bench_is_built_as_driven() -> None:
+    # Decision 014: the same rig, with both drives on.
+    bench = make_bench(LOADED)
+    assert bench.absorber_drive is not None
+    assert bench.shaft_encoder is not None
+    assert bench.describe()["configuration"] == "loaded"
+    assert bench.shaft.inertia_kg_m2 == pytest.approx(
+        BOTWHEEL.inertia_kg_m2 + ABSORBER.inertia_kg_m2
+    )

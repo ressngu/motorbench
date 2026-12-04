@@ -1,6 +1,6 @@
 # User manual
 
-motorbench runs characterization tests on a brushless motor, saves everything each run measured, and sums the results up in a datasheet. For now it runs on a simulated bench: a simulated ODrive BotWheel on a torque cradle, with an absorber motor that can spin it. The same tests will run on the real rig in the hardware phase; until then, every number it reports comes from the simulator.
+motorbench runs characterization tests on a brushless motor, saves everything each run measured, and sums the results up in a datasheet. For now it runs on a simulated bench: a simulated ODrive BotWheel on a torque cradle, with an absorber motor that can spin it or load it. The same tests will run on the real rig in the hardware phase; until then, every number it reports comes from the simulator.
 
 ## Install
 
@@ -164,6 +164,38 @@ Nothing is attached to the shaft. Each trial holds the shaft where it is, steps 
 
 Friction matters more in a small sine, so the bandwidth depends on the amplitude, as Lee et al. found. To compare two motors, use the same amplitude.
 
+### Speed loop under load
+
+The absorber is coupled to the motor, as for the back-EMF test, and holds a torque against it. Each trial starts at rest, steps the speed and holds it, then the load comes on and the step is held again. The speed's dip and the time until it stays within 5% of the command show how the loop recovers. The speed-loop test's sines, 100 ± 50 rpm, then run under the load. The results are the speed-loop test's, under load, with the dip and the recovery time. Methods: Torres et al. (2026), Sec. 4.3, tests DL-1 and DL-2. It takes about 10 minutes with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Step | 10 to 190 rpm | 100 rpm | Speed stepped to from rest |
+| Step hold | 1 to 20 s | 5 s | How long the step is held before the load comes on |
+| Load torque | 0.1 to 2.39 N·m | 2 N·m | Torque the absorber holds against the motor; at most its rated torque |
+| Load hold | 5 to 120 s | 60 s | How long the step is held with the load on |
+| Lowest frequency | 0.1 to 10 Hz | 0.5 Hz | First test frequency |
+| Highest frequency | 1 to 100 Hz | 100 Hz | Last test frequency |
+| Frequencies | 5 to 50 | 20 | Number of test frequencies, spaced evenly on a log scale |
+| Trials | 2 to 10 | 5 | Number of trials |
+
+### Position loop under load
+
+The absorber is coupled to the motor and holds a torque against the step. Each trial holds the shaft where it is for 2 s, with the load coming on after 0.5 s, then steps the angle and holds it. The position-loop test's sines then run under the load. The results are the position-loop test's, under load. Methods: Torres et al. (2026), Sec. 4.3, tests DL-5 and DL-3. It takes about 6 minutes with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Step | 1 to 720 deg | 180 deg | Angle stepped through, against the load |
+| Step hold | 1 to 20 s | 2 s | How long the step is held |
+| Load torque | 0.1 to 2.39 N·m | 2 N·m | Torque the absorber holds against the step; at most its rated torque |
+| Sine amplitude | 0.5 to 45 deg | 5 deg | The sine's amplitude, limited as in the position-loop test |
+| Lowest frequency | 0.1 to 10 Hz | 0.5 Hz | First test frequency |
+| Highest frequency | 1 to 100 Hz | 30 Hz | Last test frequency |
+| Frequencies | 5 to 50 | 20 | Number of test frequencies, spaced evenly on a log scale |
+| Trials | 2 to 10 | 5 | Number of trials |
+
+The load is the absorber's current times its torque constant, 0.0912 N·m/A from its datasheet. Torres et al. load an actuator with its nominal torque, about 4.76 N·m for the BotWheel, which is more than the absorber can hold for long.
+
 ### Inertia and friction
 
 Nothing is attached to the shaft. The speed loop holds 25 to 200 rpm in 25 rpm steps, both ways, in random order, and the motor's torque at each speed, Kt times its current, is all friction. A line through those torques gives the Coulomb friction (its step at zero speed) and the viscous friction (its slope). Then the speed loop drives a sine of 100 ± 50 rpm at 10 frequencies from 1 to 20 Hz. The part of torque over speed that leads by 90° gives the rotor's inertia. Method: Lee et al. (2019), Sec. II-B-2 and III-B-2. It takes about 6 minutes with the defaults.
@@ -182,7 +214,7 @@ Each run is saved in its own folder in `runs/`, named by its start time and test
 | --- | --- |
 | `run.json` | The test, its settings, the rig, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended |
 | `trials.csv` | One row for each trial, or for each frequency of each trial in the loop tests |
-| `drive_states.csv` | Every reading of the motor's drive: time, current, speed, angle, bus voltage and temperature. The loop tests read every 1 ms, so theirs holds about 30 MB. |
+| `drive_states.csv` | Every reading of the motor's drive: time, current, speed, angle, bus voltage and temperature. The loop tests read every 1 ms, so theirs holds about 30 MB, and the speed loop under load about 60 MB. |
 | `torque_samples.csv` | Every torque sample |
 | `voltage_samples.csv` | Every voltage sample (back-EMF test) |
 | `angle_samples.csv` | Every shaft-encoder sample (cogging test) |

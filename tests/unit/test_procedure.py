@@ -146,13 +146,18 @@ def test_run_disables_both_drives_even_if_one_fails() -> None:
     absorber.disable.assert_called_once()
 
 
-def test_a_driven_rig_needs_its_absorber() -> None:
-    with pytest.raises(ValueError, match="needs an absorber"):
+@pytest.mark.parametrize(
+    "configuration", [Configuration.DRIVEN, Configuration.LOADED]
+)
+def test_a_coupled_rig_needs_its_absorber(
+    configuration: Configuration,
+) -> None:
+    with pytest.raises(ValueError, match=f"A {configuration} rig needs"):
         Rig(
             drive=Mock(spec=MotorDrive),
             torque=Mock(spec=TorqueSensor),
             clock=Mock(spec=Clock),
-            configuration=Configuration.DRIVEN,
+            configuration=configuration,
         )
 
 

@@ -31,7 +31,12 @@ from motorbench.driven import rpm
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.interfaces import DriveState
-from motorbench.loop_response import PositionLoopTest, SpeedLoopTest
+from motorbench.loop_response import (
+    LoadedPositionLoopTest,
+    LoadedSpeedLoopTest,
+    PositionLoopTest,
+    SpeedLoopTest,
+)
 from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
@@ -184,6 +189,8 @@ def test_each_test_plots_the_reading_that_moves() -> None:
         SpeedLoopTest: "Shaft speed",
         PositionLoopTest: "Shaft speed",
         InertiaFrictionTest: "Shaft speed",
+        LoadedSpeedLoopTest: "Shaft speed",
+        LoadedPositionLoopTest: "Shaft speed",
     }
     with pytest.raises(ValueError, match="no reading called 'torque_nm'"):
         reading_for("torque_nm")

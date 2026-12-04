@@ -53,11 +53,14 @@ class Record:
             period later and keeps its own time.
         command: The command sent at each time.
         states: The drive's reading after each command.
+        absorber: The absorber's reading after each command, when it
+            loaded the motor; empty otherwise.
     """
 
     t_s: NDArray[np.float64]
     command: NDArray[np.float64]
     states: tuple[DriveState, ...]
+    absorber: tuple[DriveState, ...] = ()
 
     def reading(
         self, field: str
@@ -80,10 +83,11 @@ def drive(
     command: Callable[[float], float],
     duration_s: float,
     period_s: float,
+    load: Callable[[float], float] | None = None,
 ) -> Record:
     """Send command(t) every period, reading the drive after each.
 
-    Every reading is sent out (decision 005).
+    Every reading of the motor's drive is sent out (decision 005).
 
     Args:
         rig: The rig; its drive and clock are used.
@@ -92,19 +96,40 @@ def drive(
         command: The command at each time from the start.
         duration_s: How long to drive.
         period_s: Time between commands, and between readings.
+        load: The absorber's current at each time from the start, in
+            the loaded configuration (decision 014). It is sent every
+            period, so the absorber is never left unchecked, and its
+            readings go in the record.
+
+    Raises:
+        ValueError: If a load is given but the rig has no absorber.
     """
+    absorber = rig.absorber
+    if load is not None and absorber is None:
+        raise ValueError("Only a rig with an absorber can load the motor.")
     start_s = rig.clock.now_s()
-    times, commands, states = [], [], []
+    times, commands, states, loads = [], [], [], []
     for _ in range(round(duration_s / period_s)):
         now_s = rig.clock.now_s()
         value = command(now_s - start_s)
         send(value)
+        if load is not None and absorber is not None:
+            absorber.set_current(load(now_s - start_s))
         times.append(now_s)
         commands.append(value)
         rig.clock.wait(period_s)
         states.append(rig.drive.read_state())
+        if load is not None and absorber is not None:
+            loads.append(absorber.read_state())
     events.emit(DriveStates(tuple(states)))
-    return Record(np.array(times), np.array(commands), tuple(states))
+    return Record(
+        np.array(times), np.array(commands), tuple(states), tuple(loads)
+    )
+
+
+def constant(value: float) -> Callable[[float], float]:
+    """Return a command that holds one value."""
+    return lambda _: value
 
 
 def sine(
