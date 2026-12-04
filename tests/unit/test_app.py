@@ -20,6 +20,7 @@ from pytestqt.qtbot import QtBot
 from motorbench import app
 from motorbench.app import NO_READING, SPEEDS, MainWindow
 from motorbench.back_emf import BackEmfTest
+from motorbench.calibration import CalibrationTest
 from motorbench.controller import TESTS, RunController
 from motorbench.datasheet import BOTWHEEL_PUBLISHED, DATASHEET_NAME
 from motorbench.loop_response import SpeedLoopTest
@@ -240,6 +241,43 @@ def test_a_loop_test_plots_gain_against_log_frequency(
     assert box_at(window, 2, 1).title() == "Shaft speed"
     window.test_box.setCurrentIndex(TESTS.index(TorqueConstantTest))
     assert not window.live_plot.getAxis("bottom").logMode
+
+
+def test_a_test_that_needs_the_operator_waits_for_continue(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    # Decision 018: the status bar says what to hang, and the test goes
+    # on only when Continue is pressed.
+    window.test_box.setCurrentIndex(TESTS.index(CalibrationTest))
+    window.speed_box.setCurrentIndex(FASTEST)
+    short = {
+        "steps": 2,
+        "preloads": 0,
+        "settle_s": 1,
+        "record_s": 1,
+        "top_mass_kg": 1,
+    }
+    for name, value in short.items():
+        window.param_boxes[name].setValue(value)
+    assert not window.continue_button.isEnabled()
+    window.start_button.click()
+
+    def asked_or_done() -> bool:
+        return window.continue_button.isEnabled() or not (
+            window.controller.running or window.status.text() == "Running"
+        )
+
+    asked = 0
+    while asked < 50:
+        qtbot.waitUntil(asked_or_done, timeout=10_000)
+        if not window.continue_button.isEnabled():
+            break
+        assert window.status.text().startswith(("Hang", "Take"))
+        window.continue_button.click()
+        asked += 1
+    assert asked == 16  # 2 sides, 2 series, up 2, down 1, off
+    qtbot.waitUntil(lambda: window.status.text().startswith("Sensitivity"))
+    assert not window.continue_button.isEnabled()
 
 
 def test_a_bench_that_isnt_set_up_is_explained(

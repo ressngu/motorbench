@@ -15,7 +15,7 @@ The class diagrams use the notation of Lecture 18 (slide 14): a hollow triangle 
 
 ## Devices and the rig
 
-A test only ever sees a `Rig`: the motor's drive, the torque sensor and the clock, plus the absorber, the voltage probe and the shaft encoder when the rig is driven (decision 007). The simulator provides one implementation of each device, and the rig's own implementations follow in the hardware phase. `SafeDrive` is a `MotorDrive` that wraps another `MotorDrive`, so a test cannot tell it apart from a plain drive (the decorator pattern; decision 006). All the drives in a run share one `SafetyLatch`, so a trip or STOP in one disables them all.
+A test only ever sees a `Rig`: the motor's drive, the torque sensor and the clock, plus the absorber, the voltage probe and the shaft encoder when the rig is driven (decision 007), and the operator, for steps only a person can do, such as hanging masses (decision 018). The simulator provides one implementation of each device, and the rig's own implementations follow in the hardware phase. `SafeDrive` is a `MotorDrive` that wraps another `MotorDrive`, so a test cannot tell it apart from a plain drive (the decorator pattern; decision 006). All the drives in a run share one `SafetyLatch`, so a trip or STOP in one disables them all.
 
 ```mermaid
 classDiagram
@@ -73,6 +73,11 @@ classDiagram
     class SimVoltageSensor
     class SimShaftEncoder
     class SimClock
+    class Operator {
+        <<abstract>>
+        +carry_out(step)*
+    }
+    class SimOperator
 
     Rig *-- "1" MotorDrive : drive
     Rig *-- "0..1" MotorDrive : absorber
@@ -86,6 +91,8 @@ classDiagram
     VoltageSensor <|-- SimVoltageSensor
     ShaftEncoder <|-- SimShaftEncoder
     Clock <|-- SimClock
+    Rig o-- "0..1" Operator : operator
+    Operator <|-- SimOperator
     SafeDrive o-- "1" MotorDrive : protects
     SafeDrive --> SafetyLimits : checks against
     SafetyLatch o-- "1..*" SafeDrive : stops together
@@ -124,6 +131,11 @@ classDiagram
         +settings : TorqueConstantSettings
         +plan() list
     }
+    class CalibrationTest {
+        +settings : CalibrationSettings
+        +readings() int
+    }
+    class CalibrationSettings
     class PhaseTest {
         +settings : PhaseSettings
     }
@@ -205,6 +217,8 @@ classDiagram
     TestProcedure <|-- CoggingTest
     TestProcedure <|-- ThermalTest
     TorqueConstantTest *-- "1" TorqueConstantSettings
+    TestProcedure <|-- CalibrationTest
+    CalibrationTest *-- "1" CalibrationSettings
     TestProcedure <|-- PhaseTest
     PhaseTest *-- "1" PhaseSettings
     BackEmfTest *-- "1" BackEmfSettings
@@ -234,7 +248,7 @@ classDiagram
 
 ## Running a test from the window
 
-The window asks a `RunController` to start a test on a fresh bench. The controller makes a `Run`, which wraps the rig's drives in `SafeDrive`s and makes the run folder, then executes it in a worker thread. Every event goes to the run folder and to a queue, and the window empties the queue every 50 ms (decision 004; Lecture 19, slides 22–23).
+The window asks a `RunController` to start a test on a fresh bench. The controller makes a `Run`, which wraps the rig's drives in `SafeDrive`s and makes the run folder, then executes it in a worker thread. Every event goes to the run folder and to a queue, and the window empties the queue every 50 ms (decision 004; Lecture 19, slides 22–23). When the rig has an operator, the controller wraps it in a `_PromptingOperator`: the worker puts each step in the same queue and waits for Continue, then the bench's own operator carries the step out, so the simulator hangs its masses only once the person has (decision 018).
 
 ```mermaid
 classDiagram
@@ -252,6 +266,7 @@ classDiagram
         +stop(reason)
         +poll() list
         +latest_reading() DriveState
+        +continue_step()
         +close(timeout_s) bool
     }
     class Bench {
@@ -280,12 +295,20 @@ classDiagram
     class _QueueSink
     class SimBench
     class TestProcedure
+    class Operator
+    class _PromptingOperator {
+        +carry_out(step)
+        +answer()
+    }
 
     MainWindow --> "1" RunController : starts and polls
     MainWindow ..> Bench : makes one for each run
     SimBench ..|> Bench
     RunController *-- "0..1" Run : current run
     RunController ..> _QueueSink : makes one for each run
+    RunController *-- "0..1" _PromptingOperator : asks the window
+    Operator <|-- _PromptingOperator
+    _PromptingOperator o-- "1" Operator : then has the step done by
     Run --> "1" TestProcedure : runs
     Run ..> RunFolder : makes
     Run ..> FanOut : sends events through
@@ -351,6 +374,7 @@ sequenceDiagram
 | `torque_constant.py`, `phase.py`, `back_emf.py`, `cogging.py`, `thermal.py` | One test each: its settings, protocol, analysis and plot |
 | `loop_response.py` | The speed-loop and position-loop tests, free and under load: their settings, protocol, analysis and plot |
 | `inertia_friction.py` | The inertia and friction test: its settings, protocol, analysis and plot |
+| `calibration.py` | The cradle calibration: its settings, protocol, analysis and plot |
 | `disturbance.py` | The disturbance rejection test: its settings, protocol, analysis and plot |
 | `sweep.py` | Commands sent every period (held, ramped or sine), the sine fit and the frequency response, for the tests that read every 1 ms |
 | `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share |
