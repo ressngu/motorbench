@@ -7,7 +7,8 @@ so a procedure can't tell the simulator from the real rig.
 Model:
     - Configuration (decision 007): locked (torque-constant test),
       free, or driven, where the absorber is coupled to the motor's
-      shaft and spins it with the motor's phases open.
+      shaft and spins it with the motor's phases open. Loaded is set
+      up as driven, with both drives on (decision 014).
     - Drive: a first-order current loop, with a PI speed loop on top
       for velocity commands. The absorber has the same kind of drive.
     - Shaft: one rigid body carrying every coupled rotor. Unless it is
@@ -50,7 +51,7 @@ from motorbench.interfaces import (
     VoltageSensor,
     VoltageSeries,
 )
-from motorbench.procedure import Configuration, Rig
+from motorbench.procedure import COUPLED, Configuration, Rig
 
 
 @dataclass(frozen=True)
@@ -843,7 +844,7 @@ class SimBench:
                 is free.
             lock_angle_rad: Starting shaft angle; where it stays if
                 locked.
-            absorber: The absorber, used when driven.
+            absorber: The absorber, used when driven or loaded.
             ambient_c: Air temperature around the motors.
             start_temp_c: Motor temperature at the start, such as after
                 an earlier run. Defaults to ambient.
@@ -854,7 +855,7 @@ class SimBench:
                 as possible. It changes how long a run takes, not its
                 data.
         """
-        driven = configuration is Configuration.DRIVEN
+        driven = configuration in COUPLED
         self.shaft = SimShaft(
             held=configuration is Configuration.LOCKED and lock_holds,
             angle_rad=lock_angle_rad,

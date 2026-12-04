@@ -14,9 +14,15 @@ import numpy as np
 import pytest
 from scipy import optimize
 
+from motorbench.driven import ABSORBER_KT_NM_A
 from motorbench.events import DriveStates, ListSink, Progress, TrialRow
 from motorbench.interfaces import DriveState
 from motorbench.loop_response import (
+    REST_S,
+    LoadedPositionLoopSettings,
+    LoadedPositionLoopTest,
+    LoadedSpeedLoopSettings,
+    LoadedSpeedLoopTest,
     LoopResult,
     LoopTrial,
     Margins,
@@ -26,6 +32,7 @@ from motorbench.loop_response import (
     SpeedLoopTest,
     StepResponse,
     bandwidth_hz,
+    load_response,
     margins,
     mean_ci,
     step_response,
@@ -396,3 +403,121 @@ def test_settings_reach_the_plan() -> None:
     plan = PositionLoopTest(PositionLoopSettings(amplitude_deg=2.0)).plan()
     assert plan.centre is None
     assert plan.amplitude == pytest.approx(math.radians(2.0))
+
+
+# Under load (decision 014)
+
+
+def test_the_loaded_speed_plan_loads_after_the_steps_hold() -> None:
+    plan = LoadedSpeedLoopTest().plan()
+    assert plan.load_on_s == REST_S + 5.0  # Torres et al., DL-1
+    assert (plan.load_nm, plan.load_hold_s) == (2.0, 60.0)
+    # The same sines as the speed-loop test, so the two compare.
+    free = SpeedLoopTest().plan()
+    assert (plan.centre, plan.amplitude) == (free.centre, free.amplitude)
+
+
+def test_the_loaded_position_plan_loads_during_the_rest() -> None:
+    plan = LoadedPositionLoopTest().plan()
+    assert (plan.rest_s, plan.load_on_s, plan.hold_s) == (2.0, 0.5, 2.0)
+    assert plan.load_hold_s == 0.0  # no separate load step
+
+
+def test_loaded_settings_follow_decision_14() -> None:
+    names = [row.name for row in LoadedSpeedLoopTest.params()]
+    assert names == [
+        "step_rpm",
+        "hold_s",
+        "load_nm",
+        "load_hold_s",
+        "low_hz",
+        "high_hz",
+        "points",
+        "trials",
+    ]
+    names = [row.name for row in LoadedPositionLoopTest.params()]
+    assert names == [
+        "step_deg",
+        "hold_s",
+        "load_nm",
+        "amplitude_deg",
+        "low_hz",
+        "high_hz",
+        "points",
+        "trials",
+    ]
+    # No more than the absorber's rated torque.
+    with pytest.raises(ValueError, match="Load torque"):
+        LoadedSpeedLoopSettings(load_nm=3.0)
+    with pytest.raises(ValueError, match="20 rad/s"):
+        LoadedPositionLoopSettings(amplitude_deg=10.0)
+
+
+def load_trial(value: np.ndarray, target: float = 10.0) -> LoopTrial:
+    """A trial whose load record holds target, read as value."""
+    t_s = np.arange(0.0, 2.0, 0.001) + 5.0
+    rest = record(t_s - 5.0, 0.0, np.zeros(t_s.size))
+    return LoopTrial(
+        rest=rest, step=rest, sines=(), load=record(t_s, target, value)
+    )
+
+
+def test_the_load_step_gives_the_dip_and_the_recovery_time() -> None:
+    # 4 rad/s down, recovering with a 0.1 s time constant: back within
+    # 5% of 10 rad/s after 0.1 ln(4 / 0.5) = 0.208 s.
+    t_s = np.arange(0.0, 2.0, 0.001) + 0.001
+    load = load_response(
+        load_trial(10.0 - 4.0 * np.exp(-t_s / 0.1)), "speed_rad_s"
+    )
+    assert load.dip == pytest.approx(4.0 * math.exp(-0.01), rel=1e-6)
+    assert load.recovery_s == pytest.approx(0.1 * math.log(8.0), abs=0.0011)
+    assert load.value[-1] == pytest.approx(10.0)
+
+
+def test_a_loop_that_never_recovers_has_no_recovery_time() -> None:
+    load = load_response(load_trial(np.full(2000, 9.0)), "speed_rad_s")
+    assert load.dip == pytest.approx(1.0)
+    assert math.isnan(load.recovery_s)
+    with pytest.raises(ValueError, match="no load step"):
+        load_response(replace(load_trial(np.zeros(2000)), load=None), "x")
+
+
+def test_a_loaded_run_loads_the_motor_against_its_step() -> None:
+    test = LoadedSpeedLoopTest(
+        LoadedSpeedLoopSettings(
+            hold_s=1.0, load_hold_s=5.0, low_hz=10.0, points=5, trials=2
+        )
+    )
+    bench = SimBench(configuration=Configuration.LOADED)
+    run = test.execute(bench.rig(), ListSink())
+    first = run.trials[0]
+    current_a = -2.0 / ABSORBER_KT_NM_A
+    # No load at rest or during the step; the load from then on.
+    assert all(abs(s.iq_a) < 0.5 for s in first.rest.absorber)
+    assert all(abs(s.iq_a) < 0.5 for s in first.step.absorber)
+    assert first.load is not None
+    assert first.load.absorber[-1].iq_a == pytest.approx(current_a, rel=0.02)
+    assert first.sines[-1][1].absorber[-1].iq_a == pytest.approx(
+        current_a, rel=0.02
+    )
+    # It ends at rest with the load off.
+    assert bench.absorber_drive is not None
+    assert abs(bench.absorber_drive.iq_a) < 0.01
+    summary = test.summary(test.analyze(run))
+    assert summary["load_dip_rad_s"] > 1.0
+    assert 0.0 < summary["load_recovery_s"] < 1.0
+    rows = {r.key: r for r in test.datasheet_rows(summary)}
+    dip = rows["speed_loop_load_load_dip_rad_s"]
+    assert (dip.label, dip.unit) == (
+        "Speed loop under load dip as the load comes on",
+        "rad/s",
+    )
+
+
+def test_the_loaded_tests_need_the_loaded_rig() -> None:
+    for test in (LoadedSpeedLoopTest, LoadedPositionLoopTest):
+        assert test.configuration is Configuration.LOADED
+    with pytest.raises(ValueError, match="loaded"):
+        LoadedPositionLoopTest().run(
+            SimBench(configuration=Configuration.FREE).rig()
+        )

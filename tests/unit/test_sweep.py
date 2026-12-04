@@ -83,6 +83,20 @@ def test_a_sine_command_starts_at_its_centre() -> None:
     assert command(0.05) == pytest.approx(12.0)  # a quarter period
 
 
+def test_a_load_needs_the_absorber() -> None:
+    rig = SimBench(configuration=Configuration.FREE).rig()
+    with pytest.raises(ValueError, match="absorber"):
+        drive(
+            rig,
+            ListSink(),
+            rig.drive.set_velocity,
+            sine(0, 0, 1),
+            0.01,
+            0.001,
+            sine(0, 0, 1),
+        )
+
+
 def states(t_s: np.ndarray, speed: np.ndarray) -> tuple[DriveState, ...]:
     """Make readings with the given times and speeds."""
     return tuple(

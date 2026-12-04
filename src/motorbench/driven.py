@@ -22,6 +22,15 @@ it. Ramping at 20 rad/s² keeps the overshoot under 1%.
 """
 
 
+ABSORBER_KT_NM_A = 0.0912
+"""The absorber's torque constant, for peak phase current.
+
+From its datasheet's 0.129 N*m/A rms (decision 007). The loaded tests
+turn a load torque into its current with it (decision 014); on the rig
+it should be checked against the cradle.
+"""
+
+
 def rpm(speed_rpm: float) -> float:
     """Convert rpm to rad/s."""
     return speed_rpm * 2.0 * math.pi / 60.0

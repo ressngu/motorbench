@@ -25,7 +25,7 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from scipy import stats
 
-from motorbench.driven import rpm
+from motorbench.driven import ABSORBER_KT_NM_A, rpm
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.params import (
     ParamField,
@@ -47,6 +47,7 @@ from motorbench.sweep import (
     PERIODS,
     SETTLE_PERIODS,
     Record,
+    constant,
     drive,
     log_frequencies,
     response,
@@ -64,6 +65,12 @@ BAND_DB = -3.0
 
 FINAL_SHARE = 0.2
 """Last share of the step's hold taken as steady (Torres et al.)."""
+
+RECOVERED_SHARE = 0.05
+"""Band around the command that counts as recovered from a load step.
+
+5% of the command, as Torres et al. (2026, Sec. 5.1.6) use.
+"""
 
 SETTLED_SHARE = 0.02
 """Band around the final value that counts as settled.
@@ -84,6 +91,13 @@ class LoopPlan:
         frequencies_hz: The test frequencies, in order.
         trials: Number of trials.
         hold_s: How long the step is held.
+        load_nm: Torque the absorber holds against the step, or 0 for
+            none (decision 014).
+        load_on_s: When the load comes on, from the start of each
+            trial; it stays on until the trial ends.
+        load_hold_s: How long the step is held again once the load is
+            on, to see the loop recover; 0 for no such hold.
+        rest_s: How long each trial holds its start before the step.
     """
 
     step: float
@@ -92,6 +106,10 @@ class LoopPlan:
     frequencies_hz: tuple[float, ...]
     trials: int
     hold_s: float
+    load_nm: float = 0.0
+    load_on_s: float = math.inf
+    load_hold_s: float = 0.0
+    rest_s: float = REST_S
 
 
 @dataclass(frozen=True)
@@ -199,13 +217,21 @@ class PositionLoopSettings:
         """
         check_params(self)
         _check_band(self.low_hz, self.high_hz)
-        peak_rad_s = math.radians(self.amplitude_deg) * 2.0 * math.pi
-        if not peak_rad_s * self.high_hz <= 20.0:
-            raise ValueError(
-                "Following the sine at the highest frequency would take"
-                " more than 20 rad/s (191 rpm): make the amplitude or the"
-                " highest frequency smaller."
-            )
+        _check_position_sine(self.amplitude_deg, self.high_hz)
+
+
+def _check_position_sine(amplitude_deg: float, high_hz: float) -> None:
+    """Check that the shaft could follow the sine within 20 rad/s.
+
+    Raises:
+        ValueError: If it couldn't at the highest frequency.
+    """
+    if not math.radians(amplitude_deg) * 2.0 * math.pi * high_hz <= 20.0:
+        raise ValueError(
+            "Following the sine at the highest frequency would take"
+            " more than 20 rad/s (191 rpm): make the amplitude or the"
+            " highest frequency smaller."
+        )
 
 
 def _check_band(low_hz: float, high_hz: float) -> None:
@@ -226,6 +252,123 @@ DEFAULT_SPEED = SpeedLoopSettings()
 DEFAULT_POSITION = PositionLoopSettings()
 """The position-loop protocol of decision 012."""
 
+MAX_LOAD_NM = 2.39
+"""The absorber's rated torque, the most it holds for long.
+
+Torres et al. load the actuator with its nominal torque; the
+BotWheel's is about 4.76 N*m (5 A), so the absorber caps the load near
+half of that (decisions 007 and 014).
+"""
+
+
+@dataclass(frozen=True)
+class LoadedSpeedLoopSettings:
+    """Loaded speed-loop settings. The defaults follow decision 014.
+
+    The sines are the speed-loop test's, 100 ± 50 rpm, so the two
+    tests compare.
+
+    Attributes:
+        step_rpm: Size of the speed step, from rest.
+        hold_s: How long the step is held before the load comes on.
+        load_nm: Torque the absorber holds against the motor.
+        load_hold_s: How long the step is held with the load on.
+        low_hz: Lowest test frequency.
+        high_hz: Highest test frequency.
+        points: Number of test frequencies, spaced on a log scale.
+        trials: Number of trials.
+    """
+
+    step_rpm: float = param(
+        100.0, label="Step", unit="rpm", low=10.0, high=190.0
+    )
+    # Torres et al. (DL-1): 5 s, then the load for 1 min.
+    hold_s: float = param(5.0, label="Step hold", unit="s", low=1.0, high=20.0)
+    load_nm: float = param(
+        2.0, label="Load torque", unit="N·m", low=0.1, high=MAX_LOAD_NM
+    )
+    load_hold_s: float = param(
+        60.0, label="Load hold", unit="s", low=5.0, high=120.0
+    )
+    low_hz: float = param(
+        0.5, label="Lowest frequency", unit="Hz", low=0.1, high=10.0
+    )
+    # Torres et al. (DL-2) go to 100 Hz.
+    high_hz: float = param(
+        100.0, label="Highest frequency", unit="Hz", low=1.0, high=100.0
+    )
+    points: int = param(20, label="Frequencies", low=5, high=50)
+    trials: int = param(5, label="Trials", low=2, high=10)
+
+    def __post_init__(self) -> None:
+        """Check the settings before anything runs.
+
+        Raises:
+            ValueError: If a parameter is outside its limits, or the
+                lowest frequency isn't below the highest.
+        """
+        check_params(self)
+        _check_band(self.low_hz, self.high_hz)
+
+
+@dataclass(frozen=True)
+class LoadedPositionLoopSettings:
+    """Loaded position-loop settings. The defaults follow decision 014.
+
+    Attributes:
+        step_deg: Size of the position step.
+        hold_s: How long the step is held.
+        load_nm: Torque the absorber holds against the step.
+        amplitude_deg: The sine's amplitude, about where the step ends.
+        low_hz: Lowest test frequency.
+        high_hz: Highest test frequency.
+        points: Number of test frequencies, spaced on a log scale.
+        trials: Number of trials.
+    """
+
+    step_deg: float = param(
+        180.0, label="Step", unit="deg", low=1.0, high=720.0
+    )
+    # Torres et al. (DL-5): 2 s at the start, then 2 s at the step.
+    hold_s: float = param(2.0, label="Step hold", unit="s", low=1.0, high=20.0)
+    load_nm: float = param(
+        2.0, label="Load torque", unit="N·m", low=0.1, high=MAX_LOAD_NM
+    )
+    amplitude_deg: float = param(
+        5.0, label="Sine amplitude", unit="deg", low=0.5, high=45.0
+    )
+    low_hz: float = param(
+        0.5, label="Lowest frequency", unit="Hz", low=0.1, high=10.0
+    )
+    high_hz: float = param(
+        30.0, label="Highest frequency", unit="Hz", low=1.0, high=100.0
+    )
+    points: int = param(20, label="Frequencies", low=5, high=50)
+    trials: int = param(5, label="Trials", low=2, high=10)
+
+    def __post_init__(self) -> None:
+        """Check the settings before anything runs.
+
+        Raises:
+            ValueError: As for the position-loop test's settings.
+        """
+        check_params(self)
+        _check_band(self.low_hz, self.high_hz)
+        _check_position_sine(self.amplitude_deg, self.high_hz)
+
+
+DEFAULT_LOADED_SPEED = LoadedSpeedLoopSettings()
+"""The loaded speed-loop protocol of decision 014."""
+
+DEFAULT_LOADED_POSITION = LoadedPositionLoopSettings()
+"""The loaded position-loop protocol of decision 014."""
+
+POSITION_LOAD_ON_S = 0.5
+"""When the load comes on in a loaded position trial (Torres, DL-5)."""
+
+POSITION_REST_S = 2.0
+"""How long a loaded position trial holds its start (Torres, DL-5)."""
+
 
 @dataclass(frozen=True)
 class LoopTrial:
@@ -235,11 +378,14 @@ class LoopTrial:
         rest: Holding the start, before the step.
         step: Holding the step.
         sines: Each test frequency with its record, in order.
+        load: Holding the step again as the load came on, if the
+            protocol has that.
     """
 
     rest: Record
     step: Record
     sines: tuple[tuple[float, Record], ...]
+    load: Record | None = None
 
 
 @dataclass(frozen=True)
@@ -284,6 +430,27 @@ class StepResponse:
     dss_pct: float
 
 
+@dataclass(frozen=True, eq=False)
+class LoadStep:
+    """How the loop held its command as the load came on.
+
+    Torres et al.'s Dynamic Robustness (2026, Eq. 10).
+
+    Attributes:
+        t_s: Time of each reading after the load came on.
+        value: Each reading, from where the trial started.
+        dip: Largest departure from the command, in SI units: DR_A.
+        recovery_s: Time after the load came on until the reading
+            stays within 5% of the command: DR_Tr. NaN if it never
+            does.
+    """
+
+    t_s: NDArray[np.float64]
+    value: NDArray[np.float64]
+    dip: float
+    recovery_s: float
+
+
 @dataclass(frozen=True)
 class Margins:
     """Stability margins of an open loop, or None if not reached.
@@ -314,6 +481,8 @@ class LoopResult:
             gain stays above -3 dB.
         margins: Each trial's stability margins.
         steps: Each trial's step.
+        loads: Each trial's response to the load coming on, if the
+            protocol has that.
     """
 
     frequencies_hz: NDArray[np.float64]
@@ -323,6 +492,7 @@ class LoopResult:
     bandwidths_hz: tuple[float | None, ...]
     margins: tuple[Margins, ...]
     steps: tuple[StepResponse, ...]
+    loads: tuple[LoadStep, ...] = ()
 
     @property
     def gain_db(self) -> NDArray[np.float64]:
@@ -359,6 +529,8 @@ class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
     """Unit the plots show it in."""
     scale: ClassVar[float]
     """Converts the SI value to ``unit``."""
+    si_unit: ClassVar[str]
+    """The SI unit, as summary keys spell it, such as ``rad_s``."""
 
     @abstractmethod
     def plan(self) -> LoopPlan:
@@ -373,7 +545,7 @@ class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
         """Return where a trial starts: its rest command."""
 
     def execute(self, rig: Rig, events: EventSink) -> LoopRun:
-        """Run each trial, then hold the start again.
+        """Run each trial, then hold the start again with no load.
 
         Each frequency's response is sent out as it is measured, for
         the live Bode plot, and every reading goes out too.
@@ -381,11 +553,25 @@ class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
         plan = self.plan()
         send = self.sender(rig)
         rig.drive.enable()
+        unloaded = None
+        if plan.load_nm > 0.0:
+            if rig.absorber is None:  # check_rig makes this unreachable
+                raise ValueError("A load needs the absorber.")
+            rig.absorber.enable()
+            unloaded = constant(0.0)
         trials = tuple(
             self._trial(rig, events, send, plan, number)
             for number in range(1, plan.trials + 1)
         )
-        _hold(rig, events, send, self.origin(rig), REST_S)
+        drive(
+            rig,
+            events,
+            send,
+            constant(self.origin(rig)),
+            REST_S,
+            PERIOD_S,
+            unloaded,
+        )
         return LoopRun(trials, self.field)
 
     def _trial(
@@ -396,27 +582,48 @@ class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
         plan: LoopPlan,
         number: int,
     ) -> LoopTrial:
-        """Rest, step, then drive a sine at each frequency."""
+        """Rest, step, then drive a sine at each frequency.
+
+        With a load, the absorber holds it from plan.load_on_s into the
+        trial, and the step may be held again as it comes on.
+        """
         per_trial = 1 + len(plan.frequencies_hz)
         total = plan.trials * per_trial
         done = (number - 1) * per_trial
-        start = self.origin(rig)
-        target = start + plan.step
-        rest = _hold(rig, events, send, start, REST_S)
-        step = _hold(rig, events, send, target, plan.hold_s)
-        message = f"Trial {number}: step"
-        events.emit(Progress(done + 1, total, message, "points"))
-        centre = target if plan.centre is None else plan.centre
-        _hold(rig, events, send, centre, SETTLE_S)
-        sines = []
-        for k, frequency_hz in enumerate(plan.frequencies_hz, start=2):
+        elapsed_s = 0.0
+
+        def part(
+            command: Callable[[float], float], duration_s: float
+        ) -> Record:
+            nonlocal elapsed_s
             record = drive(
                 rig,
                 events,
                 send,
+                command,
+                duration_s,
+                PERIOD_S,
+                _load(plan, elapsed_s),
+            )
+            elapsed_s += duration_s
+            return record
+
+        start = self.origin(rig)
+        target = start + plan.step
+        rest = part(constant(start), plan.rest_s)
+        step = part(constant(target), plan.hold_s)
+        message = f"Trial {number}: step"
+        events.emit(Progress(done + 1, total, message, "points"))
+        load = None
+        if plan.load_hold_s > 0.0:
+            load = part(constant(target), plan.load_hold_s)
+        centre = target if plan.centre is None else plan.centre
+        part(constant(centre), SETTLE_S)
+        sines = []
+        for k, frequency_hz in enumerate(plan.frequencies_hz, start=2):
+            record = part(
                 sine(centre, plan.amplitude, frequency_hz),
                 (SETTLE_PERIODS + PERIODS) / frequency_hz,
-                PERIOD_S,
             )
             sines.append((frequency_hz, record))
             t, r_squared = response(record, frequency_hz, self.field)
@@ -433,7 +640,7 @@ class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
             )
             message = f"Trial {number}: {frequency_hz:.3g} Hz"
             events.emit(Progress(done + k, total, message, "points"))
-        return LoopTrial(rest, step, tuple(sines))
+        return LoopTrial(rest, step, tuple(sines), load)
 
     def analyze(self, data: LoopRun) -> LoopResult:
         """Find each trial's frequency response, margins and step."""
@@ -465,6 +672,9 @@ class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
         add("settling_time", "s", [x.settling_s for x in s])
         add("steady_error", "pct", [x.steady_error_pct for x in s])
         add("dss", "pct", [x.dss_pct for x in s])
+        if result.loads:
+            add("load_dip", self.si_unit, [x.dip for x in result.loads])
+            add("load_recovery", "s", [x.recovery_s for x in result.loads])
         out["frequencies_used"] = float(result.kept.sum())
         out["min_fit_r2"] = float(result.fit_r2.min())
         return out
@@ -473,24 +683,25 @@ class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
     def datasheet_rows(
         cls, summary: Mapping[str, float]
     ) -> list[DatasheetRow]:
-        """Return the bandwidth, the margins and the step's speed."""
+        """Return the bandwidth, margins, step and any load step."""
         rows = [
-            ("bandwidth_hz", "bandwidth (-3 dB)", "Hz"),
-            ("phase_margin_deg", "phase margin", "°"),
-            ("gain_margin_db", "gain margin", "dB"),
-            ("rise_time_s", "step rise time (10% to 90%)", "s"),
-            ("overshoot_pct", "step overshoot", "%"),
+            ("bandwidth", "hz", "bandwidth (-3 dB)", "Hz"),
+            ("phase_margin", "deg", "phase margin", "°"),
+            ("gain_margin", "db", "gain margin", "dB"),
+            ("rise_time", "s", "step rise time (10% to 90%)", "s"),
+            ("overshoot", "pct", "step overshoot", "%"),
+            ("load_dip", cls.si_unit, "dip as the load comes on", ""),
+            ("load_recovery", "s", "recovery from the load (5%)", "s"),
         ]
         out = []
-        for key, label, unit in rows:
-            if key in summary:
-                name, _, suffix = key.rpartition("_")
+        for name, suffix, label, unit in rows:
+            if f"{name}_{suffix}" in summary:
                 out.append(
                     DatasheetRow(
-                        f"{cls.name}_{key}",
+                        f"{cls.name}_{name}_{suffix}",
                         f"{cls.title} {label}",
-                        summary[key],
-                        unit,
+                        summary[f"{name}_{suffix}"],
+                        unit or cls.si_unit.replace("_", "/"),
                         summary[f"{name}_ci95_{suffix}"],
                     )
                 )
@@ -541,6 +752,7 @@ class SpeedLoopTest(LoopResponseTest):
     quantity = "Speed"
     unit = "rpm"
     scale = 1.0 / rpm(1.0)
+    si_unit = "rad_s"
 
     def __init__(self, settings: SpeedLoopSettings = DEFAULT_SPEED) -> None:
         """Create the test.
@@ -601,6 +813,7 @@ class PositionLoopTest(LoopResponseTest):
     quantity = "Angle"
     unit = "°"
     scale = 180.0 / math.pi
+    si_unit = "rad"
 
     def __init__(
         self, settings: PositionLoopSettings = DEFAULT_POSITION
@@ -649,15 +862,157 @@ class PositionLoopTest(LoopResponseTest):
         return rig.drive.read_state().angle_rad
 
 
-def _hold(
-    rig: Rig,
-    events: EventSink,
-    send: Callable[[float], None],
-    value: float,
-    duration_s: float,
-) -> Record:
-    """Send one command throughout, reading the drive."""
-    return drive(rig, events, send, lambda _: value, duration_s, PERIOD_S)
+class LoadedSpeedLoopTest(LoopResponseTest):
+    """The speed loop's step, load step and response under load."""
+
+    name = "speed_loop_load"
+    title = "Speed loop under load"
+    method = (
+        "Absorber coupled: speed step, then a load step, then stepped"
+        " sines under the load (Torres et al. 2026, DL-1 and DL-2)"
+    )
+    configuration = Configuration.LOADED
+    field = "speed_rad_s"
+    quantity = "Speed"
+    unit = "rpm"
+    scale = 1.0 / rpm(1.0)
+    si_unit = "rad_s"
+
+    def __init__(
+        self, settings: LoadedSpeedLoopSettings = DEFAULT_LOADED_SPEED
+    ) -> None:
+        """Create the test.
+
+        Args:
+            settings: Test settings; decision 014's protocol by default.
+        """
+        self.settings = settings
+
+    @classmethod
+    def params(cls) -> list[ParamField]:
+        """Return the window's settings, at decision 014's values."""
+        return param_fields(DEFAULT_LOADED_SPEED)
+
+    @classmethod
+    def from_params(cls, values: Mapping[str, float]) -> Self:
+        """Make the test from the window's values."""
+        return cls(with_params(DEFAULT_LOADED_SPEED, values))
+
+    def settings_dict(self) -> dict[str, object]:
+        """Return the settings, for the run's record."""
+        return asdict(self.settings)
+
+    def plan(self) -> LoopPlan:
+        """Return the protocol, in rad/s.
+
+        The load comes on after the step's hold and stays on through
+        the sines.
+        """
+        s = self.settings
+        return LoopPlan(
+            step=rpm(s.step_rpm),
+            centre=rpm(DEFAULT_SPEED.centre_rpm),
+            amplitude=rpm(DEFAULT_SPEED.amplitude_rpm),
+            frequencies_hz=tuple(
+                log_frequencies(s.low_hz, s.high_hz, s.points)
+            ),
+            trials=s.trials,
+            hold_s=s.hold_s,
+            load_nm=s.load_nm,
+            load_on_s=REST_S + s.hold_s,
+            load_hold_s=s.load_hold_s,
+        )
+
+    def sender(self, rig: Rig) -> Callable[[float], None]:
+        """Return the speed command."""
+        return rig.drive.set_velocity
+
+    def origin(self, rig: Rig) -> float:
+        """Return rest: each trial starts from standstill."""
+        return 0.0
+
+
+class LoadedPositionLoopTest(LoopResponseTest):
+    """The position loop's step and response under load."""
+
+    name = "position_loop_load"
+    title = "Position loop under load"
+    method = (
+        "Absorber coupled: position step under a load, then stepped"
+        " sines under it (Torres et al. 2026, DL-5 and DL-3)"
+    )
+    configuration = Configuration.LOADED
+    field = "angle_rad"
+    quantity = "Angle"
+    unit = "°"
+    scale = 180.0 / math.pi
+    si_unit = "rad"
+
+    def __init__(
+        self, settings: LoadedPositionLoopSettings = DEFAULT_LOADED_POSITION
+    ) -> None:
+        """Create the test.
+
+        Args:
+            settings: Test settings; decision 014's protocol by default.
+        """
+        self.settings = settings
+
+    @classmethod
+    def params(cls) -> list[ParamField]:
+        """Return the window's settings, at decision 014's values."""
+        return param_fields(DEFAULT_LOADED_POSITION)
+
+    @classmethod
+    def from_params(cls, values: Mapping[str, float]) -> Self:
+        """Make the test from the window's values."""
+        return cls(with_params(DEFAULT_LOADED_POSITION, values))
+
+    def settings_dict(self) -> dict[str, object]:
+        """Return the settings, for the run's record."""
+        return asdict(self.settings)
+
+    def plan(self) -> LoopPlan:
+        """Return the protocol, in radians.
+
+        The load comes on 0.5 s into the 2 s rest and stays on through
+        the step and the sines.
+        """
+        s = self.settings
+        return LoopPlan(
+            step=math.radians(s.step_deg),
+            centre=None,
+            amplitude=math.radians(s.amplitude_deg),
+            frequencies_hz=tuple(
+                log_frequencies(s.low_hz, s.high_hz, s.points)
+            ),
+            trials=s.trials,
+            hold_s=s.hold_s,
+            load_nm=s.load_nm,
+            load_on_s=POSITION_LOAD_ON_S,
+            rest_s=POSITION_REST_S,
+        )
+
+    def sender(self, rig: Rig) -> Callable[[float], None]:
+        """Return the position command."""
+        return rig.drive.set_position
+
+    def origin(self, rig: Rig) -> float:
+        """Return the shaft's angle now: each trial starts there."""
+        return rig.drive.read_state().angle_rad
+
+
+def _load(plan: LoopPlan, elapsed_s: float) -> Callable[[float], float] | None:
+    """Return the absorber's current for a part of a trial, or None.
+
+    The part starts elapsed_s into the trial; the load opposes the
+    step, from plan.load_on_s on.
+    """
+    if plan.load_nm <= 0.0:
+        return None
+    current_a = -math.copysign(plan.load_nm, plan.step) / ABSORBER_KT_NM_A
+    on_s = plan.load_on_s - elapsed_s - 1e-9
+    return lambda t: current_a if t >= on_s else 0.0
 
 
 def mean_ci(values: list[float | None]) -> tuple[float, float] | None:
@@ -695,6 +1050,11 @@ def analyze_loop(run: LoopRun) -> LoopResult:
         ),
         margins=tuple(margins(f_kept, row[kept]) for row in t),
         steps=tuple(step_response(trial, run.field) for trial in run.trials),
+        loads=tuple(
+            load_response(trial, run.field)
+            for trial in run.trials
+            if trial.load is not None
+        ),
     )
 
 
@@ -810,6 +1170,34 @@ def step_response(trial: LoopTrial, field: str) -> StepResponse:
     )
 
 
+def load_response(trial: LoopTrial, field: str) -> LoadStep:
+    """Measure how the loop held its step as the load came on.
+
+    The load comes on as the trial's load record starts (Torres et al.,
+    2026, Sec. 5.1.6).
+
+    Raises:
+        ValueError: If the trial has no load record.
+    """
+    record = trial.load
+    if record is None:
+        raise ValueError("This trial has no load step.")
+    target = float(record.command[0])
+    t_s, values = record.reading(field)
+    t_s = t_s - float(record.t_s[0])
+    error = np.abs(values - target)
+    outside = np.flatnonzero(error > RECOVERED_SHARE * abs(target))
+    recovered = outside[-1] + 1 if outside.size else 0
+    return LoadStep(
+        t_s=t_s,
+        value=values - float(trial.rest.command[0]),
+        dip=float(error.max()),
+        recovery_s=(
+            float(t_s[recovered]) if recovered < t_s.size else math.nan
+        ),
+    )
+
+
 def _first_time(
     t_s: NDArray[np.float64], share: NDArray[np.float64], level: float
 ) -> float:
@@ -891,14 +1279,27 @@ def plot_loop(result: LoopResult, path: Path, test: LoopResponseTest) -> None:
             alpha=0.7,
             label="Each trial" if k == 0 else None,
         )
+    for k, load in enumerate(result.loads):
+        step.plot(
+            load.t_s,
+            load.value * test.scale,
+            lw=1,
+            color="C1",
+            alpha=0.7,
+            label="After the load comes on" if k == 0 else None,
+        )
     first = result.steps[0]
     step.axhline(
         first.size * test.scale, color="0.5", ls="--", lw=0.8, label="Command"
     )
     step.set_xlim(0.0, min(float(first.t_s[-1]), 1.0))
-    step.set_xlabel("Time after the step [s]")
+    step.set_xlabel(
+        "Time after the step or the load [s]"
+        if result.loads
+        else "Time after the step [s]"
+    )
     step.set_ylabel(f"{test.quantity} change [{test.unit}]")
-    step.set_title("Step response")
+    step.set_title("Step, then the load" if result.loads else "Step response")
     step.grid(alpha=0.3)
     step.legend(loc="lower right")
     fig.savefig(path, dpi=150)

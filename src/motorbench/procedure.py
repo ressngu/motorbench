@@ -48,8 +48,18 @@ class Configuration(StrEnum):
     DRIVEN = "driven"
     """The absorber spins the motor, whose phases are open."""
 
+    LOADED = "loaded"
+    """The absorber is coupled and loads the motor, whose drive is on.
+
+    Set up as driven; only the drives' roles differ (decision 014).
+    """
+
     FREE = "free"
     """Nothing is attached to the motor's shaft."""
+
+
+COUPLED = frozenset({Configuration.DRIVEN, Configuration.LOADED})
+"""The configurations with the absorber coupled to the motor."""
 
 
 @dataclass(frozen=True)
@@ -62,7 +72,7 @@ class Rig:
         clock: The run's clock.
         configuration: How the rig is set up (decision 007).
         absorber: The absorber's drive, when it is coupled to the
-            motor; only in the driven configuration.
+            motor; only in the driven and loaded configurations.
         voltage: The motor's line-to-line voltage, if measured.
         encoder: The rig's shaft encoder, if fitted (decision 008).
     """
@@ -79,16 +89,16 @@ class Rig:
         """Check that the absorber matches the configuration.
 
         Raises:
-            ValueError: If a driven rig has no absorber, or another
-                configuration has one.
+            ValueError: If a driven or loaded rig has no absorber, or
+                another configuration has one.
         """
-        driven = self.configuration is Configuration.DRIVEN
-        if driven and self.absorber is None:
-            raise ValueError("A driven rig needs an absorber.")
-        if not driven and self.absorber is not None:
+        coupled = self.configuration in COUPLED
+        if coupled and self.absorber is None:
+            raise ValueError(f"A {self.configuration} rig needs an absorber.")
+        if not coupled and self.absorber is not None:
             raise ValueError(
-                "Only a driven rig has the absorber coupled; this one is"
-                f" {self.configuration}."
+                "Only a driven or loaded rig has the absorber coupled;"
+                f" this one is {self.configuration}."
             )
 
 
