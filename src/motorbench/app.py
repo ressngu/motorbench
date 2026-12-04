@@ -36,12 +36,14 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QLabel,
     QMainWindow,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QVBoxLayout,
@@ -167,8 +169,20 @@ class MainWindow(QMainWindow):
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
         )
         self.form = QFormLayout()
-        settings_group = QGroupBox("Settings")
-        settings_group.setLayout(self.form)
+        self.form.setContentsMargins(0, 0, 0, 0)  # the box has its own
+        # The settings scroll when a test has more than fit, so their
+        # box never pushes the Run box down: STOP stays put whatever
+        # the test (decision 004).
+        form_widget = QWidget()
+        form_widget.setLayout(self.form)
+        settings_scroll = QScrollArea()
+        settings_scroll.setWidget(form_widget)
+        settings_scroll.setWidgetResizable(True)
+        settings_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        settings_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        settings_group = titled("Settings", settings_scroll)
         self.param_boxes: dict[str, QSpinBox | QDoubleSpinBox] = {}
         self.speed_box = QComboBox()
         for text, _ in SPEEDS:

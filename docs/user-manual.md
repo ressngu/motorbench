@@ -43,7 +43,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 | Part | What it shows |
 | --- | --- |
 | Test | The test, with one line on its method and the paper it comes from |
-| Settings | The test's settings, each with its limits beside its name |
+| Settings | The test's settings, each with its limits beside its name; they scroll if there are more than fit |
 | Run | The simulation speed, Start, Continue, STOP, the last run's folder and the datasheet |
 | Live readings | The motor drive's latest current, speed, bus voltage and temperature |
 | Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale |
