@@ -188,7 +188,9 @@ def with_interval(value: float, u95: float | None) -> str:
     """Write a value with its 95% interval, rounded as NIST advises.
 
     The interval keeps two significant digits and the value is rounded
-    to the same decimal place (NIST GLP 9). A value without an
+    to the same decimal place (NIST GLP 9), but to no more than six
+    significant digits: an interval narrower than that, as between
+    noiseless simulated trials, shows as zero. A value without an
     interval keeps four significant digits.
     """
     if u95 is None or not u95 > 0.0:
@@ -197,6 +199,8 @@ def with_interval(value: float, u95: float | None) -> str:
     if round(u95, 1 - exponent) >= 10.0 ** (exponent + 1):
         exponent += 1  # 0.0996 rounds up to 0.10
     places = 1 - exponent
+    if value != 0.0:
+        places = min(places, 5 - math.floor(math.log10(abs(value))))
     digits = max(places, 0)
     return (
         f"{round(value, places):.{digits}f} ± {round(u95, places):.{digits}f}"
@@ -358,7 +362,7 @@ def notes(
         " trials. It covers their scatter only: the calibration of the"
         " cradle and of the voltage probe isn't included yet. Intervals"
         " keep two significant digits, and values are rounded to match"
-        " (NIST GLP 9).",
+        " (NIST GLP 9), to at most six significant digits.",
         "",
         f"Current is the peak phase current ({convention}), and voltage"
         " is the line-to-line peak.",

@@ -460,6 +460,16 @@ class SimMotorDrive(MotorDrive):
     SPEED_BANDWIDTH_HZ = 10.0
     """Target bandwidth for tuning the speed loop."""
 
+    POSITION_GAIN_1_S = 2.0 * math.pi * 3.0
+    """Position loop's proportional gain, (rad/s) per rad.
+
+    Assumed (decision 012): about three times slower than the speed
+    loop, so the inner loop settles first, as in a cascade.
+    """
+
+    POSITION_SPEED_LIMIT_RAD_S = 20.0
+    """Fastest speed the position loop asks for (ODrive's vel_limit)."""
+
     def __init__(
         self,
         motor: SimMotor,
@@ -499,9 +509,10 @@ class SimMotorDrive(MotorDrive):
         inertia_kg_m2 = motor.shaft.inertia_kg_m2
         self._kp = bandwidth_rad_s * inertia_kg_m2 / p.kt_nm_a
         self._ki = self._kp * bandwidth_rad_s / 5.0
-        self._mode: Literal["off", "current", "velocity"] = "off"
+        self._mode: Literal["off", "current", "velocity", "position"] = "off"
         self._iq_cmd_a = 0.0
         self._speed_cmd_rad_s = 0.0
+        self._angle_cmd_rad = 0.0
         self._integral_rad = 0.0
         self.iq_a = 0.0
         """Actual q-axis current flowing in the motor."""
@@ -547,6 +558,21 @@ class SimMotorDrive(MotorDrive):
         self._mode = "velocity"
         self._speed_cmd_rad_s = speed_rad_s
 
+    def set_position(self, angle_rad: float) -> None:
+        """Command a shaft angle, held by a P loop on the speed loop.
+
+        The cascade is ODrive's: the position error times a gain gives
+        the speed command, limited to POSITION_SPEED_LIMIT_RAD_S.
+
+        Raises:
+            RuntimeError: If the drive isn't enabled.
+        """
+        self._require_enabled()
+        if self._mode != "position":
+            self._integral_rad = 0.0
+        self._mode = "position"
+        self._angle_cmd_rad = angle_rad
+
     def read_state(self) -> DriveState:
         """Return a snapshot, with current noise and encoder counts.
 
@@ -577,6 +603,12 @@ class SimMotorDrive(MotorDrive):
         elif self._mode == "current":
             target_a = self._iq_cmd_a
         else:
+            if self._mode == "position":
+                error_rad = self._angle_cmd_rad - self._motor.angle_rad
+                limit = self.POSITION_SPEED_LIMIT_RAD_S
+                self._speed_cmd_rad_s = max(
+                    -limit, min(limit, self.POSITION_GAIN_1_S * error_rad)
+                )
             target_a = self._speed_loop_a(dt_s)
         self.iq_a += self._alpha * (target_a - self.iq_a)
 

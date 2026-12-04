@@ -94,6 +94,17 @@ def test_speed_command_above_limit_is_never_sent(speed_rad_s: float) -> None:
     drive.set_velocity.assert_not_called()
 
 
+@pytest.mark.parametrize("angle_rad", [math.inf, math.nan])
+def test_position_command_must_be_a_number(angle_rad: float) -> None:
+    safe, drive, _ = setup()
+    safe.enable()
+    safe.set_position(1000.0)  # any angle; the speed limit still holds
+    drive.set_position.assert_called_once_with(1000.0)
+    with pytest.raises(SafetyStopError, match="position command"):
+        safe.set_position(angle_rad)
+    assert drive.set_position.call_count == 1
+
+
 # Readings
 
 
@@ -231,11 +242,14 @@ def test_after_a_stop_only_disable_and_reads_go_through() -> None:
         safe.set_current(1.0)
     with pytest.raises(SafetyStopError, match="stopped earlier"):
         safe.set_velocity(1.0)
+    with pytest.raises(SafetyStopError, match="stopped earlier"):
+        safe.set_position(1.0)
     safe.disable()
     safe.read_state()
     drive.enable.assert_not_called()
     drive.set_current.assert_not_called()
     drive.set_velocity.assert_not_called()
+    drive.set_position.assert_not_called()
 
 
 def test_stop_from_another_thread_latches() -> None:

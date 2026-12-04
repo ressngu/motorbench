@@ -153,6 +153,8 @@ def test_no_completed_run_is_explained(tmp_path: Path) -> None:
         (1234.5, 123.0, "1230 ± 120"),
         (0.0512574, None, "0.05126"),
         (2.0, 0.0, "2"),
+        (12.67378, 0.00016, "12.6738 ± 0.0002"),  # six digits at most
+        (4.013459392221, 2.3e-13, "4.01346 ± 0.00000"),
     ],
 )
 def test_intervals_keep_two_significant_digits(

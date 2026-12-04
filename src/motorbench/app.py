@@ -228,8 +228,15 @@ class MainWindow(QMainWindow):
         self.trace_plot = pg.PlotWidget()
         self.trace_plot.showGrid(x=True, y=True, alpha=0.15)
         self.trace_plot.setLabel("bottom", "Time (s)")
+        # The loop tests read every 1 ms, so a run has about 300,000
+        # readings: draw each pixel's highest and lowest only.
+        self.trace_plot.setDownsampling(auto=True, mode="peak")
+        self.trace_plot.setClipToView(True)
+        # Without antialiasing, pyqtgraph draws a line wider than 1 px
+        # as separate segments, much faster than as one path, which
+        # matters for long records (PlotDataItem docs, "Notes").
         self.trace_item = self.trace_plot.plot(
-            [], [], pen=pg.mkPen(DATA_COLOUR, width=2)
+            [], [], pen=pg.mkPen(DATA_COLOUR, width=2), antialias=False
         )
         self.trace_group = titled("", self.trace_plot)  # named by the test
         # A plot asks for the size it already has, so its box ignores
@@ -302,6 +309,7 @@ class MainWindow(QMainWindow):
         plot = test_type.live_plot
         self.live_plot.setLabel("bottom", plot.x_label if plot else "")
         self.live_plot.setLabel("left", plot.y_label if plot else "")
+        self.live_plot.setLogMode(x=bool(plot and plot.x_log), y=False)
         reading = reading_for(test_type.trace)
         self._trace_reading = reading
         self.trace_group.setTitle(reading.title)

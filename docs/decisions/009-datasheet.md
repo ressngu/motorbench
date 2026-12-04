@@ -55,7 +55,7 @@ Three things shape it:
   - Cogging: the peak-to-peak value, the main order and its amplitude, and the drag.
 - **Published values** sit beside the lines with the same key, with the percent difference. The BotWheel's are written in `BOTWHEEL_PUBLISHED`, citing ODrive's table. Published values that no test measures yet are listed separately, so the gaps are visible.
 - **Two lines with the same key, from different tests, are compared by E_n** (ISO 13528), and the datasheet says whether they agree.
-- **Numbers are rounded as NIST advises.** Each interval keeps two significant digits, and its value is rounded to the same decimal place (NIST GLP 9). A value without an interval keeps four significant digits.
+- **Numbers are rounded as NIST advises.** Each interval keeps two significant digits, and its value is rounded to the same decimal place (NIST GLP 9). A value without an interval keeps four significant digits. (Added 2026-12-03 with decision 012: a value keeps at most six significant digits, so an interval far narrower than that, as between noiseless simulated trials, shows as zero instead of a dozen digits.)
 - **It is written as `datasheet.md` in the runs folder**, with notes on the intervals, the conventions and the source of the published values. It also includes each test's method and paper, each run's plot, and a table of the runs it used (folder, start, bench, version and commit). A datasheet made from simulated runs says so at the top.
 - **Two ways to make it:** a "Make datasheet" button in the window, which writes it and opens it, and the command `uv run motorbench-datasheet`, for use without the window.
 

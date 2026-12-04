@@ -245,6 +245,22 @@ class SafeDrive(MotorDrive):
                 )
             self._drive.set_velocity(speed_rad_s)
 
+    def set_position(self, angle_rad: float) -> None:
+        """Send a position command if it is a number.
+
+        The speed limit still applies, to every reading.
+
+        Raises:
+            SafetyStopError: If the command isn't finite or the time
+                since the last call is too long. It is not sent.
+        """
+        with self._lock:
+            self._check_not_stopped()
+            self._check_gap()
+            if not math.isfinite(angle_rad):
+                self._trip(f"position command {angle_rad} rad is not a number")
+            self._drive.set_position(angle_rad)
+
     def read_state(self) -> DriveState:
         """Return a reading, after checking it against the limits.
 

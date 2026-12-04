@@ -20,6 +20,7 @@ from motorbench.back_emf import BackEmfTest
 from motorbench.cogging import CoggingTest
 from motorbench.events import Event, EventSink
 from motorbench.interfaces import DriveState
+from motorbench.loop_response import PositionLoopTest, SpeedLoopTest
 from motorbench.procedure import Rig, TestProcedure
 from motorbench.run_folder import Run
 from motorbench.safety import SafetyLimits
@@ -31,6 +32,8 @@ TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (
     BackEmfTest,
     CoggingTest,
     ThermalTest,
+    SpeedLoopTest,
+    PositionLoopTest,
 )
 """The tests the window offers.
 

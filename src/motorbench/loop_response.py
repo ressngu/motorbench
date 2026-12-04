@@ -1,0 +1,923 @@
+"""Speed-loop and position-loop tests: a step, then a stepped sine.
+
+With the shaft free, each trial commands a step and holds it, then
+drives a sine at each test frequency in turn (Torres et al., 2026,
+Sec. 4.1, NL-1 to NL-4; Lee et al., 2019, Sec. II-D). The step gives
+the rise time, overshoot, settling time, steady-state error and
+Torres et al.'s Dynamic Stability Score. The sines give the loop's
+frequency response T: its Bode plot and -3 dB bandwidth, and, from
+the open loop L = T / (1 - T), its Nyquist plot and stability margins
+(decision 012). Every reading is sent out as events, so the run
+folder keeps them (decision 005).
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import math
+from abc import abstractmethod
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import ClassVar, Self
+
+import numpy as np
+from matplotlib.figure import Figure
+from numpy.typing import NDArray
+from scipy import stats
+
+from motorbench.driven import rpm
+from motorbench.events import EventSink, Progress, TrialRow
+from motorbench.params import (
+    ParamField,
+    check_params,
+    param,
+    param_fields,
+    with_params,
+)
+from motorbench.procedure import (
+    Configuration,
+    DatasheetRow,
+    LivePlot,
+    Rig,
+    TestProcedure,
+)
+from motorbench.sweep import (
+    PERIODS,
+    SETTLE_PERIODS,
+    Record,
+    drive,
+    log_frequencies,
+    response,
+)
+
+PERIOD_S = 0.001
+"""Time between commands and between readings.
+
+On the rig, both go over CAN at 1 ms, with the drive's encoder
+messages set faster than their 10 ms default. Ten readings a period
+then allow sines up to 100 Hz.
+"""
+
+REST_S = 1.0
+"""Time held at the start before each step, and at the end."""
+
+SETTLE_S = 1.0
+"""Time held at the sine's centre before the first frequency."""
+
+MIN_FIT_R2 = 0.85
+"""Smallest R² of a frequency's sine fit for it to be used.
+
+By analogy with Lee et al.'s (2019) coherence above 0.85.
+"""
+
+BAND_DB = -3.0
+"""Gain that defines the bandwidth (Lee et al., 2019, Sec. II-D)."""
+
+FINAL_SHARE = 0.2
+"""Last share of the step's hold taken as steady (Torres et al.)."""
+
+SETTLED_SHARE = 0.02
+"""Band around the final value that counts as settled.
+
+2% of the change, as Åström and Murray (2008, Sec. 5.3) use.
+"""
+
+
+@dataclass(frozen=True)
+class LoopPlan:
+    """A loop test's protocol, in SI units.
+
+    Attributes:
+        step: Size of the step, from where the trial starts.
+        centre: The sine's centre, or None to centre it where the step
+            ends.
+        amplitude: The sine's amplitude.
+        frequencies_hz: The test frequencies, in order.
+        trials: Number of trials.
+        hold_s: How long the step is held.
+    """
+
+    step: float
+    centre: float | None
+    amplitude: float
+    frequencies_hz: tuple[float, ...]
+    trials: int
+    hold_s: float
+
+
+@dataclass(frozen=True)
+class SpeedLoopSettings:
+    """Speed-loop test settings. The defaults follow decision 012.
+
+    Attributes:
+        step_rpm: Size of the speed step, from rest.
+        hold_s: How long the step is held.
+        centre_rpm: Speed the sine is centred on.
+        amplitude_rpm: The sine's amplitude.
+        low_hz: Lowest test frequency.
+        high_hz: Highest test frequency.
+        points: Number of test frequencies, spaced on a log scale.
+        trials: Number of trials.
+    """
+
+    # About 40% of the BotWheel's no-load speed at 36 V, so the current
+    # stays well within its rating.
+    step_rpm: float = param(
+        100.0, label="Step", unit="rpm", low=10.0, high=190.0
+    )
+    # Lee et al. record 3 s; Torres et al. hold 10 s.
+    hold_s: float = param(3.0, label="Step hold", unit="s", low=1.0, high=20.0)
+    centre_rpm: float = param(
+        100.0, label="Sine centre", unit="rpm", low=20.0, high=180.0
+    )
+    amplitude_rpm: float = param(
+        50.0, label="Sine amplitude", unit="rpm", low=5.0, high=90.0
+    )
+    low_hz: float = param(
+        0.5, label="Lowest frequency", unit="Hz", low=0.1, high=10.0
+    )
+    # Ten readings a period at 1 ms.
+    high_hz: float = param(
+        100.0, label="Highest frequency", unit="Hz", low=1.0, high=100.0
+    )
+    points: int = param(20, label="Frequencies", low=5, high=50)
+    # Lee et al. repeat each test five times.
+    trials: int = param(5, label="Trials", low=2, high=10)
+
+    def __post_init__(self) -> None:
+        """Check the settings before anything runs.
+
+        Raises:
+            ValueError: If a parameter is outside its limits, or the
+                sine would reach zero speed or 190 rpm.
+        """
+        check_params(self)
+        _check_band(self.low_hz, self.high_hz)
+        # Above zero, so friction keeps one sign and the loop is linear
+        # about the centre; under 190 rpm (20 rad/s), well below the
+        # BotWheel's 30 rad/s safety limit.
+        if not 10.0 <= self.centre_rpm - self.amplitude_rpm:
+            raise ValueError(
+                "The sine must stay above 10 rpm: make the amplitude"
+                " smaller than the centre."
+            )
+        if not self.centre_rpm + self.amplitude_rpm <= 190.0:
+            raise ValueError(
+                "The sine must stay at or below 190 rpm: the centre plus"
+                " the amplitude is too large."
+            )
+
+
+@dataclass(frozen=True)
+class PositionLoopSettings:
+    """Position-loop test settings. The defaults follow decision 012.
+
+    Attributes:
+        step_deg: Size of the position step.
+        hold_s: How long the step is held.
+        amplitude_deg: The sine's amplitude, about where the step ends.
+        low_hz: Lowest test frequency.
+        high_hz: Highest test frequency.
+        points: Number of test frequencies, spaced on a log scale.
+        trials: Number of trials.
+    """
+
+    # Torres et al. step π rad; Lee et al. step 180°, 360° and 720°.
+    step_deg: float = param(
+        180.0, label="Step", unit="deg", low=1.0, high=720.0
+    )
+    hold_s: float = param(3.0, label="Step hold", unit="s", low=1.0, high=20.0)
+    amplitude_deg: float = param(
+        5.0, label="Sine amplitude", unit="deg", low=0.5, high=45.0
+    )
+    low_hz: float = param(
+        0.5, label="Lowest frequency", unit="Hz", low=0.1, high=10.0
+    )
+    # Torres et al. go to 50 Hz.
+    high_hz: float = param(
+        30.0, label="Highest frequency", unit="Hz", low=1.0, high=100.0
+    )
+    points: int = param(20, label="Frequencies", low=5, high=50)
+    trials: int = param(5, label="Trials", low=2, high=10)
+
+    def __post_init__(self) -> None:
+        """Check the settings before anything runs.
+
+        Raises:
+            ValueError: If a parameter is outside its limits, or the
+                shaft couldn't follow the sine at its highest frequency
+                within 20 rad/s.
+        """
+        check_params(self)
+        _check_band(self.low_hz, self.high_hz)
+        peak_rad_s = math.radians(self.amplitude_deg) * 2.0 * math.pi
+        if not peak_rad_s * self.high_hz <= 20.0:
+            raise ValueError(
+                "Following the sine at the highest frequency would take"
+                " more than 20 rad/s (191 rpm): make the amplitude or the"
+                " highest frequency smaller."
+            )
+
+
+def _check_band(low_hz: float, high_hz: float) -> None:
+    """Check that the lowest frequency is below the highest.
+
+    Raises:
+        ValueError: If it isn't.
+    """
+    if not low_hz < high_hz:
+        raise ValueError(
+            "The lowest frequency must be below the highest frequency."
+        )
+
+
+DEFAULT_SPEED = SpeedLoopSettings()
+"""The speed-loop protocol of decision 012."""
+
+DEFAULT_POSITION = PositionLoopSettings()
+"""The position-loop protocol of decision 012."""
+
+
+@dataclass(frozen=True)
+class LoopTrial:
+    """One trial's records.
+
+    Attributes:
+        rest: Holding the start, before the step.
+        step: Holding the step.
+        sines: Each test frequency with its record, in order.
+    """
+
+    rest: Record
+    step: Record
+    sines: tuple[tuple[float, Record], ...]
+
+
+@dataclass(frozen=True)
+class LoopRun:
+    """Everything a loop test recorded.
+
+    Attributes:
+        trials: The trials, in order.
+        field: The ``DriveState`` field the loop controls.
+    """
+
+    trials: tuple[LoopTrial, ...]
+    field: str
+
+
+@dataclass(frozen=True, eq=False)
+class StepResponse:
+    """One trial's step, and what it shows.
+
+    Attributes:
+        t_s: Time of each reading after the step was commanded.
+        value: Each reading, from where the trial started.
+        size: The step commanded.
+        rise_s: Time from 10% to 90% of the way to the final value.
+        overshoot_pct: How far the response passed the final value,
+            as a share of the change.
+        settling_s: Time after the step until the response stays
+            within 2% of the change from its final value.
+        steady_error_pct: Command less the final value, as a share of
+            the step.
+        dss_pct: Peak to peak of the final 20% as a share of the step:
+            Torres et al.'s Dynamic Stability Score (Eq. 6).
+    """
+
+    t_s: NDArray[np.float64]
+    value: NDArray[np.float64]
+    size: float
+    rise_s: float
+    overshoot_pct: float
+    settling_s: float
+    steady_error_pct: float
+    dss_pct: float
+
+
+@dataclass(frozen=True)
+class Margins:
+    """Stability margins of an open loop, or None if not reached.
+
+    Attributes:
+        crossover_hz: Frequency where the open loop's gain is 1.
+        phase_margin_deg: 180° plus its phase there.
+        phase_crossover_hz: Frequency where its phase is -180°.
+        gain_margin_db: Minus its gain there.
+    """
+
+    crossover_hz: float | None
+    phase_margin_deg: float | None
+    phase_crossover_hz: float | None
+    gain_margin_db: float | None
+
+
+@dataclass(frozen=True, eq=False)
+class LoopResult:
+    """The loop's frequency response and steps, trial by trial.
+
+    Attributes:
+        frequencies_hz: The test frequencies.
+        response: T at each frequency, one row per trial.
+        fit_r2: R² of each reading's sine fit, as ``response``.
+        kept: The frequencies whose fits all reach MIN_FIT_R2.
+        bandwidths_hz: Each trial's -3 dB bandwidth, or None if its
+            gain stays above -3 dB.
+        margins: Each trial's stability margins.
+        steps: Each trial's step.
+    """
+
+    frequencies_hz: NDArray[np.float64]
+    response: NDArray[np.complex128]
+    fit_r2: NDArray[np.float64]
+    kept: NDArray[np.bool_]
+    bandwidths_hz: tuple[float | None, ...]
+    margins: tuple[Margins, ...]
+    steps: tuple[StepResponse, ...]
+
+    @property
+    def gain_db(self) -> NDArray[np.float64]:
+        """Return the gain of T, in dB, as ``response``."""
+        return 20.0 * np.log10(np.abs(self.response))
+
+    @property
+    def phase_deg(self) -> NDArray[np.float64]:
+        """Return the phase of T, unwrapped along each trial."""
+        return np.degrees(np.unwrap(np.angle(self.response), axis=1))
+
+
+class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
+    """A loop's step and frequency response (decision 012).
+
+    The speed and position tests differ only in the command they send,
+    the reading they fit, where each trial starts and their units.
+    """
+
+    configuration = Configuration.FREE
+    trace = "speed_rad_s"
+    live_plot = LivePlot(
+        x="frequency_hz",
+        y="gain_db",
+        x_label="Frequency (Hz)",
+        y_label="Gain (dB)",
+        x_log=True,
+    )
+    field: ClassVar[str]
+    """The ``DriveState`` field the loop controls."""
+    quantity: ClassVar[str]
+    """What the loop controls, for the plots."""
+    unit: ClassVar[str]
+    """Unit the plots show it in."""
+    scale: ClassVar[float]
+    """Converts the SI value to ``unit``."""
+
+    @abstractmethod
+    def plan(self) -> LoopPlan:
+        """Return the protocol, in SI units."""
+
+    @abstractmethod
+    def sender(self, rig: Rig) -> Callable[[float], None]:
+        """Return the drive command this loop follows."""
+
+    @abstractmethod
+    def origin(self, rig: Rig) -> float:
+        """Return where a trial starts: its rest command."""
+
+    def execute(self, rig: Rig, events: EventSink) -> LoopRun:
+        """Run each trial, then hold the start again.
+
+        Each frequency's response is sent out as it is measured, for
+        the live Bode plot, and every reading goes out too.
+        """
+        plan = self.plan()
+        send = self.sender(rig)
+        rig.drive.enable()
+        trials = tuple(
+            self._trial(rig, events, send, plan, number)
+            for number in range(1, plan.trials + 1)
+        )
+        _hold(rig, events, send, self.origin(rig), REST_S)
+        return LoopRun(trials, self.field)
+
+    def _trial(
+        self,
+        rig: Rig,
+        events: EventSink,
+        send: Callable[[float], None],
+        plan: LoopPlan,
+        number: int,
+    ) -> LoopTrial:
+        """Rest, step, then drive a sine at each frequency."""
+        per_trial = 1 + len(plan.frequencies_hz)
+        total = plan.trials * per_trial
+        done = (number - 1) * per_trial
+        start = self.origin(rig)
+        target = start + plan.step
+        rest = _hold(rig, events, send, start, REST_S)
+        step = _hold(rig, events, send, target, plan.hold_s)
+        message = f"Trial {number}: step"
+        events.emit(Progress(done + 1, total, message, "points"))
+        centre = target if plan.centre is None else plan.centre
+        _hold(rig, events, send, centre, SETTLE_S)
+        sines = []
+        for k, frequency_hz in enumerate(plan.frequencies_hz, start=2):
+            record = drive(
+                rig,
+                events,
+                send,
+                _sine(centre, plan.amplitude, frequency_hz),
+                (SETTLE_PERIODS + PERIODS) / frequency_hz,
+                PERIOD_S,
+            )
+            sines.append((frequency_hz, record))
+            t, r_squared = response(record, frequency_hz, self.field)
+            events.emit(
+                TrialRow(
+                    {
+                        "trial": number,
+                        "frequency_hz": frequency_hz,
+                        "gain_db": 20.0 * math.log10(abs(t)),
+                        "phase_deg": math.degrees(np.angle(t)),
+                        "fit_r2": r_squared,
+                    }
+                )
+            )
+            message = f"Trial {number}: {frequency_hz:.3g} Hz"
+            events.emit(Progress(done + k, total, message, "points"))
+        return LoopTrial(rest, step, tuple(sines))
+
+    def analyze(self, data: LoopRun) -> LoopResult:
+        """Find each trial's frequency response, margins and step."""
+        return analyze_loop(data)
+
+    def summary(self, result: LoopResult) -> dict[str, float]:
+        """Return the means and 95% intervals over the trials.
+
+        A value is left out if any trial lacks it, such as a gain
+        margin when the phase never reaches -180°.
+        """
+        out: dict[str, float] = {}
+
+        def add(name: str, unit: str, values: list[float | None]) -> None:
+            stat = mean_ci(values)
+            if stat is not None:
+                out[f"{name}_{unit}"] = stat[0]
+                out[f"{name}_ci95_{unit}"] = stat[1]
+
+        add("bandwidth", "hz", list(result.bandwidths_hz))
+        m = result.margins
+        add("crossover", "hz", [x.crossover_hz for x in m])
+        add("phase_margin", "deg", [x.phase_margin_deg for x in m])
+        add("phase_crossover", "hz", [x.phase_crossover_hz for x in m])
+        add("gain_margin", "db", [x.gain_margin_db for x in m])
+        s = result.steps
+        add("rise_time", "s", [x.rise_s for x in s])
+        add("overshoot", "pct", [x.overshoot_pct for x in s])
+        add("settling_time", "s", [x.settling_s for x in s])
+        add("steady_error", "pct", [x.steady_error_pct for x in s])
+        add("dss", "pct", [x.dss_pct for x in s])
+        out["frequencies_used"] = float(result.kept.sum())
+        out["min_fit_r2"] = float(result.fit_r2.min())
+        return out
+
+    @classmethod
+    def datasheet_rows(
+        cls, summary: Mapping[str, float]
+    ) -> list[DatasheetRow]:
+        """Return the bandwidth, the margins and the step's speed."""
+        rows = [
+            ("bandwidth_hz", "bandwidth (-3 dB)", "Hz"),
+            ("phase_margin_deg", "phase margin", "°"),
+            ("gain_margin_db", "gain margin", "dB"),
+            ("rise_time_s", "step rise time (10% to 90%)", "s"),
+            ("overshoot_pct", "step overshoot", "%"),
+        ]
+        out = []
+        for key, label, unit in rows:
+            if key in summary:
+                name, _, suffix = key.rpartition("_")
+                out.append(
+                    DatasheetRow(
+                        f"{cls.name}_{key}",
+                        f"{cls.title} {label}",
+                        summary[key],
+                        unit,
+                        summary[f"{name}_ci95_{suffix}"],
+                    )
+                )
+        return out
+
+    def headline(self, result: LoopResult) -> str:
+        """Return the bandwidth, phase margin and the step's speed.
+
+        Says so when a result is missing, such as when no frequency's
+        fit reaches MIN_FIT_R2.
+        """
+        s = self.summary(result)
+        if "bandwidth_hz" in s:
+            parts = [
+                f"Bandwidth {s['bandwidth_hz']:.2f}"
+                f" ± {s['bandwidth_ci95_hz']:.2f} Hz (95%)"
+            ]
+        elif result.kept.any():
+            top_hz = result.frequencies_hz[result.kept].max()
+            parts = [f"Bandwidth above {top_hz:.3g} Hz"]
+        else:
+            parts = [f"No frequency fitted with R² of {MIN_FIT_R2} or more"]
+        if "phase_margin_deg" in s:
+            parts.append(f"phase margin {s['phase_margin_deg']:.0f}°")
+        if "rise_time_s" in s and "overshoot_pct" in s:
+            parts.append(
+                f"step rise time {s['rise_time_s'] * 1000.0:.0f} ms,"
+                f" overshoot {s['overshoot_pct']:.0f}%"
+            )
+        return "; ".join(parts)
+
+    def plot(self, result: LoopResult, path: Path) -> None:
+        """Save the Bode, Nyquist and step plots."""
+        plot_loop(result, path, self)
+
+
+class SpeedLoopTest(LoopResponseTest):
+    """The speed loop's step and frequency response."""
+
+    name = "speed_loop"
+    title = "Speed loop"
+    method = (
+        "Free shaft, speed step then stepped sines, Bode and Nyquist"
+        " plots with margins (Torres et al. 2026, NL-1 and NL-2;"
+        " Lee et al. 2019, Sec. II-D)"
+    )
+    field = "speed_rad_s"
+    quantity = "Speed"
+    unit = "rpm"
+    scale = 1.0 / rpm(1.0)
+
+    def __init__(self, settings: SpeedLoopSettings = DEFAULT_SPEED) -> None:
+        """Create the test.
+
+        Args:
+            settings: Test settings; decision 012's protocol by default.
+        """
+        self.settings = settings
+
+    @classmethod
+    def params(cls) -> list[ParamField]:
+        """Return the window's settings, at decision 012's values."""
+        return param_fields(DEFAULT_SPEED)
+
+    @classmethod
+    def from_params(cls, values: Mapping[str, float]) -> Self:
+        """Make the test from the window's values."""
+        return cls(with_params(DEFAULT_SPEED, values))
+
+    def settings_dict(self) -> dict[str, object]:
+        """Return the settings, for the run's record."""
+        return asdict(self.settings)
+
+    def plan(self) -> LoopPlan:
+        """Return the protocol, in rad/s."""
+        s = self.settings
+        return LoopPlan(
+            step=rpm(s.step_rpm),
+            centre=rpm(s.centre_rpm),
+            amplitude=rpm(s.amplitude_rpm),
+            frequencies_hz=tuple(
+                log_frequencies(s.low_hz, s.high_hz, s.points)
+            ),
+            trials=s.trials,
+            hold_s=s.hold_s,
+        )
+
+    def sender(self, rig: Rig) -> Callable[[float], None]:
+        """Return the speed command."""
+        return rig.drive.set_velocity
+
+    def origin(self, rig: Rig) -> float:
+        """Return rest: each trial starts from standstill."""
+        return 0.0
+
+
+class PositionLoopTest(LoopResponseTest):
+    """The position loop's step and frequency response."""
+
+    name = "position_loop"
+    title = "Position loop"
+    method = (
+        "Free shaft, position step then stepped sines, Bode and Nyquist"
+        " plots with margins (Torres et al. 2026, NL-3 and NL-4;"
+        " Lee et al. 2019, Sec. II-D)"
+    )
+    field = "angle_rad"
+    quantity = "Angle"
+    unit = "°"
+    scale = 180.0 / math.pi
+
+    def __init__(
+        self, settings: PositionLoopSettings = DEFAULT_POSITION
+    ) -> None:
+        """Create the test.
+
+        Args:
+            settings: Test settings; decision 012's protocol by default.
+        """
+        self.settings = settings
+
+    @classmethod
+    def params(cls) -> list[ParamField]:
+        """Return the window's settings, at decision 012's values."""
+        return param_fields(DEFAULT_POSITION)
+
+    @classmethod
+    def from_params(cls, values: Mapping[str, float]) -> Self:
+        """Make the test from the window's values."""
+        return cls(with_params(DEFAULT_POSITION, values))
+
+    def settings_dict(self) -> dict[str, object]:
+        """Return the settings, for the run's record."""
+        return asdict(self.settings)
+
+    def plan(self) -> LoopPlan:
+        """Return the protocol, in radians."""
+        s = self.settings
+        return LoopPlan(
+            step=math.radians(s.step_deg),
+            centre=None,
+            amplitude=math.radians(s.amplitude_deg),
+            frequencies_hz=tuple(
+                log_frequencies(s.low_hz, s.high_hz, s.points)
+            ),
+            trials=s.trials,
+            hold_s=s.hold_s,
+        )
+
+    def sender(self, rig: Rig) -> Callable[[float], None]:
+        """Return the position command."""
+        return rig.drive.set_position
+
+    def origin(self, rig: Rig) -> float:
+        """Return the shaft's angle now: each trial starts there."""
+        return rig.drive.read_state().angle_rad
+
+
+def _hold(
+    rig: Rig,
+    events: EventSink,
+    send: Callable[[float], None],
+    value: float,
+    duration_s: float,
+) -> Record:
+    """Send one command throughout, reading the drive."""
+    return drive(rig, events, send, lambda _: value, duration_s, PERIOD_S)
+
+
+def _sine(
+    centre: float, amplitude: float, frequency_hz: float
+) -> Callable[[float], float]:
+    """Return a sine command, by the time from its start."""
+    w = 2.0 * math.pi * frequency_hz
+    return lambda t: centre + amplitude * math.sin(w * t)
+
+
+def mean_ci(values: list[float | None]) -> tuple[float, float] | None:
+    """Return the mean and 95% half-width, or None if any is missing.
+
+    Uses Student's t, as the other tests do.
+    """
+    if any(v is None or not math.isfinite(v) for v in values):
+        return None
+    data = np.array(values, dtype=float)
+    n = data.size
+    t_95 = float(stats.t.ppf(0.975, n - 1))
+    return float(data.mean()), t_95 * float(data.std(ddof=1)) / math.sqrt(n)
+
+
+def analyze_loop(run: LoopRun) -> LoopResult:
+    """Find each trial's frequency response, margins and step."""
+    frequencies = np.array([f for f, _ in run.trials[0].sines])
+    fits = [
+        [response(record, f, run.field) for f, record in trial.sines]
+        for trial in run.trials
+    ]
+    t = np.array([[value for value, _ in row] for row in fits])
+    r2 = np.array([[fit for _, fit in row] for row in fits])
+    kept = (r2 >= MIN_FIT_R2).all(axis=0)
+    f_kept = frequencies[kept]
+    return LoopResult(
+        frequencies_hz=frequencies,
+        response=t,
+        fit_r2=r2,
+        kept=kept,
+        bandwidths_hz=tuple(
+            bandwidth_hz(f_kept, 20.0 * np.log10(np.abs(row[kept])))
+            for row in t
+        ),
+        margins=tuple(margins(f_kept, row[kept]) for row in t),
+        steps=tuple(step_response(trial, run.field) for trial in run.trials),
+    )
+
+
+def bandwidth_hz(
+    frequencies_hz: NDArray[np.float64], gain_db: NDArray[np.float64]
+) -> float | None:
+    """Return where the gain first falls below -3 dB, or None.
+
+    Interpolated linearly in dB against log frequency.
+    """
+    below = np.flatnonzero(gain_db < BAND_DB)
+    if below.size == 0 or below[0] == 0:
+        return None
+    i = below[0]
+    return _crossing(
+        frequencies_hz[i - 1 : i + 1], gain_db[i - 1 : i + 1], BAND_DB
+    )
+
+
+def margins(
+    frequencies_hz: NDArray[np.float64], closed: NDArray[np.complex128]
+) -> Margins:
+    """Return the stability margins of the open loop L = T / (1 - T).
+
+    With unity feedback, T = L / (1 + L), so L follows from T. The
+    phase margin is read where the gain of L first falls through 1,
+    and the gain margin where its phase then falls through -180°
+    (Åström and Murray, 2008, Sec. 9.3).
+    """
+    open_loop = closed / (1.0 - closed)
+    gain_db = 20.0 * np.log10(np.abs(open_loop))
+    phase_deg = np.degrees(np.unwrap(np.angle(open_loop)))
+    crossover = phase_margin = phase_crossover = gain_margin = None
+    down = np.flatnonzero((gain_db[:-1] >= 0.0) & (gain_db[1:] < 0.0))
+    if down.size:
+        i = slice(down[0], down[0] + 2)
+        crossover = _crossing(frequencies_hz[i], gain_db[i], 0.0)
+        phase_margin = 180.0 + _at(crossover, frequencies_hz[i], phase_deg[i])
+        after = np.flatnonzero(
+            (phase_deg[:-1] >= -180.0)
+            & (phase_deg[1:] < -180.0)
+            & (np.arange(len(phase_deg) - 1) >= down[0])
+        )
+        if after.size:
+            j = slice(after[0], after[0] + 2)
+            phase_crossover = _crossing(
+                frequencies_hz[j], phase_deg[j], -180.0
+            )
+            gain_margin = -_at(phase_crossover, frequencies_hz[j], gain_db[j])
+    return Margins(crossover, phase_margin, phase_crossover, gain_margin)
+
+
+def _crossing(
+    frequencies_hz: NDArray[np.float64],
+    values: NDArray[np.float64],
+    level: float,
+) -> float:
+    """Return where two points' values pass level, in log frequency."""
+    log_f = np.log(frequencies_hz)
+    share = (level - values[0]) / (values[1] - values[0])
+    return float(np.exp(log_f[0] + share * (log_f[1] - log_f[0])))
+
+
+def _at(
+    frequency_hz: float,
+    frequencies_hz: NDArray[np.float64],
+    values: NDArray[np.float64],
+) -> float:
+    """Return the value at a frequency between two points, in log f."""
+    log_f = np.log(frequencies_hz)
+    share = (math.log(frequency_hz) - log_f[0]) / (log_f[1] - log_f[0])
+    return float(values[0] + share * (values[1] - values[0]))
+
+
+def step_response(trial: LoopTrial, field: str) -> StepResponse:
+    """Measure one trial's step.
+
+    Rise time, overshoot and settling time are as Åström and Murray
+    (2008, Sec. 5.3) define them, and the Dynamic Stability Score as
+    Torres et al. (2026, Eq. 6) do. The start is the mean of the last
+    half of the rest, and the final value the mean of the last 20% of
+    the hold. A response that covers less than a tenth of the step,
+    such as from a drive that isn't following, has no times.
+    """
+    start = float(trial.rest.command[0])
+    size = float(trial.step.command[0]) - start
+    step_s = float(trial.step.t_s[0])
+    _, rest = trial.rest.reading(field)
+    initial = float(rest[rest.size // 2 :].mean())
+    t_s, value = trial.step.reading(field)
+    t_s = t_s - step_s
+    hold_s = len(trial.step.t_s) * (trial.step.t_s[1] - trial.step.t_s[0])
+    final_part = value[t_s > (1.0 - FINAL_SHARE) * hold_s]
+    final = float(final_part.mean())
+    if abs(final - initial) < 0.1 * abs(size):
+        share = np.full(value.size, math.nan)
+    else:
+        share = (value - initial) / (final - initial)  # 0 to 1
+    outside = np.flatnonzero(~(np.abs(share - 1.0) <= SETTLED_SHARE))
+    settled = outside[-1] + 1 if outside.size else 0
+    peak = float(share.max())
+    return StepResponse(
+        t_s=t_s,
+        value=value - start,
+        size=size,
+        rise_s=_first_time(t_s, share, 0.9) - _first_time(t_s, share, 0.1),
+        overshoot_pct=(
+            max(0.0, peak - 1.0) * 100.0 if math.isfinite(peak) else math.nan
+        ),
+        settling_s=float(t_s[settled]) if settled < t_s.size else math.nan,
+        steady_error_pct=(start + size - final) / size * 100.0,
+        dss_pct=float(np.ptp(final_part)) / abs(size) * 100.0,
+    )
+
+
+def _first_time(
+    t_s: NDArray[np.float64], share: NDArray[np.float64], level: float
+) -> float:
+    """Return when share first reaches level, interpolated, or NaN."""
+    above = np.flatnonzero(share >= level)
+    if above.size == 0:
+        return math.nan
+    i = above[0]
+    if i == 0:
+        return float(t_s[0])
+    part = (level - share[i - 1]) / (share[i] - share[i - 1])
+    return float(t_s[i - 1] + part * (t_s[i] - t_s[i - 1]))
+
+
+def plot_loop(result: LoopResult, path: Path, test: LoopResponseTest) -> None:
+    """Save the Bode plot, the Nyquist plot and the step responses."""
+    f = result.frequencies_hz[result.kept]
+    gain = result.gain_db[:, result.kept]
+    phase = result.phase_deg[:, result.kept]
+    n = gain.shape[0]
+    t_95 = float(stats.t.ppf(0.975, n - 1))
+    fig = Figure(figsize=(9.6, 7.2), layout="constrained")
+    (mag, nyq), (ph, step) = fig.subplots(2, 2)
+    for ax, values, label in (
+        (mag, gain, "Gain [dB]"),
+        (ph, phase, "Phase [°]"),
+    ):
+        ax.errorbar(
+            f,
+            values.mean(axis=0),
+            yerr=t_95 * values.std(axis=0, ddof=1) / math.sqrt(n),
+            color="C0",
+            marker="o",
+            ms=3,
+            lw=1.2,
+            capsize=2,
+        )
+        ax.set_xscale("log")
+        ax.set_ylabel(label)
+        ax.grid(alpha=0.3, which="both")
+    mag.axhline(BAND_DB, color="0.5", ls="--", lw=0.8, label="-3 dB")
+    bandwidth = mean_ci(list(result.bandwidths_hz))
+    if bandwidth is not None:
+        mag.axvline(
+            bandwidth[0],
+            color="C1",
+            lw=0.8,
+            label=f"Bandwidth {bandwidth[0]:.2f} Hz",
+        )
+    mag.legend(loc="lower left")
+    mag.set_title(f"{test.title}: closed loop T (mean, 95% bars)")
+    ph.set_xlabel("Frequency [Hz]")
+
+    closed = result.response[:, result.kept].mean(axis=0)
+    open_loop = closed / (1.0 - closed)
+    circle = np.linspace(0.0, 2.0 * math.pi, 200)
+    nyq.plot(np.cos(circle), np.sin(circle), color="0.7", lw=0.8)
+    nyq.plot(open_loop.real, open_loop.imag, color="C0", marker="o", ms=3)
+    nyq.plot([-1.0], [0.0], "x", color="C3", ms=8, label="-1")
+    nyq.set_xlim(-3.0, 1.5)
+    nyq.set_ylim(-3.0, 1.5)
+    nyq.set_aspect("equal")
+    nyq.grid(alpha=0.3)
+    nyq.set_xlabel("Re L")
+    nyq.set_ylabel("Im L")
+    margin = mean_ci([m.phase_margin_deg for m in result.margins])
+    nyq.set_title(
+        "Open loop L = T / (1 - T)"
+        + (f": phase margin {margin[0]:.0f}°" if margin else "")
+    )
+    nyq.legend(loc="lower right")
+
+    for k, trial in enumerate(result.steps):
+        step.plot(
+            trial.t_s,
+            trial.value * test.scale,
+            lw=1,
+            color="C0",
+            alpha=0.7,
+            label="Each trial" if k == 0 else None,
+        )
+    first = result.steps[0]
+    step.axhline(
+        first.size * test.scale, color="0.5", ls="--", lw=0.8, label="Command"
+    )
+    step.set_xlim(0.0, min(float(first.t_s[-1]), 1.0))
+    step.set_xlabel("Time after the step [s]")
+    step.set_ylabel(f"{test.quantity} change [{test.unit}]")
+    step.set_title("Step response")
+    step.grid(alpha=0.3)
+    step.legend(loc="lower right")
+    fig.savefig(path, dpi=150)

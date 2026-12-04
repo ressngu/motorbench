@@ -45,9 +45,9 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 | Settings | The test's settings, each with its limits beside its name |
 | Run | The simulation speed, Start, STOP, the last run's folder and the datasheet |
 | Live readings | The motor drive's latest current, speed, bus voltage and temperature |
-| Each trial | One point for each trial as it finishes |
-| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, shaft speed for the tests where the absorber turns the motor, and motor temperature for the thermal test |
-| Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows the trials done and the time left |
+| Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale |
+| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, motor temperature for the thermal test, and shaft speed for the others |
+| Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows how far the test is, in trials, minutes or points (a step or a frequency), and the time left |
 
 ## Run a test
 
@@ -133,6 +133,37 @@ The rotor is locked, and the drive holds a constant current until the winding ha
 | Phase resistance at 25 °C | 0.01 to 10 Ω | 0.8 Ω | Phase to neutral: the motor's published value, or the drive's own measurement. Only the thermal resistances depend on it, not the continuous current. |
 | Rated winding temperature | 60 to 155 °C | 100 °C | The winding temperature the continuous current is for |
 
+### Speed loop
+
+Nothing is attached to the shaft. Each trial starts at rest, steps the speed and holds it, then drives a sine about a set speed at each test frequency in turn, from the lowest: two periods to settle, then five that are fitted. The drive is commanded and read every 1 ms. The step gives the rise time (10% to 90%), the overshoot, the 2% settling time, the steady-state error and Torres et al.'s Dynamic Stability Score. The sines give the closed loop's Bode plot and −3 dB bandwidth, and, from the open loop, its Nyquist plot and stability margins. A margin the loop doesn't reach within the frequencies tested is left out. Methods: Torres et al. (2026), Sec. 4.1, tests NL-1 and NL-2, and Lee et al. (2019), Sec. II-D. It takes about 5 minutes with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Step | 10 to 190 rpm | 100 rpm | Speed stepped to from rest |
+| Step hold | 1 to 20 s | 3 s | How long the step is held; its last 20% is taken as steady |
+| Sine centre | 20 to 180 rpm | 100 rpm | Speed the sine is centred on |
+| Sine amplitude | 5 to 90 rpm | 50 rpm | The sine's amplitude. The sine must stay between 10 and 190 rpm, so friction keeps one sign and the loop stays linear. |
+| Lowest frequency | 0.1 to 10 Hz | 0.5 Hz | First test frequency |
+| Highest frequency | 1 to 100 Hz | 100 Hz | Last test frequency; 100 Hz leaves ten readings a period |
+| Frequencies | 5 to 50 | 20 | Number of test frequencies, spaced evenly on a log scale |
+| Trials | 2 to 10 | 5 | Number of trials, each a step and a sweep |
+
+### Position loop
+
+Nothing is attached to the shaft. Each trial holds the shaft where it is, steps the angle and holds it, then drives a sine about the new angle at each test frequency in turn, as the speed-loop test does. It gives the same results for the position loop. Methods: Torres et al. (2026), Sec. 4.1, tests NL-3 and NL-4, and Lee et al. (2019), Sec. II-D. It takes about 6 minutes with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Step | 1 to 720 deg | 180 deg | Angle stepped through; Torres et al. and Lee et al. step 180° |
+| Step hold | 1 to 20 s | 3 s | How long the step is held; its last 20% is taken as steady |
+| Sine amplitude | 0.5 to 45 deg | 5 deg | The sine's amplitude. Following it at the highest frequency must take no more than 20 rad/s, the drive's speed limit for the position loop. |
+| Lowest frequency | 0.1 to 10 Hz | 0.5 Hz | First test frequency |
+| Highest frequency | 1 to 100 Hz | 30 Hz | Last test frequency |
+| Frequencies | 5 to 50 | 20 | Number of test frequencies, spaced evenly on a log scale |
+| Trials | 2 to 10 | 5 | Number of trials, each a step and a sweep |
+
+Friction matters more in a small sine, so the bandwidth depends on the amplitude, as Lee et al. found. To compare two motors, use the same amplitude.
+
 ## Results
 
 Each run is saved in its own folder in `runs/`, named by its start time and test, such as `runs/2026-12-03_101500_torque_constant/`. Files are written as the data arrives, so a crash keeps every finished trial.
@@ -140,8 +171,8 @@ Each run is saved in its own folder in `runs/`, named by its start time and test
 | File | What it holds |
 | --- | --- |
 | `run.json` | The test, its settings, the rig, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended |
-| `trials.csv` | One row for each trial |
-| `drive_states.csv` | Every reading of the motor's drive: time, current, speed, angle, bus voltage and temperature |
+| `trials.csv` | One row for each trial, or for each frequency of each trial in the loop tests |
+| `drive_states.csv` | Every reading of the motor's drive: time, current, speed, angle, bus voltage and temperature. The loop tests read every 1 ms, so theirs holds about 30 MB. |
 | `torque_samples.csv` | Every torque sample |
 | `voltage_samples.csv` | Every voltage sample (back-EMF test) |
 | `angle_samples.csv` | Every shaft-encoder sample (cogging test) |
@@ -183,6 +214,8 @@ uv run python scripts/kt_demo.py
 
 - Lee, U. H., Pan, C.-W., & Rouse, E. J. (2019). Empirical characterization of a high-performance exterior-rotor type brushless DC motor and drive. *IEEE/RSJ IROS*, 8018–8025.
 - Lee, U. H., et al. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080.
+- Torres Rodríguez, I. J., et al. (2026). Toward reproducible actuator characterization: a comprehensive framework for robotics applications. *Actuators*, 15(6), 301.
+- Åström, K. J., & Murray, R. M. (2008). *Feedback Systems: An Introduction for Scientists and Engineers*. Princeton University Press. Sec. 5.3 (step response), Sec. 9.3 (stability margins).
 - Bojoi, R., & Armando, E. (n.d.). *Getting the back-EMF voltage constant of permanent magnet motors with just one lap wrist using GEN3i data recorder* [Technical article]. HBM.
 - Leitner, S., Krenn, G., Gruebler, H., & Muetze, A. (2020). Rheometer-based cogging and hysteresis torque and iron loss determination of sub-fractional horsepower motors. *IEEE Transactions on Industry Applications*, 56(4), 3679–3690.
 - Taran, N., Rallabandi, V., Ionel, D. M., Zhou, P., Thiele, M., & Heins, G. (2019). A systematic study on the effects of dimensional and materials tolerances on permanent magnet synchronous machines based on the IEEE Std 1812. *IEEE Transactions on Industry Applications*, 55(2).
