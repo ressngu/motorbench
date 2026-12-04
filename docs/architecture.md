@@ -127,9 +127,13 @@ classDiagram
     class CoggingTest {
         +settings : CoggingSettings
     }
+    class ThermalTest {
+        +settings : ThermalSettings
+    }
     class TorqueConstantSettings
     class BackEmfSettings
     class CoggingSettings
+    class ThermalSettings
     class AbsorberSpeed {
         +ramp_to(speed_rad_s) list
         +hold(duration_s) list
@@ -153,9 +157,11 @@ classDiagram
     TestProcedure <|-- TorqueConstantTest
     TestProcedure <|-- BackEmfTest
     TestProcedure <|-- CoggingTest
+    TestProcedure <|-- ThermalTest
     TorqueConstantTest *-- "1" TorqueConstantSettings
     BackEmfTest *-- "1" BackEmfSettings
     CoggingTest *-- "1" CoggingSettings
+    ThermalTest *-- "1" ThermalSettings
     BackEmfTest ..> AbsorberSpeed : ramps the absorber
     CoggingTest ..> AbsorberSpeed : ramps the absorber
     TestProcedure ..> Rig : runs on
@@ -280,7 +286,7 @@ sequenceDiagram
 | `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock |
 | `procedure.py` | `TestProcedure`, `Rig`, `LivePlot` and `DatasheetRow` |
 | `params.py` | `param()`, which declares a setting's label, unit and limits once |
-| `torque_constant.py`, `back_emf.py`, `cogging.py` | One test each: its settings, protocol, analysis and plot |
+| `torque_constant.py`, `back_emf.py`, `cogging.py`, `thermal.py` | One test each: its settings, protocol, analysis and plot |
 | `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share |
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder |
 | `safety.py` | `SafeDrive`, `SafetyLatch`, `SafetyLimits` and the limits for the BotWheel and the absorber |

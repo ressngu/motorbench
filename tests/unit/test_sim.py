@@ -28,7 +28,10 @@ from motorbench.sim import (
 )
 
 NO_NOISE = MeasurementParams(
-    current_noise_a=0.0, torque_noise_nm=0.0, voltage_noise_v=0.0
+    current_noise_a=0.0,
+    torque_noise_nm=0.0,
+    voltage_noise_v=0.0,
+    temp_noise_c=0.0,
 )
 KT = BOTWHEEL.kt_nm_a
 LOCKED, DRIVEN, FREE = Configuration
@@ -316,6 +319,24 @@ def test_drive_reports_the_winding_temperature() -> None:
     state = bench.drive.read_state()
     assert state.temp_c == bench.motor.winding_c
     assert state.temp_c > bench.motor.housing_c > 25.0  # heat flows out
+
+
+def test_the_thermistor_noise_has_its_own_stream() -> None:
+    # Decision 011: adding it leaves every other test's noise as it was.
+    quiet = MeasurementParams(temp_noise_c=0.0)
+    benches = [SimBench(seed=3), SimBench(seed=3, measurement=quiet)]
+    readings = []
+    for bench in benches:
+        states = []
+        for _ in range(400):
+            bench.clock.wait(0.25)
+            states.append(bench.drive.read_state())
+        readings.append(states)
+    noisy, exact = readings
+    assert [s.iq_a for s in noisy] == [s.iq_a for s in exact]
+    assert {s.temp_c for s in exact} == {25.0}
+    temps = np.array([s.temp_c for s in noisy])
+    assert np.std(temps) == pytest.approx(0.1, rel=0.15)
 
 
 def test_winding_starts_heating_at_loss_over_capacity() -> None:

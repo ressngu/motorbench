@@ -46,7 +46,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 | Run | The simulation speed, Start, STOP, the last run's folder and the datasheet |
 | Live readings | The motor drive's latest current, speed, bus voltage and temperature |
 | Each trial | One point for each trial as it finishes |
-| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, and shaft speed for the tests where the absorber turns the motor |
+| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, shaft speed for the tests where the absorber turns the motor, and motor temperature for the thermal test |
 | Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows the trials done and the time left |
 
 ## Run a test
@@ -120,6 +120,19 @@ The absorber turns the motor slowly with its phases open, one revolution each wa
 | Settling time | 0.5 to 10 s | 2 s | Time at speed before recording |
 | Cradle bandwidth | 1 to 100 Hz | 10 Hz | The highest frequency the torque cradle follows faithfully. Cogging orders above it at the test speed are left out, and the status bar says if a larger one was found. |
 
+### Thermal model
+
+The rotor is locked, and the drive holds a constant current until the winding has warmed, then switches it off while the motor cools. A two-node thermal model, winding and housing, is fitted to the drive's thermistor readings. It gives the two time constants, the thermal resistances and the continuous current: the current that holds the winding at the rated temperature in 25 °C air. Method: Lee et al. (2019), Sec. II-C. It takes about 90 minutes with the defaults, so start with the motor at room temperature and use "As fast as possible" on the simulator.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Heating current | 0.5 to 5 A | 3.5 A | Current held while heating; keep it under the motor's continuous rating |
+| Heating time | 5 to 240 min | 60 min | Longest heating time |
+| Cooling time | 0 to 240 min | 30 min | Time with no current after heating |
+| Highest temperature | 40 to 95 °C | 90 °C | Heating ends early if the winding reaches it, before the 100 °C safety limit |
+| Phase resistance at 25 °C | 0.01 to 10 Ω | 0.8 Ω | Phase to neutral: the motor's published value, or the drive's own measurement. Only the thermal resistances depend on it, not the continuous current. |
+| Rated winding temperature | 60 to 155 °C | 100 °C | The winding temperature the continuous current is for |
+
 ## Results
 
 Each run is saved in its own folder in `runs/`, named by its start time and test, such as `runs/2026-12-03_101500_torque_constant/`. Files are written as the data arrives, so a crash keeps every finished trial.
@@ -154,6 +167,7 @@ It takes the latest completed run of each test on the motor tested last and writ
 | `Stopped: STOP pressed` | Start a new run when ready. |
 | `Stopped:` and a limit, such as `temperature 100.20 °C is above 100 °C` | Find out why the limit was crossed before running again. `run.json` keeps the reason. A reason that starts with `absorber:` came from the absorber's drive. |
 | `Stopped: error:` and a description | Something unexpected happened. The run folder keeps the data up to the error. |
+| `Stopped: error: RuntimeError('The thermal model did not fit the readings.')` | Check that the motor started at room temperature and that the temperature readings are steady, then run the test again. |
 | `Stopped: error: RuntimeError('The shaft turned ...; check the coupling.')` | The cogging test found the shaft falling behind the absorber. Check the coupling. |
 | `There is no runs folder at runs.` or `There are no completed runs in runs.` | Complete at least one run before making the datasheet. |
 

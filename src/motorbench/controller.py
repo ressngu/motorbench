@@ -23,12 +23,14 @@ from motorbench.interfaces import DriveState
 from motorbench.procedure import Rig, TestProcedure
 from motorbench.run_folder import Run
 from motorbench.safety import SafetyLimits
+from motorbench.thermal import ThermalTest
 from motorbench.torque_constant import TorqueConstantTest
 
 TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (
     TorqueConstantTest,
     BackEmfTest,
     CoggingTest,
+    ThermalTest,
 )
 """The tests the window offers.
 
@@ -254,19 +256,22 @@ def readout(state: DriveState) -> dict[str, str]:
     }
 
 
-def progress_text(done: int, total: int, elapsed_s: float) -> str:
+def progress_text(
+    done: int, total: int, elapsed_s: float, unit: str = "trials"
+) -> str:
     """Describe progress, with the time left at the pace so far.
 
     Decision 004 asks for the trial and the time left. The estimate
-    assumes the remaining trials take as long as the finished ones did
+    assumes the remaining steps take as long as the finished ones did
     on average.
 
     Args:
-        done: Trials finished.
-        total: Trials in the run.
+        done: Steps finished.
+        total: Steps in the run.
         elapsed_s: Real time since the run started.
+        unit: What a step is, such as trials.
     """
-    text = f"{done} of {total} trials"
+    text = f"{done} of {total} {unit}"
     if not 0 < done < total:
         return text
     left_s = elapsed_s / done * (total - done)
