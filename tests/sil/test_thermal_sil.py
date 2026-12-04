@@ -59,6 +59,12 @@ def test_the_continuous_current_matches_the_model(run: Run) -> None:
     assert result.continuous_current_a == pytest.approx(4.536, rel=0.01)
 
 
+def test_the_20_s_peak_current_matches_the_model(run: Run) -> None:
+    # At 19.67 A the simulated winding goes from 25 to 100 °C in 20 s.
+    _, result, _ = run
+    assert result.peak_current_a == pytest.approx(19.67, rel=0.01)
+
+
 def test_the_run_folder_keeps_every_reading(run: Run) -> None:
     test, result, folder = run
     with (folder / "drive_states.csv").open(encoding="utf-8") as file:

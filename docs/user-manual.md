@@ -122,7 +122,7 @@ The absorber turns the motor slowly with its phases open, one revolution each wa
 
 ### Thermal model
 
-The rotor is locked, and the drive holds a constant current until the winding has warmed, then switches it off while the motor cools. A two-node thermal model, winding and housing, is fitted to the drive's thermistor readings. It gives the two time constants, the thermal resistances and the continuous current: the current that holds the winding at the rated temperature in 25 °C air. Method: Lee et al. (2019), Sec. II-C. It takes about 90 minutes with the defaults, so start with the motor at room temperature and use "As fast as possible" on the simulator.
+The rotor is locked, and the drive holds a constant current until the winding has warmed, then switches it off while the motor cools. A two-node thermal model, winding and housing, is fitted to the drive's thermistor readings. It gives the two time constants, the thermal resistances, the continuous current (the current that holds the winding at the rated temperature in 25 °C air) and the 20 s peak current (the current that takes the winding from 25 °C to the rated temperature in 20 s, as Lee et al. report it). Method: Lee et al. (2019), Sec. II-C. It takes about 90 minutes with the defaults, so start with the motor at room temperature and use "As fast as possible" on the simulator.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
