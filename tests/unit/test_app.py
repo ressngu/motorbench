@@ -22,6 +22,7 @@ from motorbench.app import NO_READING, SPEEDS, MainWindow
 from motorbench.back_emf import BackEmfTest
 from motorbench.controller import TESTS, RunController
 from motorbench.datasheet import BOTWHEEL_PUBLISHED, DATASHEET_NAME
+from motorbench.loop_response import SpeedLoopTest
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
 from motorbench.torque_constant import TorqueConstantTest
@@ -196,6 +197,28 @@ def test_back_emf_runs_on_a_bench_built_for_it(
     speeds_rpm = np.asarray(window.trace_item.getData()[1])
     assert np.abs(speeds_rpm).max() == pytest.approx(200.0, rel=0.02)
     assert abs(speeds_rpm[-1]) < 1.0  # the ramp to rest is recorded
+
+
+def test_a_loop_test_plots_gain_against_log_frequency(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    # Decision 012: one point per frequency, on a log axis, and the
+    # shaft's speed against time, on a free shaft.
+    window.test_box.setCurrentIndex(TESTS.index(SpeedLoopTest))
+    assert window.live_plot.getAxis("bottom").logMode
+    window.speed_box.setCurrentIndex(FASTEST)
+    for name, value in (("trials", 2), ("points", 5), ("low_hz", 5)):
+        window.param_boxes[name].setValue(value)
+    window.start_button.click()
+    qtbot.waitUntil(
+        lambda: window.status.text().startswith("Bandwidth"), timeout=30_000
+    )
+    frequencies, gains = window.live_points
+    assert len(frequencies) == 10  # 5 frequencies, 2 trials
+    assert max(gains) < 2.0  # dB
+    assert box_at(window, 2, 1).title() == "Shaft speed"
+    window.test_box.setCurrentIndex(TESTS.index(TorqueConstantTest))
+    assert not window.live_plot.getAxis("bottom").logMode
 
 
 def test_a_bench_that_isnt_set_up_is_explained(

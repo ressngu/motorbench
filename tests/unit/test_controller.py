@@ -30,6 +30,7 @@ from motorbench.controller import (
 from motorbench.driven import rpm
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.interfaces import DriveState
+from motorbench.loop_response import PositionLoopTest, SpeedLoopTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
@@ -171,13 +172,16 @@ def test_readout_shows_display_units() -> None:
 def test_each_test_plots_the_reading_that_moves() -> None:
     # A locked test commands current; in a driven test the motor's
     # drive is off, and its speed is what changes. The thermal test
-    # holds one current, so its temperature is what changes.
+    # holds one current, so its temperature is what changes. The loop
+    # tests move the shaft.
     traces = {test: reading_for(test.trace).title for test in TESTS}
     assert traces == {
         TorqueConstantTest: "Drive current",
         BackEmfTest: "Shaft speed",
         CoggingTest: "Shaft speed",
         ThermalTest: "Motor temperature",
+        SpeedLoopTest: "Shaft speed",
+        PositionLoopTest: "Shaft speed",
     }
     with pytest.raises(ValueError, match="no reading called 'torque_nm'"):
         reading_for("torque_nm")

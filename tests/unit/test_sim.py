@@ -24,6 +24,7 @@ from motorbench.sim import (
     SimBench,
     SimClock,
     SimMotor,
+    SimMotorDrive,
     SimShaft,
 )
 
@@ -116,6 +117,8 @@ def test_drive_refuses_commands_until_enabled() -> None:
         drive.set_current(1.0)
     with pytest.raises(RuntimeError, match="enable"):
         drive.set_velocity(1.0)
+    with pytest.raises(RuntimeError, match="enable"):
+        drive.set_position(1.0)
 
 
 def test_current_settles_to_command() -> None:
@@ -273,6 +276,44 @@ def test_speed_loop_output_is_limited() -> None:
     bench.drive.set_velocity(1000.0)
     bench.clock.wait(0.1)
     assert bench.drive.read_state().iq_a == pytest.approx(15.0)
+
+
+def test_position_loop_reaches_the_set_angle() -> None:
+    bench = make_bench(FREE)
+    bench.drive.enable()
+    bench.drive.set_position(1.0)
+    bench.clock.wait(2.0)
+    state = bench.drive.read_state()
+    count_rad = 2.0 * math.pi / BOTWHEEL.encoder_cpr
+    assert state.angle_rad == pytest.approx(1.0, abs=count_rad)
+    assert abs(state.speed_rad_s) < 0.01
+
+
+def test_position_loop_asks_for_no_more_than_its_speed_limit() -> None:
+    # Two turns away: the loop asks for its limit, like ODrive's
+    # vel_limit, so the shaft cruises there once the step settles.
+    bench = make_bench(FREE)
+    bench.drive.enable()
+    bench.drive.set_position(4.0 * math.pi)
+    bench.clock.wait(0.4)
+    limit = SimMotorDrive.POSITION_SPEED_LIMIT_RAD_S
+    assert bench.drive.read_state().speed_rad_s == pytest.approx(
+        limit, rel=0.01
+    )
+
+
+def test_switching_from_speed_to_position_holds_the_angle() -> None:
+    bench = make_bench(FREE)
+    bench.drive.enable()
+    bench.drive.set_velocity(10.0)
+    bench.clock.wait(1.0)
+    angle_rad = bench.motor.angle_rad
+    bench.drive.set_position(angle_rad)
+    bench.clock.wait(2.0)
+    # It brakes, then comes back to where it was told to hold.
+    state = bench.drive.read_state()
+    assert state.angle_rad == pytest.approx(angle_rad, abs=0.01)
+    assert abs(state.speed_rad_s) < 0.01
 
 
 def test_friction_stops_the_shaft_after_disable() -> None:

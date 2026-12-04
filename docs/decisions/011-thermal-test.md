@@ -25,7 +25,7 @@ Four facts point to a thermal test:
 | Inertia (B6) | Lee et al. (2019), Sec. II-B-2 | Needs the free configuration and readings faster than every 0.1 s | Hardware phase |
 | Torque–speed envelope and efficiency map (C1, C2) | Lee et al. (2019), Sec. II-A; Hsieh et al. (2023) | Needs the loaded configuration, the bus current and an electrical model in the simulator | Hardware phase |
 | Thermal model and continuous current (C3) | Lee et al. (2019), Sec. II-C | Yes: the rotor locked as for Kt, and the drive's own thermistor. The simulator already has the two-node model. | High: fills the datasheet's gap and replaces decision 006's assumptions |
-| Current-loop and speed-loop frequency response (D1, D2) | Torres et al. (2026), LR-2 and NL-2; Lee et al. (2019), Sec. II-D | No. Torres et al. measure torque up to 1500 Hz with an inline transducer, but this cradle follows about 10 Hz (decision 008). | None: it would measure the sensor |
+| Current-loop and speed-loop frequency response (D1, D2) | Torres et al. (2026), LR-2 and NL-2; Lee et al. (2019), Sec. II-D | Not from the cradle, which follows about 10 Hz (decision 008); Torres et al. measure torque up to 1500 Hz with an inline transducer. The speed and position loops can be measured from the drive's own readings with the shaft free. The current loop needs a signal into the drive and a fast current probe. | High: the proposal's goal, and large enough for its own decision |
 
 ### How long the test runs
 
@@ -51,7 +51,7 @@ Four facts point to a thermal test:
 
 ## Decision
 
-- **Add a thermal test (C3), and leave the others in the table to the hardware phase.** The frequency-response test, the plan's stretch goal, is dropped: this cradle can't measure it.
+- **Add a thermal test (C3) now.** The frequency response gets its own decision (012). The rest of the table waits for the hardware phase.
 - **Protocol.** The rotor is locked, with the torque-constant test's speed limit. The drive reads 30 s with no current, then holds 3.5 A for up to 60 min, then 0 A for 30 min. Heating ends early if the winding reaches 90 °C, below the 100 °C safety limit. The drive is read every 0.25 s, since the safety layer needs a call at least every 0.5 s, and every reading is sent out (decision 005). 3.5 A is below the BotWheel's 5 A continuous rating, so I²t never builds up, and it would settle the simulated winding about 40 K above the air.
 - **Model.** Lee et al.'s two-node model, as in the simulator (decision 006), with copper loss P = 1.5 i² R₂₅ (1 + 0.0039 (T_w − 25 °C)). The motor starts at air temperature. With a constant current the model is linear, so each step (baseline, heating, cooling) is solved exactly, using the mean measured current of that step.
 - **Fit.** Least squares (Levenberg–Marquardt) of the winding temperature, over the heat capacities and thermal resistances (as logarithms, so they stay positive) and the air temperature. It starts from three guesses of the winding's time constant and keeps the best fit. The 95% intervals come from the covariance.
@@ -59,6 +59,8 @@ Four facts point to a thermal test:
 - **Datasheet.** The continuous current goes beside ODrive's 5 A, with the time constants and the two thermal resistances.
 - **Window.** The time plot shows the motor temperature, and progress counts minutes (`Progress.unit`).
 - **Simulator.** The motor drive's thermistor gets 0.1 K of noise, an assumption, from its own random stream, so the other tests' results don't change.
+
+_Corrected 2026-12-03: the first version said the frequency-response test was dropped because this cradle can't measure it. That holds for torque only. The drive's own readings measure the speed and position loops, which decision 012 adds._
 
 ## How it will be tested, and why
 

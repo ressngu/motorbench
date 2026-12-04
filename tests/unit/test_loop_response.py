@@ -1,0 +1,398 @@
+"""Unit tests for the loop tests: bandwidth, margins, steps, protocol.
+
+The analysis is checked against systems whose answers are known in
+closed form; the protocol, on a short run of the simulator.
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import math
+import re
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from scipy import optimize
+
+from motorbench.events import DriveStates, ListSink, Progress, TrialRow
+from motorbench.interfaces import DriveState
+from motorbench.loop_response import (
+    LoopResult,
+    LoopTrial,
+    Margins,
+    PositionLoopSettings,
+    PositionLoopTest,
+    SpeedLoopSettings,
+    SpeedLoopTest,
+    StepResponse,
+    bandwidth_hz,
+    margins,
+    mean_ci,
+    step_response,
+)
+from motorbench.procedure import Configuration
+from motorbench.sim import SimBench
+from motorbench.sweep import Record
+
+F_HZ = np.geomspace(0.01, 10.0, 400)
+"""A fine grid, so interpolating between points costs little."""
+
+
+# Bandwidth and margins
+
+
+def test_the_bandwidth_is_where_the_gain_reaches_minus_3_db() -> None:
+    # First order, 1 / (1 + jf/fb): -3.0 dB at 0.99764 fb.
+    gain_db = -10.0 * np.log10(1.0 + (F_HZ / 2.0) ** 2)
+    assert bandwidth_hz(F_HZ, gain_db) == pytest.approx(
+        2.0 * math.sqrt(10.0**0.3 - 1.0), rel=1e-4
+    )
+
+
+def test_no_bandwidth_if_the_gain_never_crosses() -> None:
+    assert bandwidth_hz(F_HZ, np.zeros(F_HZ.size)) is None
+    assert bandwidth_hz(F_HZ, np.full(F_HZ.size, -5.0)) is None
+
+
+def closed_loop(open_loop: np.ndarray) -> np.ndarray:
+    """Return T = L / (1 + L)."""
+    return open_loop / (1.0 + open_loop)
+
+
+def test_the_margins_of_a_known_loop() -> None:
+    # L = 2 / (s + 1)^3. Its phase is -180 deg at w = sqrt(3), where
+    # |L| = 1/4: a 12.04 dB gain margin. |L| = 1 at w^2 = 2^(2/3) - 1.
+    s = 2j * math.pi * F_HZ
+    m = margins(F_HZ, closed_loop(2.0 / (s + 1.0) ** 3))
+    w_c = math.sqrt(2.0 ** (2.0 / 3.0) - 1.0)
+    assert m.crossover_hz == pytest.approx(w_c / (2 * math.pi), rel=1e-3)
+    assert m.phase_margin_deg == pytest.approx(
+        180.0 - 3.0 * math.degrees(math.atan(w_c)), abs=0.05
+    )
+    assert m.phase_crossover_hz == pytest.approx(
+        math.sqrt(3.0) / (2 * math.pi), rel=1e-3
+    )
+    assert m.gain_margin_db == pytest.approx(20 * math.log10(4.0), abs=0.01)
+
+
+def test_margins_not_reached_are_none() -> None:
+    # L = 5 / s never reaches -180 deg; L = 0.5 / (s + 1) never has
+    # a gain of 1.
+    s = 2j * math.pi * F_HZ
+    m = margins(F_HZ, closed_loop(5.0 / s))
+    assert m.phase_margin_deg == pytest.approx(90.0, abs=0.01)
+    assert (m.phase_crossover_hz, m.gain_margin_db) == (None, None)
+    assert margins(F_HZ, closed_loop(0.5 / (s + 1.0))) == Margins(
+        None, None, None, None
+    )
+
+
+# The step
+
+
+ZETA, WN = 0.5, 2.0 * math.pi * 5.0
+"""A second-order step with a known overshoot: 16.3%."""
+
+
+def second_order(t_s: np.ndarray) -> np.ndarray:
+    """Return the step response of wn^2 / (s^2 + 2 zeta wn s + wn^2)."""
+    wd = WN * math.sqrt(1.0 - ZETA**2)
+    phi = math.acos(ZETA)
+    decay = np.exp(-ZETA * WN * t_s) / math.sqrt(1.0 - ZETA**2)
+    return np.where(t_s > 0.0, 1.0 - decay * np.sin(wd * t_s + phi), 0.0)
+
+
+def record(t_s: np.ndarray, command: float, value: np.ndarray) -> Record:
+    """A record that held one command, read 1 ms after each."""
+    readings = tuple(
+        DriveState(float(t) + 0.001, 0.0, float(v), 0.0, 36.0, 25.0)
+        for t, v in zip(t_s, value, strict=True)
+    )
+    return Record(t_s, np.full(t_s.size, command), readings)
+
+
+def step_trial(final: float = 1.0, ripple: float = 0.0) -> LoopTrial:
+    """A step of 10 from 2, held 2 s, with a 1 ms reading period."""
+    rest_s = np.arange(0.0, 1.0, 0.001)
+    step_s = np.arange(1.0, 3.0, 0.001)
+    after_s = step_s + 0.001 - 1.0
+    value = 2.0 + 10.0 * final * second_order(after_s)
+    value += ripple * np.sin(2.0 * math.pi * 50.0 * after_s)
+    return LoopTrial(
+        rest=record(rest_s, 2.0, np.full(rest_s.size, 2.0)),
+        step=record(step_s, 12.0, value),
+        sines=(),
+    )
+
+
+def test_the_step_metrics_of_a_known_response() -> None:
+    step = step_response(step_trial(), "speed_rad_s")
+
+    peak_s = math.pi / (WN * math.sqrt(1.0 - ZETA**2))
+
+    def crosses(level: float) -> float:
+        # The response rises steadily until its peak.
+        return float(
+            optimize.brentq(
+                lambda t: second_order(np.array([t]))[0] - level, 1e-6, peak_s
+            )
+        )
+
+    assert step.rise_s == pytest.approx(crosses(0.9) - crosses(0.1), abs=2e-5)
+    overshoot = 100.0 * math.exp(-math.pi * ZETA / math.sqrt(1 - ZETA**2))
+    assert step.overshoot_pct == pytest.approx(overshoot, abs=0.05)
+    # The last time the response is 2% from its final value.
+    fine = np.arange(0.0, 1.0, 1e-6)
+    late = fine[np.abs(second_order(fine) - 1.0) > 0.02][-1]
+    assert step.settling_s == pytest.approx(late, abs=0.0011)
+    assert step.steady_error_pct == pytest.approx(0.0, abs=1e-6)
+    assert step.dss_pct == pytest.approx(0.0, abs=1e-6)
+    assert step.size == 10.0
+    assert step.value[-1] == pytest.approx(10.0)  # from the start, 2
+
+
+def test_a_short_step_and_a_ripple_count_as_error_and_dss() -> None:
+    # Final 1% short of the command; a ripple of +-0.05 is 1% of 10
+    # peak to peak (Torres et al., Eq. 6).
+    step = step_response(step_trial(final=0.99, ripple=0.05), "speed_rad_s")
+    assert step.steady_error_pct == pytest.approx(1.0, abs=0.01)
+    assert step.dss_pct == pytest.approx(1.0, abs=0.01)
+
+
+def test_a_response_still_swinging_at_the_end_has_no_settling_time() -> None:
+    # A 2.5 Hz swing of 10%: one whole period in the final 0.4 s, and
+    # at its lowest at the last reading, 3 s.
+    trial = step_trial()
+    read_s = trial.step.t_s + 0.001
+    swing = 0.1 * np.cos(2.0 * math.pi * 2.5 * read_s)
+    wobbly = record(trial.step.t_s, 12.0, 2.0 + 10.0 * (1.0 + swing))
+    step = step_response(LoopTrial(trial.rest, wobbly, ()), "speed_rad_s")
+    assert math.isnan(step.settling_s)
+
+
+def test_a_shaft_that_does_not_move_has_no_step_times() -> None:
+    trial = step_trial()
+    still = record(trial.step.t_s, 12.0, np.full(trial.step.t_s.size, 2.0))
+    step = step_response(LoopTrial(trial.rest, still, ()), "speed_rad_s")
+    assert math.isnan(step.rise_s)
+    assert math.isnan(step.overshoot_pct)
+    assert math.isnan(step.settling_s)
+    assert step.steady_error_pct == pytest.approx(100.0)
+
+
+# The summary
+
+
+def test_the_mean_and_interval_use_students_t() -> None:
+    mean, half = mean_ci([1.0, 2.0, 3.0]) or (0.0, 0.0)
+    assert mean == 2.0
+    assert half == pytest.approx(4.303 * 1.0 / math.sqrt(3), rel=1e-3)
+    assert mean_ci([1.0, None]) is None
+    assert mean_ci([1.0, math.nan]) is None
+
+
+def fake_result(gain_margin: float | None) -> LoopResult:
+    """Two trials with known values, for the summary and datasheet."""
+    f = np.array([1.0, 10.0])
+    step = StepResponse(
+        np.zeros(2), np.zeros(2), 1.0, 0.02, 5.0, 0.1, 0.0, 0.1
+    )
+    m = Margins(5.0, 60.0, 50.0 if gain_margin else None, gain_margin)
+    return LoopResult(
+        frequencies_hz=f,
+        response=np.ones((2, 2), dtype=complex),
+        fit_r2=np.full((2, 2), 0.99),
+        kept=np.array([True, True]),
+        bandwidths_hz=(8.0, 8.2),
+        margins=(m, m),
+        steps=(step, step),
+    )
+
+
+def test_the_summary_leaves_out_margins_not_reached() -> None:
+    test = SpeedLoopTest()
+    summary = test.summary(fake_result(None))
+    assert summary["bandwidth_hz"] == pytest.approx(8.1)
+    assert summary["phase_margin_deg"] == 60.0
+    assert "gain_margin_db" not in summary
+    assert summary["frequencies_used"] == 2.0
+    summary = test.summary(fake_result(12.0))
+    assert summary["gain_margin_db"] == 12.0
+
+
+def test_its_datasheet_lines_carry_the_tests_name() -> None:
+    summary = SpeedLoopTest().summary(fake_result(12.0))
+    rows = {r.key: r for r in SpeedLoopTest.datasheet_rows(summary)}
+    assert list(rows) == [
+        "speed_loop_bandwidth_hz",
+        "speed_loop_phase_margin_deg",
+        "speed_loop_gain_margin_db",
+        "speed_loop_rise_time_s",
+        "speed_loop_overshoot_pct",
+    ]
+    assert rows["speed_loop_bandwidth_hz"].label == (
+        "Speed loop bandwidth (-3 dB)"
+    )
+    # Two trials, 8.0 and 8.2 Hz: t(1) x sd / sqrt(2) = 12.706 x 0.1.
+    assert rows["speed_loop_bandwidth_hz"].u95 == pytest.approx(
+        1.2706, rel=1e-3
+    )
+    summary = PositionLoopTest().summary(fake_result(None))
+    keys = [r.key for r in PositionLoopTest.datasheet_rows(summary)]
+    assert "position_loop_gain_margin_db" not in keys
+
+
+def test_the_headline() -> None:
+    text = SpeedLoopTest().headline(fake_result(None))
+    assert text == (
+        "Bandwidth 8.10 ± 1.27 Hz (95%); phase margin 60°;"
+        " step rise time 20 ms, overshoot 5%"
+    )
+    no_band = replace(fake_result(None), bandwidths_hz=(None, 8.0))
+    assert re.match(
+        r"Bandwidth above 10 Hz; phase margin",
+        SpeedLoopTest().headline(no_band),
+    )
+    no_fit = replace(
+        no_band,
+        kept=np.array([False, False]),
+        bandwidths_hz=(None, None),
+        margins=(Margins(None, None, None, None),) * 2,
+        steps=(replace(no_band.steps[0], rise_s=math.nan),) * 2,
+    )
+    assert SpeedLoopTest().headline(no_fit) == (
+        "No frequency fitted with R² of 0.85 or more"
+    )
+
+
+# The settings
+
+
+def test_settings_follow_decision_12() -> None:
+    names = [row.name for row in SpeedLoopTest.params()]
+    assert names == [
+        "step_rpm",
+        "hold_s",
+        "centre_rpm",
+        "amplitude_rpm",
+        "low_hz",
+        "high_hz",
+        "points",
+        "trials",
+    ]
+    names = [row.name for row in PositionLoopTest.params()]
+    assert names == [
+        "step_deg",
+        "hold_s",
+        "amplitude_deg",
+        "low_hz",
+        "high_hz",
+        "points",
+        "trials",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"centre_rpm": 50.0, "amplitude_rpm": 45.0}, "above 10 rpm"),
+        ({"centre_rpm": 150.0, "amplitude_rpm": 50.0}, "190 rpm"),
+        ({"low_hz": 5.0, "high_hz": 5.0}, "below the highest"),
+    ],
+)
+def test_the_speed_sine_stays_where_the_loop_is_linear(
+    changes: dict[str, float], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        SpeedLoopTest.from_params(changes)
+
+
+def test_the_position_sine_stays_under_the_speed_limit() -> None:
+    # 5 deg at 30 Hz needs 16.4 rad/s; 10 deg needs 32.9 rad/s.
+    PositionLoopTest.from_params({"amplitude_deg": 5.0})
+    with pytest.raises(ValueError, match="20 rad/s"):
+        PositionLoopTest.from_params({"amplitude_deg": 10.0})
+
+
+# The protocol
+
+
+SHORT = {"hold_s": 1.0, "points": 5, "trials": 2}
+
+
+def short_run(test: SpeedLoopTest | PositionLoopTest) -> ListSink:
+    """Run a short test on the simulator's free shaft."""
+    events = ListSink()
+    test.execute(SimBench(configuration=Configuration.FREE).rig(), events)
+    return events
+
+
+def test_each_trial_rests_steps_then_sweeps() -> None:
+    test = SpeedLoopTest.from_params({**SHORT, "low_hz": 2.0, "high_hz": 20.0})
+    events = short_run(test)
+    rows = [e.values for e in events.events if isinstance(e, TrialRow)]
+    assert [r["trial"] for r in rows] == [1] * 5 + [2] * 5
+    assert [r["frequency_hz"] for r in rows[:5]] == pytest.approx(
+        [2.0, 3.557, 6.325, 11.25, 20.0], rel=1e-3
+    )
+    assert min(r["fit_r2"] for r in rows) > 0.99
+    progress = [e for e in events.events if isinstance(e, Progress)]
+    assert [p.done for p in progress] == list(range(1, 13))
+    assert {(p.total, p.unit) for p in progress} == {(12, "points")}
+    assert progress[0].message == "Trial 1: step"
+    readings = sum(
+        len(e.states) for e in events.events if isinstance(e, DriveStates)
+    )
+    per_sine = sum(round(7.0 / f / 0.001) for f in test.plan().frequencies_hz)
+    # Rest, step and settling each take 1 s; then a last rest.
+    assert readings == 2 * (3000 + per_sine) + 1000
+
+
+def test_the_speed_loop_returns_to_rest() -> None:
+    test = SpeedLoopTest.from_params({**SHORT, "low_hz": 5.0})
+    events = short_run(test)
+    last = [e for e in events.events if isinstance(e, DriveStates)][-1]
+    assert abs(last.states[-1].speed_rad_s) < 0.05
+
+
+def test_each_position_trial_starts_where_the_last_ended() -> None:
+    test = PositionLoopTest.from_params(
+        {**SHORT, "low_hz": 2.0, "high_hz": 20.0}
+    )
+    bench = SimBench(configuration=Configuration.FREE)
+    run = test.execute(bench.rig(), ListSink())
+    first, second = run.trials
+    assert first.rest.command[0] == 0.0
+    assert first.step.command[0] == pytest.approx(math.pi)
+    assert second.rest.command[0] == pytest.approx(math.pi, abs=0.02)
+    assert second.step.command[0] == pytest.approx(
+        second.rest.command[0] + math.pi
+    )
+    result = test.analyze(run)
+    assert result.steps[1].value[-1] == pytest.approx(math.pi, abs=0.005)
+
+
+def test_the_live_plot_is_gain_against_log_frequency() -> None:
+    for test in (SpeedLoopTest, PositionLoopTest):
+        plot = test.live_plot
+        assert plot is not None
+        assert (plot.x, plot.y, plot.x_log) == (
+            "frequency_hz",
+            "gain_db",
+            True,
+        )
+        assert test.configuration is Configuration.FREE
+
+
+def test_the_settings_are_recorded_as_set() -> None:
+    assert SpeedLoopTest().settings_dict()["step_rpm"] == 100.0
+    assert PositionLoopTest().settings_dict()["step_deg"] == 180.0
+
+
+def test_settings_reach_the_plan() -> None:
+    plan = SpeedLoopTest(SpeedLoopSettings(step_rpm=60.0)).plan()
+    assert plan.step == pytest.approx(2.0 * math.pi)
+    assert plan.centre == pytest.approx(100.0 * 2.0 * math.pi / 60.0)
+    plan = PositionLoopTest(PositionLoopSettings(amplitude_deg=2.0)).plan()
+    assert plan.centre is None
+    assert plan.amplitude == pytest.approx(math.radians(2.0))

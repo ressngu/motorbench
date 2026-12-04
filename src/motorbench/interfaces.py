@@ -131,6 +131,10 @@ class MotorDrive(ABC):
         """Command a shaft speed (velocity control)."""
 
     @abstractmethod
+    def set_position(self, angle_rad: float) -> None:
+        """Command a shaft angle (position control, decision 012)."""
+
+    @abstractmethod
     def read_state(self) -> DriveState:
         """Return a snapshot of the drive's measurements."""
 

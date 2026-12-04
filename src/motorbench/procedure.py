@@ -104,6 +104,8 @@ class LivePlot:
         x_scale: Converts the x column, in SI units, to the unit in
             ``x_label``. The window converts at the boundary, so the
             model stays in SI (Lecture 19, slide 19).
+        x_log: Whether the horizontal axis is logarithmic, as for
+            frequency.
     """
 
     x: str
@@ -111,6 +113,7 @@ class LivePlot:
     x_label: str
     y_label: str
     x_scale: float = 1.0
+    x_log: bool = False
 
 
 @dataclass(frozen=True)
