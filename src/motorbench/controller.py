@@ -19,6 +19,7 @@ from typing import Any, Protocol
 from motorbench.back_emf import BackEmfTest
 from motorbench.cogging import CoggingTest
 from motorbench.events import Event, EventSink
+from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.interfaces import DriveState
 from motorbench.loop_response import PositionLoopTest, SpeedLoopTest
 from motorbench.procedure import Rig, TestProcedure
@@ -34,6 +35,7 @@ TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (
     ThermalTest,
     SpeedLoopTest,
     PositionLoopTest,
+    InertiaFrictionTest,
 )
 """The tests the window offers.
 

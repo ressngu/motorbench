@@ -95,7 +95,7 @@ classDiagram
 
 `TestProcedure` fixes the order of every test in `run()` and leaves the test-specific steps to each subclass (the template method; Lecture 18). Its class variables and class methods are hooks with defaults: each test declares its form, its live plot, its rig configuration, the reading it plots against time and its datasheet lines, so the window has no code for any one test (Lecture 19, slide 17). Each test keeps its settings in a frozen dataclass whose fields are declared with `param()`, so their limits live in one place.
 
-The speed-loop and position-loop tests share one more template, `LoopResponseTest` (decision 012). It runs every trial and does every analysis; each subclass only says which command to send, where a trial starts, and its protocol in SI units (`plan()`). Both drive the loop through `drive()` in `sweep.py`, which sends a command every 1 ms and reads the drive after each, and fit the readings with `sine_fit()`. These are functions, so the diagram leaves them out.
+The speed-loop and position-loop tests share one more template, `LoopResponseTest` (decision 012). It runs every trial and does every analysis; each subclass only says which command to send, where a trial starts, and its protocol in SI units (`plan()`). Both drive the loop through `drive()` in `sweep.py`, which sends a command every 1 ms and reads the drive after each, and fit the readings with `sine_fit()`. The inertia and friction test uses the same functions (decision 013). These are functions, so the diagram leaves them out.
 
 ```mermaid
 classDiagram
@@ -146,6 +146,11 @@ classDiagram
     class PositionLoopTest {
         +settings : PositionLoopSettings
     }
+    class InertiaFrictionTest {
+        +settings : InertiaFrictionSettings
+        +plan() list
+    }
+    class InertiaFrictionSettings
     class LoopPlan {
         +step : float
         +frequencies_hz : tuple
@@ -191,6 +196,8 @@ classDiagram
     SpeedLoopTest *-- "1" SpeedLoopSettings
     PositionLoopTest *-- "1" PositionLoopSettings
     LoopResponseTest ..> LoopPlan : runs
+    TestProcedure <|-- InertiaFrictionTest
+    InertiaFrictionTest *-- "1" InertiaFrictionSettings
     BackEmfTest ..> AbsorberSpeed : ramps the absorber
     CoggingTest ..> AbsorberSpeed : ramps the absorber
     TestProcedure ..> Rig : runs on
@@ -317,7 +324,8 @@ sequenceDiagram
 | `params.py` | `param()`, which declares a setting's label, unit and limits once |
 | `torque_constant.py`, `back_emf.py`, `cogging.py`, `thermal.py` | One test each: its settings, protocol, analysis and plot |
 | `loop_response.py` | The speed-loop and position-loop tests: their settings, protocol, analysis and plot |
-| `sweep.py` | Held and sine commands, the sine fit and the frequency response, for the loop tests |
+| `inertia_friction.py` | The inertia and friction test: its settings, protocol, analysis and plot |
+| `sweep.py` | Commands sent every period (held, ramped or sine), the sine fit and the frequency response, for the free-shaft tests |
 | `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share |
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder |
 | `safety.py` | `SafeDrive`, `SafetyLatch`, `SafetyLimits` and the limits for the BotWheel and the absorber |

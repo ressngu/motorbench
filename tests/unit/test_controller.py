@@ -29,6 +29,7 @@ from motorbench.controller import (
 )
 from motorbench.driven import rpm
 from motorbench.events import EventSink, Progress, TrialRow
+from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.interfaces import DriveState
 from motorbench.loop_response import PositionLoopTest, SpeedLoopTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
@@ -182,6 +183,7 @@ def test_each_test_plots_the_reading_that_moves() -> None:
         ThermalTest: "Motor temperature",
         SpeedLoopTest: "Shaft speed",
         PositionLoopTest: "Shaft speed",
+        InertiaFrictionTest: "Shaft speed",
     }
     with pytest.raises(ValueError, match="no reading called 'torque_nm'"):
         reading_for("torque_nm")

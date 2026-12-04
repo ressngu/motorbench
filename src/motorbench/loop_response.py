@@ -42,33 +42,22 @@ from motorbench.procedure import (
     TestProcedure,
 )
 from motorbench.sweep import (
+    MIN_FIT_R2,
+    PERIOD_S,
     PERIODS,
     SETTLE_PERIODS,
     Record,
     drive,
     log_frequencies,
     response,
+    sine,
 )
-
-PERIOD_S = 0.001
-"""Time between commands and between readings.
-
-On the rig, both go over CAN at 1 ms, with the drive's encoder
-messages set faster than their 10 ms default. Ten readings a period
-then allow sines up to 100 Hz.
-"""
 
 REST_S = 1.0
 """Time held at the start before each step, and at the end."""
 
 SETTLE_S = 1.0
 """Time held at the sine's centre before the first frequency."""
-
-MIN_FIT_R2 = 0.85
-"""Smallest R² of a frequency's sine fit for it to be used.
-
-By analogy with Lee et al.'s (2019) coherence above 0.85.
-"""
 
 BAND_DB = -3.0
 """Gain that defines the bandwidth (Lee et al., 2019, Sec. II-D)."""
@@ -425,7 +414,7 @@ class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
                 rig,
                 events,
                 send,
-                _sine(centre, plan.amplitude, frequency_hz),
+                sine(centre, plan.amplitude, frequency_hz),
                 (SETTLE_PERIODS + PERIODS) / frequency_hz,
                 PERIOD_S,
             )
@@ -669,14 +658,6 @@ def _hold(
 ) -> Record:
     """Send one command throughout, reading the drive."""
     return drive(rig, events, send, lambda _: value, duration_s, PERIOD_S)
-
-
-def _sine(
-    centre: float, amplitude: float, frequency_hz: float
-) -> Callable[[float], float]:
-    """Return a sine command, by the time from its start."""
-    w = 2.0 * math.pi * frequency_hz
-    return lambda t: centre + amplitude * math.sin(w * t)
 
 
 def mean_ci(values: list[float | None]) -> tuple[float, float] | None:

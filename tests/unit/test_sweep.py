@@ -22,7 +22,9 @@ from motorbench.sweep import (
     drive,
     fitted_periods,
     log_frequencies,
+    ramp,
     response,
+    sine,
     sine_fit,
 )
 
@@ -67,6 +69,18 @@ def test_frequencies_are_spaced_evenly_on_a_log_scale() -> None:
     assert (f[0], f[-1]) == pytest.approx((0.5, 100.0))
     ratios = np.array(f[1:]) / np.array(f[:-1])
     assert ratios == pytest.approx(np.full(19, 200.0 ** (1 / 19)))
+
+
+def test_a_ramp_moves_at_its_rate_then_holds() -> None:
+    down = ramp(10.0, 4.0, 2.0)
+    assert [down(t) for t in (0.0, 1.0, 3.0, 9.0)] == [10.0, 8.0, 4.0, 4.0]
+    assert ramp(3.0, 3.0, 2.0)(1.0) == 3.0
+
+
+def test_a_sine_command_starts_at_its_centre() -> None:
+    command = sine(10.0, 2.0, 5.0)
+    assert command(0.0) == 10.0
+    assert command(0.05) == pytest.approx(12.0)  # a quarter period
 
 
 def states(t_s: np.ndarray, speed: np.ndarray) -> tuple[DriveState, ...]:
