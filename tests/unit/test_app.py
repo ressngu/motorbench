@@ -217,10 +217,22 @@ def test_a_loop_test_plots_gain_against_log_frequency(
     for name, value in short.items():
         window.param_boxes[name].setValue(value)
     window.start_button.click()
-    # Wait for the run, then for the window, so a failure shows how
-    # the run ended.
     qtbot.waitUntil(lambda: not window.controller.running, timeout=60_000)
-    qtbot.waitUntil(lambda: window.status.text() != "Running")
+
+    # Then the window. On Windows its 50 ms timer runs on WM_TIMER
+    # messages, which come only when no other message is waiting
+    # (Microsoft, WM_TIMER), so the window can lag the run. Should it
+    # never catch up, say how far it got.
+    def caught_up() -> None:
+        drawn = window.trace_item.getData()[0]
+        assert window.status.text() != "Running", (
+            "Still running after the run ended: progress"
+            f" {window.progress.value()} of {window.progress.maximum()},"
+            f" {len(window.live_points[0])} points,"
+            f" {0 if drawn is None else len(drawn)} readings drawn"
+        )
+
+    qtbot.waitUntil(caught_up, timeout=30_000)
     assert window.status.text().startswith("Bandwidth"), window.status.text()
     frequencies, gains = window.live_points
     assert len(frequencies) == 10  # 5 frequencies, 2 trials
