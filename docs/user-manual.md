@@ -164,6 +164,16 @@ Nothing is attached to the shaft. Each trial holds the shaft where it is, steps 
 
 Friction matters more in a small sine, so the bandwidth depends on the amplitude, as Lee et al. found. To compare two motors, use the same amplitude.
 
+### Inertia and friction
+
+Nothing is attached to the shaft. The speed loop holds 25 to 200 rpm in 25 rpm steps, both ways, in random order, and the motor's torque at each speed, Kt times its current, is all friction. A line through those torques gives the Coulomb friction (its step at zero speed) and the viscous friction (its slope). Then the speed loop drives a sine of 100 ± 50 rpm at 10 frequencies from 1 to 20 Hz. The part of torque over speed that leads by 90° gives the rotor's inertia. Method: Lee et al. (2019), Sec. II-B-2 and III-B-2. It takes about 6 minutes with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Torque constant | 0.01 to 10 N·m/A | 0.951 N·m/A | Turns current into torque: the published value, or better, the torque-constant test's result. The results scale with it. |
+| Trials | 2 to 10 | 3 | How many times each speed is held, and how many times the sines are swept |
+| Trial order seed | 0 to 999999 | 0 | Sets the random order of the speeds, so the same order can be run again |
+
 ### Speed loop under load
 
 The absorber is coupled to the motor, as for the back-EMF test, and holds a torque against it. Each trial starts at rest, steps the speed and holds it, then the load comes on and the step is held again. The speed's dip and the time until it stays within 5% of the command show how the loop recovers. The speed-loop test's sines, 100 ± 50 rpm, then run under the load. The results are the speed-loop test's, under load, with the dip and the recovery time. Methods: Torres et al. (2026), Sec. 4.3, tests DL-1 and DL-2. It takes about 10 minutes with the defaults.
@@ -196,15 +206,19 @@ The absorber is coupled to the motor and holds a torque against the step. Each t
 
 The load is the absorber's current times its torque constant, 0.0912 N·m/A from its datasheet. Torres et al. load an actuator with its nominal torque, about 4.76 N·m for the BotWheel, which is more than the absorber can hold for long.
 
-### Inertia and friction
+### Disturbance rejection
 
-Nothing is attached to the shaft. The speed loop holds 25 to 200 rpm in 25 rpm steps, both ways, in random order, and the motor's torque at each speed, Kt times its current, is all friction. A line through those torques gives the Coulomb friction (its step at zero speed) and the viscous friction (its slope). Then the speed loop drives a sine of 100 ± 50 rpm at 10 frequencies from 1 to 20 Hz. The part of torque over speed that leads by 90° gives the rotor's inertia. Method: Lee et al. (2019), Sec. II-B-2 and III-B-2. It takes about 6 minutes with the defaults.
+The absorber is coupled to the motor and adds a sine torque while the motor's position loop holds the shaft where it is. Each trial rests for 1 s, then the torque follows a sine at each test frequency in turn, from the lowest: two periods to settle, then five that are fitted. The torque over the angle it moves the shaft is the dynamic stiffness: the lower it is, the more the torque moves the shaft. The test reports the lowest stiffness and its frequency, and Torres et al.'s Vibration Rejection Index (VRI), the range of the angle over the whole sweep. The angle is the speed's sine over its frequency, because the encoder's counts are too coarse at high frequencies. Methods: Torres et al. (2026), Sec. 4.3, test DL-4, and Sec. 5.1.5; Ellis and Lorenz (1999), Sec. V-F. It takes about 2 minutes with the defaults.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Torque constant | 0.01 to 10 N·m/A | 0.951 N·m/A | Turns current into torque: the published value, or better, the torque-constant test's result. The results scale with it. |
-| Trials | 2 to 10 | 3 | How many times each speed is held, and how many times the sines are swept |
-| Trial order seed | 0 to 999999 | 0 | Sets the random order of the speeds, so the same order can be run again |
+| Disturbance amplitude | 0.05 to 2.39 N·m | 0.5 N·m | The sine torque's amplitude. Torres et al. use 10% of the nominal torque, about 0.48 N·m for the BotWheel. |
+| Lowest frequency | 0.1 to 10 Hz | 1 Hz | First test frequency |
+| Highest frequency | 1 to 100 Hz | 100 Hz | Last test frequency. Readings every 1 ms give ten a period at 100 Hz. |
+| Frequencies | 5 to 50 | 20 | Number of test frequencies, spaced evenly on a log scale |
+| Trials | 2 to 10 | 3 | Number of trials, each a sweep |
+
+The VRI grows with the torque, so compare runs made with the same amplitude.
 
 ## Results
 
@@ -231,7 +245,7 @@ Press "Make datasheet", or run:
 uv run motorbench-datasheet
 ```
 
-It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). Decision 009 explains each choice.
+It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. Decision 009 explains each choice.
 
 ## Messages
 
@@ -257,6 +271,7 @@ uv run python scripts/kt_demo.py
 - Lee, U. H., Pan, C.-W., & Rouse, E. J. (2019). Empirical characterization of a high-performance exterior-rotor type brushless DC motor and drive. *IEEE/RSJ IROS*, 8018–8025.
 - Lee, U. H., et al. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080.
 - Torres Rodríguez, I. J., et al. (2026). Toward reproducible actuator characterization: a comprehensive framework for robotics applications. *Actuators*, 15(6), 301.
+- Ellis, G., & Lorenz, R. D. (1999). Comparison of motion control loops for industrial applications. *Conference Record of the 1999 IEEE Industry Applications Conference*, vol. 4, 2599–2605. Sec. V-F (dynamic stiffness).
 - Åström, K. J., & Murray, R. M. (2008). *Feedback Systems: An Introduction for Scientists and Engineers*. Princeton University Press. Sec. 5.3 (step response), Sec. 9.3 (stability margins).
 - Bojoi, R., & Armando, E. (n.d.). *Getting the back-EMF voltage constant of permanent magnet motors with just one lap wrist using GEN3i data recorder* [Technical article]. HBM.
 - Leitner, S., Krenn, G., Gruebler, H., & Muetze, A. (2020). Rheometer-based cogging and hysteresis torque and iron loss determination of sub-fractional horsepower motors. *IEEE Transactions on Industry Applications*, 56(4), 3679–3690.

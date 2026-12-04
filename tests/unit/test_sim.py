@@ -316,6 +316,27 @@ def test_switching_from_speed_to_position_holds_the_angle() -> None:
     assert abs(state.speed_rad_s) < 0.01
 
 
+@pytest.mark.parametrize(
+    ("driving_nm", "reverses"),
+    [(-0.05, False), (-1.0, True)],
+)
+def test_only_a_torque_beyond_friction_reverses_the_shaft(
+    driving_nm: float, reverses: bool
+) -> None:
+    # Turning slowly forward, a backward torque under the 0.06 N*m of
+    # friction stops the shaft; a larger one turns it back within the
+    # step, as a drive holding an angle against a sine does every
+    # half period.
+    shaft = SimShaft(held=False, angle_rad=0.0)
+    shaft.attach(BOTWHEEL)
+    shaft.speed_rad_s = 0.01
+    shaft.update(driving_nm, 0.001)
+    if reverses:
+        assert shaft.speed_rad_s < 0.0
+    else:
+        assert shaft.speed_rad_s == 0.0
+
+
 def test_friction_stops_the_shaft_after_disable() -> None:
     bench = make_bench(FREE)
     bench.drive.enable()

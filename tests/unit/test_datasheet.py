@@ -225,6 +225,30 @@ def test_two_measurements_of_kt_are_checked_against_each_other(
     )
 
 
+def test_the_position_step_under_load_is_compared_with_the_free_one(
+    tmp_path: Path,
+) -> None:
+    # Torres et al.'s LRI (Eq. 8): (0.15 - 0.12) / 0.12 = +0.25 and
+    # 7.5 - 2.5 = +5 percentage points.
+    def step(rise_s: float, overshoot_pct: float) -> dict[str, float]:
+        return {
+            "rise_time_s": rise_s,
+            "rise_time_ci95_s": 0.001,
+            "overshoot_pct": overshoot_pct,
+            "overshoot_ci95_pct": 0.1,
+        }
+
+    save_run(tmp_path, "position_loop", step(0.12, 2.5), minute=1)
+    assert "Load robustness" not in made_from(tmp_path)  # one run only
+    save_run(tmp_path, "position_loop_load", step(0.15, 7.5), minute=2)
+    sheet = made_from(tmp_path)
+    assert (
+        "| LRI_RT, change in rise time over the free rise time | +0.250 |"
+        in sheet
+    )
+    assert "| LRI_OS, change in overshoot | +5.00 percentage points |" in sheet
+
+
 def test_published_values_not_measured_are_listed(tmp_path: Path) -> None:
     all_three(tmp_path)
     text = made_from(tmp_path)

@@ -18,9 +18,9 @@ The testing protocol is especially motivated by the following papers:
 
 ## Status
 
-Version 0.7.0 runs nine tests on a simulated ODrive BotWheel: the torque constant (locked rotor), the back-EMF constant (the absorber spins the motor), cogging torque (the absorber turns the motor at 1 rpm, both ways), a thermal model (a constant current heats the locked motor, which then cools), the speed-loop and position-loop responses (a step, then a sine at each test frequency, with Bode and Nyquist plots and stability margins; [decision 012](docs/decisions/012-loop-response-tests.md)), the rotor's inertia and friction (steady speeds and speed sines on the free shaft; [decision 013](docs/decisions/013-inertia-and-friction.md)), and the two loop tests again under a load the absorber holds ([decision 014](docs/decisions/014-loaded-tests.md)). The hardware rig follows after the course, and the same tests will run on it unchanged.
+Version 0.8.0 runs ten tests on a simulated ODrive BotWheel: the torque constant (locked rotor), the back-EMF constant (the absorber spins the motor), cogging torque (the absorber turns the motor at 1 rpm, both ways), a thermal model (a constant current heats the locked motor, which then cools), the speed-loop and position-loop responses (a step, then a sine at each test frequency, with Bode and Nyquist plots and stability margins; [decision 012](docs/decisions/012-loop-response-tests.md)), the rotor's inertia and friction (steady speeds and speed sines on the free shaft; [decision 013](docs/decisions/013-inertia-and-friction.md)), the two loop tests again under a load the absorber holds ([decision 014](docs/decisions/014-loaded-tests.md)), and disturbance rejection (the absorber adds a sine torque while the motor holds its angle; [decision 015](docs/decisions/015-disturbance-and-load-robustness.md)). The hardware rig follows after the course, and the same tests will run on it unchanged.
 
-The current loop's frequency response needs a signal into the drive and a fast current probe, so it waits for the hardware phase with the efficiency map and the loaded tests.
+The current loop's frequency response needs a signal into the drive and a fast current probe, so it waits for the hardware phase with the efficiency map.
 
 ## Running
 
