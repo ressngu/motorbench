@@ -63,7 +63,9 @@ def test_events_are_saved_as_csv_rows(tmp_path: Path) -> None:
     folder = RunFolder(tmp_path / "run")
     series = TorqueSeries(np.array([0.001, 0.002]), np.array([0.1 + 0.2, 1.5]))
     folder.emit(TorqueSamples(series))
-    folder.emit(DriveStates((DriveState(0.1, 2.0, 0.0, 0.0, 36.0, 25.0),)))
+    folder.emit(
+        DriveStates((DriveState(0.1, 2.0, 0.0, 0.0, 36.0, 25.0, 0.0),))
+    )
     folder.emit(TrialRow({"commanded_a": 1.0, "torque_nm": 0.95}))
     folder.emit(Progress(1, 1, "done"))
     folder.close()
@@ -84,13 +86,17 @@ def test_the_absorbers_readings_are_saved_beside_the_motors(
     tmp_path: Path,
 ) -> None:
     folder = RunFolder(tmp_path / "run")
-    folder.emit(DriveStates((DriveState(0.1, 2.0, 3.0, 0.5, 36.0, 25.0),)))
-    folder.emit(AbsorberStates((DriveState(0.1, -4.0, 3.0, 0.0, 48.0, 30.0),)))
+    folder.emit(
+        DriveStates((DriveState(0.1, 2.0, 3.0, 0.5, 36.0, 25.0, 0.2),))
+    )
+    folder.emit(
+        AbsorberStates((DriveState(0.1, -4.0, 3.0, 0.0, 48.0, 30.0, -0.1),))
+    )
     folder.close()
     motor = read_csv(tmp_path / "run" / "drive_states.csv")
     absorber = read_csv(tmp_path / "run" / "absorber_states.csv")
     assert absorber[0] == motor[0]  # the same columns
-    assert absorber[1] == ["0.1", "-4.0", "3.0", "0.0", "48.0", "30.0"]
+    assert absorber[1] == ["0.1", "-4.0", "3.0", "0.0", "48.0", "30.0", "-0.1"]
     assert motor[1][1] == "2.0"
 
 
@@ -275,7 +281,7 @@ def driven_rig(speed_rad_s: float) -> tuple[Rig, Mock, Mock]:
     motor, absorber = Mock(spec=MotorDrive), Mock(spec=MotorDrive)
     for drive in (motor, absorber):
         drive.read_state.side_effect = lambda: DriveState(
-            clock.now_s(), 0.0, speed_rad_s, 0.0, 36.0, 25.0
+            clock.now_s(), 0.0, speed_rad_s, 0.0, 36.0, 25.0, 0.0
         )
     rig = Rig(
         drive=motor,

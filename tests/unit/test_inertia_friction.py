@@ -38,7 +38,7 @@ J, B, TC = 0.004, 0.0025, 0.06
 def record(t_s: np.ndarray, speed: np.ndarray, current: np.ndarray) -> Record:
     """A record whose readings have these speeds and currents."""
     states = tuple(
-        DriveState(float(t), float(i), float(w), 0.0, 36.0, 25.0)
+        DriveState(float(t), float(i), float(w), 0.0, 36.0, 25.0, 0.0)
         for t, w, i in zip(t_s, speed, current, strict=True)
     )
     return Record(t_s, speed, states)

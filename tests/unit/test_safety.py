@@ -32,6 +32,7 @@ NORMAL = {
     "angle_rad": 0.0,
     "vbus_v": 36.0,
     "temp_c": 25.0,
+    "ibus_a": 0.0,
 }
 
 type Setup = tuple[SafeDrive, Mock, SimClock]

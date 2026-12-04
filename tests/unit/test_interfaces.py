@@ -45,7 +45,7 @@ def test_incomplete_drive_cannot_be_created() -> None:
 
 
 def test_drive_state_is_read_only() -> None:
-    state = DriveState(0.0, 1.0, 0.0, 0.0, 36.0, 25.0)
+    state = DriveState(0.0, 1.0, 0.0, 0.0, 36.0, 25.0, 0.0)
     with pytest.raises(dataclasses.FrozenInstanceError):
         state.iq_a = 2.0  # type: ignore[misc]
 
