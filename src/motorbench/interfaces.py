@@ -45,6 +45,20 @@ class DriveState:
     ibus_a: float
 
 
+@dataclass(frozen=True)
+class PhaseMeasurement:
+    """What a drive measured of its motor's phases (decision 017).
+
+    Attributes:
+        resistance_ohm: Phase-to-neutral resistance, at the winding's
+            temperature during the measurement.
+        inductance_h: Phase-to-neutral inductance.
+    """
+
+    resistance_ohm: float
+    inductance_h: float
+
+
 @dataclass(frozen=True, eq=False)
 class TorqueSeries:
     """Raw torque samples from the torque sensor.
@@ -141,6 +155,17 @@ class MotorDrive(ABC):
     @abstractmethod
     def read_state(self) -> DriveState:
         """Return a snapshot of the drive's measurements."""
+
+    @abstractmethod
+    def measure_phase(self, current_a: float) -> PhaseMeasurement:
+        """Measure the motor's phases with the drive's own calibration.
+
+        Call with the drive disabled; it is disabled again after.
+        Blocks until the measurement ends. On the ODrive, the axis's
+        MOTOR_CALIBRATION state with ``calibration_current`` set to
+        ``current_a``; the results are ``phase_resistance`` and
+        ``phase_inductance`` (decision 017).
+        """
 
 
 class TorqueSensor(ABC):

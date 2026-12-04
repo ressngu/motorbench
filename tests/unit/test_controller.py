@@ -38,6 +38,7 @@ from motorbench.loop_response import (
     PositionLoopTest,
     SpeedLoopTest,
 )
+from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
@@ -185,6 +186,7 @@ def test_each_test_plots_the_reading_that_moves() -> None:
     traces = {test: reading_for(test.trace).title for test in TESTS}
     assert traces == {
         TorqueConstantTest: "Drive current",
+        PhaseTest: "Motor temperature",
         BackEmfTest: "Shaft speed",
         CoggingTest: "Shaft speed",
         ThermalTest: "Motor temperature",

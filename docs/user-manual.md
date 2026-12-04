@@ -97,6 +97,17 @@ The rotor is locked to the torque sensor, and the drive holds currents from −5
 | Discarded time at the end | 0 to 5 s | 1 s | Time discarded at the end of each trial |
 | Trial order seed | 0 to 999999 | 0 | Sets the random trial order, so the same order can be run again |
 
+### Phase resistance and inductance
+
+The rotor is locked, and the drive measures the motor's phases itself, as ODrive's motor calibration does: a DC current for the resistance, then a square wave for the inductance. The current makes no torque. The winding warms a little each time, so its temperature is read straight after, and the resistance is corrected to 25 °C with copper's 0.0039 /K. Both are phase to neutral, as ODrive publishes them. When the torque constant has been tested too, the datasheet adds the motor constant Km. Method: ODrive's motor calibration; values as in Lee et al. (2019), Table I. It takes about 15 seconds with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Calibration current | 0.5 to 5 A | 2.5 A | The drive's measuring current: about half the continuous current, as ODrive advises. The safety layer refuses more than the continuous current. |
+| Trials | 2 to 20 | 5 | Number of measurements |
+
+On the rig, set the drive's `resistance_calib_max_voltage` a little above 1.5 × the calibration current × the phase resistance, and below half the bus voltage (ODrive, motor calibration parameters).
+
 ### Back-EMF constant
 
 The absorber spins the motor with its phases open, from 25 to 200 rpm in 25 rpm steps, both ways. The back-EMF constant is the slope of the line-to-line voltage's fundamental against speed, and Kt and Kv follow from it. Method: the no-load test described by Bojoi and Armando, with conventions from Lee et al. (2023). It takes about 5 minutes with the defaults.
@@ -246,7 +257,7 @@ Press "Make datasheet", or run:
 uv run motorbench-datasheet
 ```
 
-It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. Decision 009 explains each choice.
+It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). Decision 009 explains each choice.
 
 ## Messages
 
@@ -270,6 +281,7 @@ uv run python scripts/kt_demo.py
 ## References
 
 - Lee, U. H., Pan, C.-W., & Rouse, E. J. (2019). Empirical characterization of a high-performance exterior-rotor type brushless DC motor and drive. *IEEE/RSJ IROS*, 8018–8025.
+- ODrive Robotics. Motor calibration parameters. https://docs.odriverobotics.com/v/latest/articles/motor-parameters.html
 - Lee, U. H., et al. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080.
 - Torres Rodríguez, I. J., et al. (2026). Toward reproducible actuator characterization: a comprehensive framework for robotics applications. *Actuators*, 15(6), 301.
 - Ellis, G., & Lorenz, R. D. (1999). Comparison of motion control loops for industrial applications. *Conference Record of the 1999 IEEE Industry Applications Conference*, vol. 4, 2599–2605. Sec. V-F (dynamic stiffness).

@@ -28,6 +28,7 @@ from motorbench.loop_response import (
     PositionLoopTest,
     SpeedLoopTest,
 )
+from motorbench.phase import PhaseTest
 from motorbench.procedure import Rig, TestProcedure
 from motorbench.run_folder import Run
 from motorbench.safety import SafetyLimits
@@ -36,6 +37,7 @@ from motorbench.torque_constant import TorqueConstantTest
 
 TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (
     TorqueConstantTest,
+    PhaseTest,
     BackEmfTest,
     CoggingTest,
     ThermalTest,

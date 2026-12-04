@@ -2,7 +2,7 @@
 
 [project]
 name = "motorbench"
-version = "0.8.0"
+version = "0.9.0"
 description = "Test software for characterizing brushless motors."
 readme = "README.md"
 authors = [{ name = "Ress Nguyen" }]

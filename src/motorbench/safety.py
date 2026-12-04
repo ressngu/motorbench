@@ -19,7 +19,12 @@ import math
 import threading
 from dataclasses import astuple, dataclass
 
-from motorbench.interfaces import Clock, DriveState, MotorDrive
+from motorbench.interfaces import (
+    Clock,
+    DriveState,
+    MotorDrive,
+    PhaseMeasurement,
+)
 
 
 class SafetyStopError(Exception):
@@ -278,6 +283,38 @@ class SafeDrive(MotorDrive):
             state = self._take_reading()
             self._check_reading(state)
             return state
+
+    def measure_phase(self, current_a: float) -> PhaseMeasurement:
+        """Let the drive measure its phases, within the limits.
+
+        The current must be positive and at most the continuous
+        current, so the I^2*t budget, which counts only current above
+        it, isn't needed while the drive measures. The readings before
+        and after are checked, like an enabled drive's. The lock is
+        released during the measurement, so the window's readings and
+        STOP aren't held up by it (decision 017).
+
+        Raises:
+            RuntimeError: If the drive is enabled.
+            SafetyStopError: If the current or a reading is out of
+                limits.
+        """
+        with self._lock:
+            self._check_not_stopped()
+            if self._enabled:
+                raise RuntimeError("disable the drive before measuring")
+            continuous_a = self.limits.continuous_current_a
+            if not 0.0 < current_a <= continuous_a:  # also catches NaN
+                self._trip(
+                    f"measuring current {current_a:g} A is outside 0 to"
+                    f" {continuous_a:g} A"
+                )
+            self._check_reading(self._take_reading())
+        result = self._drive.measure_phase(current_a)
+        with self._lock:
+            self._check_not_stopped()
+            self._check_reading(self._take_reading())
+        return result
 
     def stop(self, reason: str) -> None:
         """Disable every drive on the latch and latch, without raising.

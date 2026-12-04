@@ -51,6 +51,7 @@ Each device gets its own interface (option 3), defined as an abstract base class
 - `now_s()` returns seconds since the run started. On hardware it uses a monotonic clock (Python's `time.monotonic()`), so it can't jump when the PC syncs its clock.
 - (Added 2026-12-01: decision 008 adds a fourth interface, `ShaftEncoder`, for the rig's own encoder on the shaft. Its `read_block(duration_s)` returns an `AngleSeries` of times and angles, read by the hub at the same instants as the torque.)
 - (Added 2026-12-03: decision 012 adds `set_position(angle_rad)` to `MotorDrive`, for the position-loop test. On the ODrive it sends the CAN `Set_Input_Pos` message.)
+- (Added 2026-12-04: decision 017 adds `measure_phase(current_a)` to `MotorDrive`, returning a `PhaseMeasurement` of phase resistance and inductance. On the ODrive it runs the motor calibration and reads the results over CAN.)
 
 ### Naming
 
