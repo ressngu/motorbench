@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from motorbench.events import (
+    AbsorberStates,
     AngleSamples,
     DriveStates,
     EventSink,
@@ -77,6 +78,20 @@ def test_events_are_saved_as_csv_rows(tmp_path: Path) -> None:
         ["1.0", "0.95"],
     ]
     assert len(list(path.iterdir())) == 3  # Progress isn't saved
+
+
+def test_the_absorbers_readings_are_saved_beside_the_motors(
+    tmp_path: Path,
+) -> None:
+    folder = RunFolder(tmp_path / "run")
+    folder.emit(DriveStates((DriveState(0.1, 2.0, 3.0, 0.5, 36.0, 25.0),)))
+    folder.emit(AbsorberStates((DriveState(0.1, -4.0, 3.0, 0.0, 48.0, 30.0),)))
+    folder.close()
+    motor = read_csv(tmp_path / "run" / "drive_states.csv")
+    absorber = read_csv(tmp_path / "run" / "absorber_states.csv")
+    assert absorber[0] == motor[0]  # the same columns
+    assert absorber[1] == ["0.1", "-4.0", "3.0", "0.0", "48.0", "30.0"]
+    assert motor[1][1] == "2.0"
 
 
 def test_voltage_samples_are_saved_as_csv_rows(tmp_path: Path) -> None:

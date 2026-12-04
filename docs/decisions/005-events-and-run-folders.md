@@ -47,6 +47,7 @@ Options: at the end of the run, or as events arrive (streaming).
 - **Event types**, as frozen dataclasses:
   - `TorqueSamples`: raw torque samples;
   - `DriveStates`: raw drive snapshots;
+  - `AbsorberStates`: the absorber's drive snapshots, kept apart so that the window's plot of the motor never mixes them in (added 2026-12-04; the driven and loaded tests read the absorber every period, and the loaded and disturbance analyses use its current);
   - `TrialRow`: one row of per-trial results;
   - `Progress`: steps done and a message.
 - **Every procedure also provides** a `name` (used in the folder name), `settings_dict()` (for `run.json`), `summary(result)` (the headline numbers) and `plot(result, path)`. (`name` and `settings_dict()` added 2026-11-27, while implementing.)
@@ -57,6 +58,7 @@ Options: at the end of the run, or as events arrive (streaming).
   | `run.json` | Test name and settings (including the seed), motorbench version, git commit, Python version, rig description (for the simulator, its motor parameters), current convention (ODrive: q-axis current equals peak phase current), start and end times |
   | `torque_samples.csv` | Every raw torque sample the procedure read: `t_s, torque_nm` |
   | `drive_states.csv` | Every drive snapshot: `t_s, iq_a, speed_rad_s, angle_rad, vbus_v, temp_c` |
+  | `absorber_states.csv` | Every snapshot of the absorber's drive, with the same columns (added 2026-12-04) |
   | `trials.csv` | One row per trial |
   | `summary.json` | Headline results, such as Kt, its 95% interval and R² |
   | `plot.png` | The result plot |

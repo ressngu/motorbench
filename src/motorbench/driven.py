@@ -3,13 +3,16 @@
 In the driven configuration the absorber spins the motor, whose drive
 stays off. The back-EMF and cogging tests both change the absorber's
 speed in ramps and keep reading both drives while they wait, so the
-safety layer sees fresh readings (decision 006).
+safety layer sees fresh readings (decision 006). The absorber's
+readings are sent out as they are read, so the run folder keeps them
+(decision 005).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 import math
 
+from motorbench.events import AbsorberStates, EventSink
 from motorbench.interfaces import DriveState, MotorDrive
 from motorbench.procedure import Rig
 
@@ -39,23 +42,35 @@ def rpm(speed_rpm: float) -> float:
 class AbsorberSpeed:
     """The absorber's speed, changed in ramps and read on a period."""
 
-    def __init__(self, drive: MotorDrive, rig: Rig, period_s: float) -> None:
+    def __init__(
+        self,
+        drive: MotorDrive,
+        rig: Rig,
+        period_s: float,
+        events: EventSink,
+    ) -> None:
         """Take charge of the absorber's drive.
 
         Args:
             drive: The absorber's drive.
             rig: The rig, for its clock and the motor's drive.
             period_s: Time between commands and readings.
+            events: Where the absorber's readings go.
         """
         self.drive = drive
         self._rig = rig
         self._period_s = period_s
+        self._events = events
         self._command_rad_s = 0.0
 
     def ramp_to(self, speed_rad_s: float) -> list[DriveState]:
-        """Ramp the command to a speed; return the motor's readings."""
+        """Ramp the command to a speed; return the motor's readings.
+
+        The absorber's readings are sent out as one event.
+        """
         step = RAMP_RAD_S2 * self._period_s
-        states = []
+        motor: list[DriveState] = []
+        absorber: list[DriveState] = []
         while self._command_rad_s != speed_rad_s:
             change = speed_rad_s - self._command_rad_s
             if abs(change) <= step:
@@ -63,14 +78,33 @@ class AbsorberSpeed:
             else:
                 self._command_rad_s += math.copysign(step, change)
             self.drive.set_velocity(self._command_rad_s)
-            states += self.hold(self._period_s)
-        return states
+            more_motor, more_absorber = self._read(self._period_s)
+            motor += more_motor
+            absorber += more_absorber
+        self._send(absorber)
+        return motor
 
     def hold(self, duration_s: float) -> list[DriveState]:
-        """Wait, reading both drives each period; return the motor's."""
-        states = []
+        """Wait, reading both drives each period; return the motor's.
+
+        The absorber's readings are sent out as one event.
+        """
+        motor, absorber = self._read(duration_s)
+        self._send(absorber)
+        return motor
+
+    def _read(
+        self, duration_s: float
+    ) -> tuple[list[DriveState], list[DriveState]]:
+        """Wait, reading both drives each period; return both."""
+        motor, absorber = [], []
         for _ in range(round(duration_s / self._period_s)):
             self._rig.clock.wait(self._period_s)
-            self.drive.read_state()
-            states.append(self._rig.drive.read_state())
-        return states
+            absorber.append(self.drive.read_state())
+            motor.append(self._rig.drive.read_state())
+        return motor, absorber
+
+    def _send(self, states: list[DriveState]) -> None:
+        """Send out the absorber's readings, if there are any."""
+        if states:
+            self._events.emit(AbsorberStates(tuple(states)))

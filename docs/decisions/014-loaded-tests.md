@@ -73,7 +73,7 @@ Under load, their GL80's speed bandwidth fell from 28 to 10.4 Hz and its positio
 - On the simulated BotWheel (seed 1, five trials), the speed loop under load has a 12.67 Hz bandwidth and a 75.5° phase margin, as without load. The simulated drive is tuned for the shaft it turns, and a constant load doesn't change a linear loop. When the 2 N·m load comes on at 100 rpm, the speed dips 5.89 rad/s (56 rpm) and is back within 5% in 0.20 s, as the linear model predicts (5.89 rad/s, 0.20 s). The position loop under load has a 3.77 Hz bandwidth, against 4.01 Hz without, because the absorber's friction adds to the motor's (decision 012). Its 180° step rises in 129 ms, against 128 ms. (Added 2026-12-04: with the simulated shaft fixed (decision 015), the position loop under load has a 3.76 Hz bandwidth, against 4.00 Hz without, and both 180° steps rise in 128 ms. The speed loop's results are unchanged.)
 - Torres et al.'s actuators lost far more under load. On the rig, current limits, saturation and compliance in the coupling will show what the simulator can't.
 - The tests take about 10 and 6 minutes at 1×. The loaded speed run holds about 620,000 readings, or 60 MB in `drive_states.csv`.
-- The absorber's readings stay in the analysis but not yet in the run folder, as for the driven tests.
+- The absorber's readings stay in the analysis but not yet in the run folder, as for the driven tests. (Added 2026-12-04: they are now saved, in `absorber_states.csv`; see decision 005.)
 
 ## References
 
