@@ -54,6 +54,10 @@ the heat rises with the winding's resistance as it warms.
 RATING_AIR_C = 25.0
 """Air temperature the continuous current is quoted for."""
 
+PEAK_S = 20.0
+"""How long the peak current lasts: Lee et al. (2019, Table I) give the
+current that brings the winding to its limit in 20 s."""
+
 BASELINE_S = 30.0
 """Time read with no current, before heating, to start the record."""
 
@@ -242,6 +246,28 @@ class ThermalModel:
             rise_k / (heat_per_a2 * (self.r_wh_k_w + self.r_ha_k_w))
         )
 
+    def peak_current_a(
+        self, rated_c: float, duration_s: float = PEAK_S
+    ) -> float:
+        """Return the current that heats the winding to rated_c in time.
+
+        The motor starts at RATING_AIR_C throughout, as for the
+        continuous current, and duration_s later the winding reaches
+        rated_c (Lee et al., 2019, Sec. III-C).
+        """
+        start = replace(self, air_c=RATING_AIR_C)
+        at = np.array([duration_s])
+
+        def excess_k(current_a: float) -> float:
+            return float(start.winding_c(at, [(0.0, current_a)])[0]) - rated_c
+
+        # The continuous current never reaches rated_c, so it is below.
+        low = self.continuous_current_a(rated_c)
+        high = 2.0 * low
+        while excess_k(high) < 0.0:
+            high *= 2.0
+        return float(optimize.brentq(excess_k, low, high, xtol=1e-9))
+
 
 @dataclass(frozen=True, eq=False)
 class ThermalResult:
@@ -254,6 +280,9 @@ class ThermalResult:
         continuous_current_a: Current that holds the winding at the
             rated temperature in 25 °C air.
         continuous_ci95_a: Half-width of its 95% interval.
+        peak_current_a: Current that takes the winding from 25 °C to the
+            rated temperature in 20 s.
+        peak_ci95_a: Half-width of its 95% interval.
         rated_c: The rated winding temperature.
         rms_error_k: RMS difference between the readings and the model.
         run: The readings.
@@ -264,6 +293,8 @@ class ThermalResult:
     ci95: dict[str, float]
     continuous_current_a: float
     continuous_ci95_a: float
+    peak_current_a: float
+    peak_ci95_a: float
     rated_c: float
     rms_error_k: float
     run: HeatRun
@@ -398,6 +429,8 @@ class ThermalTest(TestProcedure[HeatRun, ThermalResult]):
         return {
             "continuous_current_a": result.continuous_current_a,
             "continuous_ci95_a": result.continuous_ci95_a,
+            "peak_current_20s_a": result.peak_current_a,
+            "peak_current_20s_ci95_a": result.peak_ci95_a,
             "rated_c": result.rated_c,
             "tau_winding_s": fast_s,
             "tau_motor_s": slow_s,
@@ -428,6 +461,13 @@ class ThermalTest(TestProcedure[HeatRun, ThermalResult]):
                 summary["continuous_current_a"],
                 "A",
                 summary["continuous_ci95_a"],
+            ),
+            DatasheetRow(
+                "peak_current_20s_a",
+                f"Peak current for {PEAK_S:g} s ({rated})",
+                summary["peak_current_20s_a"],
+                "A",
+                summary["peak_current_20s_ci95_a"],
             ),
             DatasheetRow(
                 "tau_winding_s",
@@ -565,11 +605,28 @@ def fit_thermal(
     grad = np.array([model.r_wh_k_w, model.r_ha_k_w]) / r_sum
     sum_rel_sd = math.sqrt(float(grad @ cov[2:4, 2:4] @ grad))
     continuous_a = model.continuous_current_a(rated_c)
+
+    # The peak current's interval by the delta method: its slope with
+    # each fitted logarithm, by a small step.
+    peak_a = model.peak_current_a(rated_c)
+    step = 1e-4
+    slopes = np.array(
+        [
+            math.log(
+                model_of(best.x + step * unit).peak_current_a(rated_c) / peak_a
+            )
+            / step
+            for unit in np.eye(len(best.x))[:4]
+        ]
+    )
+    peak_rel_sd = math.sqrt(float(slopes @ cov[:4, :4] @ slopes))
     return ThermalResult(
         model=model,
         ci95=ci95,
         continuous_current_a=continuous_a,
         continuous_ci95_a=t_95 * continuous_a * sum_rel_sd / 2.0,
+        peak_current_a=peak_a,
+        peak_ci95_a=t_95 * peak_a * peak_rel_sd,
         rated_c=rated_c,
         rms_error_k=math.sqrt(2.0 * best.cost / n),
         run=run,

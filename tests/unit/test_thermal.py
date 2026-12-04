@@ -96,6 +96,18 @@ def test_the_continuous_current_holds_the_rated_temperature() -> None:
     assert current_a == pytest.approx(4.54, abs=0.01)  # "4.5 A, 100 °C"
 
 
+def test_the_peak_current_reaches_the_rated_temperature_in_20_s() -> None:
+    # Lee et al.'s Table I: from 25 °C to the limit in 20 s.
+    current_a = BOTWHEEL_MODEL.peak_current_a(100.0)
+    at_20_s = BOTWHEEL_MODEL.winding_c(np.array([20.0]), [(0.0, current_a)])
+    assert at_20_s[0] == pytest.approx(100.0)
+    assert current_a == pytest.approx(19.67, abs=0.01)
+    # Decision 006: 15 A reaches 100 °C in about 40 s.
+    assert BOTWHEEL_MODEL.peak_current_a(100.0, 40.0) == pytest.approx(
+        15.0, abs=0.1
+    )
+
+
 # The fit
 
 
@@ -138,6 +150,10 @@ def test_the_intervals_are_the_right_size() -> None:
             (fitted[name] - truth[name]) / (half / 1.96)
             for name, half in result.ci95.items()
         ]
+        peak_a = BOTWHEEL_MODEL.peak_current_a(100.0)
+        z.append(
+            (result.peak_current_a - peak_a) / (result.peak_ci95_a / 1.96)
+        )
     assert abs(np.mean(z)) < 0.3
     assert 0.7 < np.std(z) < 1.4
 
@@ -150,6 +166,9 @@ def test_the_continuous_current_does_not_depend_on_the_resistance() -> None:
     wrong = fit_thermal(run, 1.0, 100.0)
     assert wrong.continuous_current_a == pytest.approx(
         right.continuous_current_a, rel=1e-4
+    )
+    assert wrong.peak_current_a == pytest.approx(
+        right.peak_current_a, rel=1e-4
     )
     assert wrong.model.r_ha_k_w == pytest.approx(
         right.model.r_ha_k_w * 0.8, rel=1e-3
@@ -249,6 +268,10 @@ def test_its_datasheet_lines_and_headline() -> None:
         "Continuous current (100 °C winding, 25 °C air)"
     )
     assert rows["tau_motor_s"].value == pytest.approx(1944, rel=0.01)
+    assert rows["peak_current_20s_a"].label == (
+        "Peak current for 20 s (100 °C winding, 25 °C air)"
+    )
+    assert rows["peak_current_20s_a"].value == pytest.approx(19.67, rel=0.01)
     assert rows["tau_motor_s"].u95 is None
     assert re.fullmatch(
         r"Continuous current 4\.5\d\d ± 0\.0\d\d A \(95%\) at 100 °C;"

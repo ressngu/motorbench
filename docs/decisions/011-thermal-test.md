@@ -60,6 +60,8 @@ Four facts point to a thermal test:
 - **Window.** The time plot shows the motor temperature, and progress counts minutes (`Progress.unit`).
 - **Simulator.** The motor drive's thermistor gets 0.1 K of noise, an assumption, from its own random stream, so the other tests' results don't change.
 
+_Added 2026-12-04: the test also reports Lee et al.'s (2019, Table I) 20 s peak current, the current that takes the winding from 25 °C to the rated temperature in 20 s. It comes from the fitted model, like the continuous current, and so doesn't depend on the phase resistance setting either. Its 95% interval comes from the fit's covariance by the delta method. On the simulated BotWheel it is 19.67 A at 100 °C, above the drive's 15 A, so the drive, not the winding, limits short bursts._
+
 _Corrected 2026-12-03: the first version said the frequency-response test was dropped because this cradle can't measure it. That holds for torque only. The drive's own readings measure the speed and position loops, which decision 012 adds. With those 1 ms readings, decision 013 also measures drag against speed (B4) and inertia (B6) on the free shaft._
 
 ## How it will be tested, and why
