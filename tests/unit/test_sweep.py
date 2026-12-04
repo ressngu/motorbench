@@ -100,7 +100,7 @@ def test_a_load_needs_the_absorber() -> None:
 def states(t_s: np.ndarray, speed: np.ndarray) -> tuple[DriveState, ...]:
     """Make readings with the given times and speeds."""
     return tuple(
-        DriveState(float(t), 0.0, float(s), 0.0, 36.0, 25.0)
+        DriveState(float(t), 0.0, float(s), 0.0, 36.0, 25.0, 0.0)
         for t, s in zip(t_s, speed, strict=True)
     )
 

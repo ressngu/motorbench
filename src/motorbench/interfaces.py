@@ -31,6 +31,9 @@ class DriveState:
         angle_rad: Shaft angle.
         vbus_v: DC bus voltage.
         temp_c: Motor temperature.
+        ibus_a: DC bus current: positive while the drive draws power
+            from the supply, negative while it returns power (ODrive's
+            ibus; decision 016).
     """
 
     t_s: float
@@ -39,6 +42,7 @@ class DriveState:
     angle_rad: float
     vbus_v: float
     temp_c: float
+    ibus_a: float
 
 
 @dataclass(frozen=True, eq=False)

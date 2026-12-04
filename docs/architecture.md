@@ -338,7 +338,7 @@ sequenceDiagram
 | Module | What it holds |
 | --- | --- |
 | `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`) |
-| `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock |
+| `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). |
 | `procedure.py` | `TestProcedure`, `Rig`, `LivePlot` and `DatasheetRow` |
 | `params.py` | `param()`, which declares a setting's label, unit and limits once |
 | `torque_constant.py`, `back_emf.py`, `cogging.py`, `thermal.py` | One test each: its settings, protocol, analysis and plot |

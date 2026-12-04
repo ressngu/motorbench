@@ -42,11 +42,13 @@ def sweep_record(
     angle = torque / stiffness
     speed = (1j * w * angle).imag
     motor = tuple(
-        DriveState(float(t), 0.0, float(s), origin + float(a), 36.0, 25.0)
+        DriveState(float(t), 0.0, float(s), origin + float(a), 36.0, 25.0, 0.0)
         for t, s, a in zip(t_s, speed, angle.imag, strict=True)
     )
     absorber = tuple(
-        DriveState(float(t), float(q) / ABSORBER_KT_NM_A, 0.0, 0.0, 36.0, 25.0)
+        DriveState(
+            float(t), float(q) / ABSORBER_KT_NM_A, 0.0, 0.0, 36.0, 25.0, 0.0
+        )
         for t, q in zip(t_s, torque.imag, strict=True)
     )
     return Record(t_s, np.zeros(t_s.size), motor, absorber)

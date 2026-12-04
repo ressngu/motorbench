@@ -413,6 +413,56 @@ class SimMotor:
             )
         return self.driving_nm(iq_a) - friction_nm
 
+    def resistance_ohm(self) -> float:
+        """Return the phase resistance at the winding's temperature."""
+        return self.params.phase_resistance_ohm * (
+            1.0 + COPPER_COEFF_PER_K * (self.winding_c - RESISTANCE_REF_C)
+        )
+
+    def phase_voltage_v(self, iq_a: float) -> float:
+        """Return the amplitude of the phase voltage a current needs.
+
+        With i_d held at zero (decision 016), v_q = R i + e, where
+        e = Kt w / 1.5 is the phase back-EMF's amplitude, and
+        v_d = -w_e L i, with w_e the electrical speed. The voltage the
+        inductance takes while the current changes, L di/dt, is left
+        out: the steady-state need.
+        """
+        p = self.params
+        speed = self.speed_rad_s
+        v_q = self.resistance_ohm() * iq_a + p.kt_nm_a * speed / 1.5
+        v_d = -p.pole_pairs * speed * p.phase_inductance_h * iq_a
+        return math.hypot(v_q, v_d)
+
+    def current_range_a(self, max_phase_v: float) -> tuple[float, float]:
+        """Return the lowest and highest current a voltage can hold.
+
+        The roots of (R i + e)^2 + (w_e L i)^2 = V^2 (phase_voltage_v).
+        At standstill they are -V/Z and V/Z, with Z the phase impedance.
+        Turning, the back-EMF leaves less voltage for a current that
+        drives the shaft than for one that brakes it. Above the speed
+        where no current fits, the current that needs least voltage is
+        given for both: the drive can no longer choose.
+        """
+        p = self.params
+        speed = self.speed_rad_s
+        r = p.phase_resistance_ohm * (
+            1.0 + COPPER_COEFF_PER_K * (self.winding_c - RESISTANCE_REF_C)
+        )
+        if speed == 0.0:  # locked or at rest: no back-EMF, no w*L
+            return -max_phase_v / r, max_phase_v / r
+        e = p.kt_nm_a * speed / 1.5
+        x = p.pole_pairs * speed * p.phase_inductance_h
+        a = r * r + x * x
+        b = 2.0 * r * e
+        c = e * e - max_phase_v * max_phase_v
+        disc = b * b - 4.0 * a * c
+        if disc < 0.0:
+            least = -b / (2.0 * a)
+            return least, least
+        root = math.sqrt(disc)
+        return (-b - root) / (2.0 * a), (-b + root) / (2.0 * a)
+
     def line_voltage_v(self) -> float:
         """Return the line-to-line voltage V_AB with the phases open.
 
@@ -445,10 +495,7 @@ class SimMotor:
         """
         p = self.params
         winding_c, housing_c = self.winding_c, self.housing_c
-        resistance_ohm = p.phase_resistance_ohm * (
-            1.0 + COPPER_COEFF_PER_K * (winding_c - RESISTANCE_REF_C)
-        )
-        loss_w = 1.5 * iq_a**2 * resistance_ohm
+        loss_w = 1.5 * iq_a**2 * self.resistance_ohm()
         to_housing_w = (winding_c - housing_c) / p.winding_to_housing_k_w
         to_air_w = (housing_c - self.ambient_c) / p.housing_to_ambient_k_w
         net_winding_w = loss_w - to_housing_w
@@ -458,10 +505,32 @@ class SimMotor:
 
 
 class SimMotorDrive(MotorDrive):
-    """Simulated drive with a current loop and a PI speed loop."""
+    """Simulated drive with a current loop and a PI speed loop.
+
+    The current loop is ODrive's with its back-EMF and R-wL
+    feedforwards on, which makes it a first-order lag at its bandwidth
+    (decision 016). The current is also held within what the bus
+    voltage can drive at the shaft's speed, and the drive reports the
+    bus current that power takes.
+    """
 
     VBUS_V = 36.0
     """Bus voltage reported in every state (no bus model yet)."""
+
+    MODULATION_DEPTH = 0.78
+    """Share of the bus voltage the S1 can apply (ODrive Robotics).
+
+    ODrive's staff give the S1 a 78% modulation depth limit; decision
+    006 used it for the S1's no-load speed, 244 rpm at 36 V.
+    """
+
+    MAX_PHASE_V = MODULATION_DEPTH * VBUS_V / math.sqrt(3.0)
+    """Largest phase voltage amplitude the drive can apply.
+
+    Space-vector modulation reaches V_bus / sqrt(3) (Microchip AN2590,
+    Sec. 1.7), ODrive's mod_magn_max of sqrt(3)/2 for an ideal
+    inverter; the S1 reaches MODULATION_DEPTH of that.
+    """
 
     SPEED_BANDWIDTH_HZ = 10.0
     """Target bandwidth for tuning the speed loop."""
@@ -600,38 +669,71 @@ class SimMotorDrive(MotorDrive):
             angle_rad=counts * count_rad,
             vbus_v=self.VBUS_V,
             temp_c=self._motor.winding_c + noise_c,
+            ibus_a=self.bus_current_a(),
         )
+
+    def bus_current_a(self) -> float:
+        """Return the current the drive draws from the bus.
+
+        The power into the motor, over the bus voltage: the shaft's
+        electromagnetic power, Kt * i * w, plus the copper loss,
+        1.5 * i^2 * R (decision 006). The simulated drive itself loses
+        nothing. Negative while the motor brakes and returns power;
+        zero with the drive off and the phases open.
+        """
+        if self._mode == "off":
+            return 0.0
+        motor = self._motor
+        i = self.iq_a
+        power_w = (
+            motor.params.kt_nm_a * i * motor.speed_rad_s
+            + 1.5 * i * i * motor.resistance_ohm()
+        )
+        return power_w / self.VBUS_V
 
     def update(self, dt_s: float) -> None:
         """Advance the current and speed loops by one step."""
         if self._mode == "off":
             target_a = 0.0
-        elif self._mode == "current":
-            target_a = self._iq_cmd_a
         else:
-            if self._mode == "position":
-                error_rad = self._angle_cmd_rad - self._motor.angle_rad
-                limit = self.POSITION_SPEED_LIMIT_RAD_S
-                self._speed_cmd_rad_s = max(
-                    -limit, min(limit, self.POSITION_GAIN_1_S * error_rad)
-                )
-            target_a = self._speed_loop_a(dt_s)
+            low_a, high_a = self.current_range_a()
+            if self._mode == "current":
+                target_a = max(low_a, min(high_a, self._iq_cmd_a))
+            else:
+                if self._mode == "position":
+                    error_rad = self._angle_cmd_rad - self._motor.angle_rad
+                    limit = self.POSITION_SPEED_LIMIT_RAD_S
+                    self._speed_cmd_rad_s = max(
+                        -limit, min(limit, self.POSITION_GAIN_1_S * error_rad)
+                    )
+                target_a = self._speed_loop_a(dt_s, low_a, high_a)
         self.iq_a += self._alpha * (target_a - self.iq_a)
 
-    def _speed_loop_a(self, dt_s: float) -> float:
+    def current_range_a(self) -> tuple[float, float]:
+        """Return the current the drive can hold now.
+
+        Within the motor's peak current and within what MAX_PHASE_V can
+        drive at the shaft's speed (decision 016).
+        """
+        low_a, high_a = self._motor.current_range_a(self.MAX_PHASE_V)
+        limit = self._limit_a
+        return max(-limit, min(limit, low_a)), max(-limit, min(limit, high_a))
+
+    def _speed_loop_a(self, dt_s: float, low_a: float, high_a: float) -> float:
         """Return the current command from the PI speed loop.
 
-        The integral only grows while the output isn't at the current
-        limit, so it can't wind up (Lecture 17's integrator windup).
+        The integral only grows while the output is within the current
+        the drive can hold, so it can't wind up (Lecture 17's
+        integrator windup).
         """
         error = self._speed_cmd_rad_s - self._motor.speed_rad_s
         integral = self._integral_rad + error * dt_s
         command_a = self._kp * error + self._ki * integral
-        if abs(command_a) <= self._limit_a:
+        if low_a <= command_a <= high_a:
             self._integral_rad = integral
             return command_a
         held_a = self._kp * error + self._ki * self._integral_rad
-        return max(-self._limit_a, min(self._limit_a, held_a))
+        return max(low_a, min(high_a, held_a))
 
     def _require_enabled(self) -> None:
         if self._mode == "off":

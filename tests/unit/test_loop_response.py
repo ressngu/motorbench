@@ -112,7 +112,7 @@ def second_order(t_s: np.ndarray) -> np.ndarray:
 def record(t_s: np.ndarray, command: float, value: np.ndarray) -> Record:
     """A record that held one command, read 1 ms after each."""
     readings = tuple(
-        DriveState(float(t) + 0.001, 0.0, float(v), 0.0, 36.0, 25.0)
+        DriveState(float(t) + 0.001, 0.0, float(v), 0.0, 36.0, 25.0, 0.0)
         for t, v in zip(t_s, value, strict=True)
     )
     return Record(t_s, np.full(t_s.size, command), readings)

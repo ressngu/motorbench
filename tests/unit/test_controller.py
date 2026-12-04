@@ -167,6 +167,7 @@ def test_readout_shows_display_units() -> None:
         angle_rad=0.0,
         vbus_v=36.04,
         temp_c=33.46,
+        ibus_a=0.5,
     )
     assert readout(state) == {
         "Current": "5.00 A",

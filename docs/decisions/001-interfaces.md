@@ -45,7 +45,7 @@ Each device gets its own interface (option 3), defined as an abstract base class
 
 - The same `MotorDrive` interface is used for the motor under test and for the absorber. The absorber uses `set_velocity` in the back-EMF test.
 - `iq_a` is the torque-producing (q-axis) current. In ODrive's convention it equals the peak phase current (conventions explained in Lee et al., 2023).
-- `DriveState` is a frozen dataclass (a read-only record) with `t_s`, `iq_a`, `speed_rad_s`, `angle_rad`, `vbus_v` and `temp_c`.
+- `DriveState` is a frozen dataclass (a read-only record) with `t_s`, `iq_a`, `speed_rad_s`, `angle_rad`, `vbus_v` and `temp_c`. (Added 2026-12-04: decision 016 adds `ibus_a`, the DC bus current, for the efficiency map. On the ODrive it comes in the CAN `Get_Bus_Voltage_Current` message with the bus voltage.)
 - `tare()` zeros the torque sensor with no load on it.
 - `read_block(duration_s)` returns the samples from the last `duration_s` seconds. It doesn't wait itself.
 - `now_s()` returns seconds since the run started. On hardware it uses a monotonic clock (Python's `time.monotonic()`), so it can't jump when the PC syncs its clock.

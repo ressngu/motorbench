@@ -173,7 +173,7 @@ def test_record_shorter_than_one_period_is_refused() -> None:
 
 def test_speed_is_the_encoders_travel_over_the_recording() -> None:
     states = [
-        DriveState(t_s, 0.0, 99.0, 5.0 + 2.0 * t_s, 36.0, 25.0)
+        DriveState(t_s, 0.0, 99.0, 5.0 + 2.0 * t_s, 36.0, 25.0, 0.0)
         for t_s in (0.1, 0.2, 3.0)
     ]
     trial = measure_trial(2.0, states, waveform(2.0), POLE_PAIRS)

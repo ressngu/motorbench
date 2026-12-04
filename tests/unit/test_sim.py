@@ -271,11 +271,66 @@ def test_speed_loop_follows_a_new_set_speed() -> None:
 
 
 def test_speed_loop_output_is_limited() -> None:
-    bench = make_bench(FREE)
+    # Locked, so no back-EMF takes the voltage first.
+    bench = make_bench(LOCKED)
     bench.drive.enable()
     bench.drive.set_velocity(1000.0)
     bench.clock.wait(0.1)
     assert bench.drive.read_state().iq_a == pytest.approx(15.0)
+
+
+def test_a_free_shaft_tops_out_near_the_no_load_speed() -> None:
+    # Decision 006: the S1's 78% modulation depth gives the BotWheel
+    # 8.7 rpm/V x 36 V x 0.78 = 244 rpm. Friction takes a little more.
+    bench = make_bench(FREE)
+    bench.drive.enable()
+    bench.drive.set_velocity(1000.0)
+    bench.clock.wait(1.0)
+    no_load_rad_s = (
+        SimMotorDrive.MAX_PHASE_V * 1.5 / BOTWHEEL.kt_nm_a
+    )  # back-EMF = the voltage
+    assert no_load_rad_s * 60.0 / (2.0 * math.pi) == pytest.approx(
+        244.0, rel=0.01
+    )
+    speed = bench.drive.read_state().speed_rad_s
+    assert 0.98 * no_load_rad_s < speed < no_load_rad_s
+
+
+def test_the_current_range_is_the_voltage_over_the_impedance_at_rest() -> None:
+    motor = make_bench(LOCKED).motor
+    low_a, high_a = motor.current_range_a(10.0)
+    impedance = BOTWHEEL.phase_resistance_ohm  # no speed, no w*L
+    assert (low_a, high_a) == pytest.approx(
+        (-10.0 / impedance, 10.0 / impedance)
+    )
+
+
+def test_turning_leaves_less_voltage_to_drive_than_to_brake() -> None:
+    bench = make_bench(FREE)
+    bench.shaft.speed_rad_s = 20.0
+    low_a, high_a = bench.motor.current_range_a(SimMotorDrive.MAX_PHASE_V)
+    assert 0.0 < high_a < -low_a
+    for current in (low_a, high_a):  # both need exactly the limit
+        assert bench.motor.phase_voltage_v(current) == pytest.approx(
+            SimMotorDrive.MAX_PHASE_V
+        )
+    bench.shaft.speed_rad_s = 200.0  # past where any current fits
+    low_a, high_a = bench.motor.current_range_a(SimMotorDrive.MAX_PHASE_V)
+    assert low_a == high_a < 0.0
+
+
+def test_the_bus_current_carries_the_motors_power() -> None:
+    # Locked: no shaft power, so the bus carries the copper loss only;
+    # off, nothing.
+    bench = make_bench(LOCKED)
+    assert bench.drive.read_state().ibus_a == 0.0
+    bench.drive.enable()
+    bench.drive.set_current(5.0)
+    bench.clock.wait(0.05)
+    state = bench.drive.read_state()
+    loss_w = 1.5 * state.iq_a**2 * bench.motor.resistance_ohm()
+    assert state.ibus_a == pytest.approx(loss_w / state.vbus_v)
+    assert state.ibus_a > 0.0
 
 
 def test_position_loop_reaches_the_set_angle() -> None:
