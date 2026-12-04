@@ -28,6 +28,7 @@ classDiagram
         +set_velocity(speed_rad_s)*
         +set_position(angle_rad)*
         +read_state()* DriveState
+        +measure_phase(current_a)* PhaseMeasurement
     }
     class TorqueSensor {
         <<abstract>>
@@ -123,6 +124,10 @@ classDiagram
         +settings : TorqueConstantSettings
         +plan() list
     }
+    class PhaseTest {
+        +settings : PhaseSettings
+    }
+    class PhaseSettings
     class BackEmfTest {
         +settings : BackEmfSettings
         +plan() list
@@ -200,6 +205,8 @@ classDiagram
     TestProcedure <|-- CoggingTest
     TestProcedure <|-- ThermalTest
     TorqueConstantTest *-- "1" TorqueConstantSettings
+    TestProcedure <|-- PhaseTest
+    PhaseTest *-- "1" PhaseSettings
     BackEmfTest *-- "1" BackEmfSettings
     CoggingTest *-- "1" CoggingSettings
     ThermalTest *-- "1" ThermalSettings
@@ -341,7 +348,7 @@ sequenceDiagram
 | `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). |
 | `procedure.py` | `TestProcedure`, `Rig`, `LivePlot` and `DatasheetRow` |
 | `params.py` | `param()`, which declares a setting's label, unit and limits once |
-| `torque_constant.py`, `back_emf.py`, `cogging.py`, `thermal.py` | One test each: its settings, protocol, analysis and plot |
+| `torque_constant.py`, `phase.py`, `back_emf.py`, `cogging.py`, `thermal.py` | One test each: its settings, protocol, analysis and plot |
 | `loop_response.py` | The speed-loop and position-loop tests, free and under load: their settings, protocol, analysis and plot |
 | `inertia_friction.py` | The inertia and friction test: its settings, protocol, analysis and plot |
 | `disturbance.py` | The disturbance rejection test: its settings, protocol, analysis and plot |

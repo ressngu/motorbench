@@ -13,7 +13,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from motorbench.interfaces import DriveState, MotorDrive
+from motorbench.interfaces import DriveState, MotorDrive, PhaseMeasurement
 from motorbench.safety import (
     BOTWHEEL_LIMITS,
     SafeDrive,
@@ -251,6 +251,64 @@ def test_after_a_stop_only_disable_and_reads_go_through() -> None:
     drive.set_current.assert_not_called()
     drive.set_velocity.assert_not_called()
     drive.set_position.assert_not_called()
+
+
+# Measuring the phases (decision 017)
+
+MEASURED = PhaseMeasurement(0.8, 1.7e-3)
+
+
+def test_the_phases_are_measured_with_the_drive_off() -> None:
+    safe, drive, _ = setup()
+    drive.measure_phase.return_value = MEASURED
+    assert safe.measure_phase(2.5) is MEASURED
+    drive.measure_phase.assert_called_once_with(2.5)
+    safe.enable()
+    with pytest.raises(RuntimeError, match="disable"):
+        safe.measure_phase(2.5)
+
+
+@pytest.mark.parametrize("current_a", [5.1, 0.0, math.nan])
+def test_a_measuring_current_above_continuous_is_never_used(
+    current_a: float,
+) -> None:
+    # Within the continuous current, the I^2*t budget isn't needed.
+    safe, drive, _ = setup()
+    with pytest.raises(SafetyStopError, match="measuring current"):
+        safe.measure_phase(current_a)
+    drive.measure_phase.assert_not_called()
+
+
+def test_a_winding_too_hot_after_measuring_stops_the_run() -> None:
+    safe, drive, clock = setup()
+
+    def warm(current_a: float) -> PhaseMeasurement:
+        report(drive, clock, temp_c=BOTWHEEL_LIMITS.max_temp_c + 1.0)
+        return MEASURED
+
+    drive.measure_phase.side_effect = warm
+    with pytest.raises(SafetyStopError, match="temperature"):
+        safe.measure_phase(2.5)
+
+
+def test_readings_go_through_while_the_drive_measures() -> None:
+    # The lock is free during the measurement, so the window's readings
+    # and STOP aren't held up for its seconds.
+    safe, drive, _ = setup()
+    safe.read_state()
+    read: list[DriveState | None] = []
+
+    def measure(current_a: float) -> PhaseMeasurement:
+        window = threading.Thread(
+            target=lambda: read.append(safe.last_reading)
+        )
+        window.start()
+        window.join(timeout=1.0)
+        return MEASURED
+
+    drive.measure_phase.side_effect = measure
+    safe.measure_phase(2.5)
+    assert len(read) == 1
 
 
 def test_stop_from_another_thread_latches() -> None:

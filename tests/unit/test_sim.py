@@ -402,6 +402,39 @@ def test_friction_stops_the_shaft_after_disable() -> None:
     assert bench.drive.read_state().speed_rad_s == 0.0
 
 
+# Measuring the phases (decision 017)
+
+
+def test_measuring_finds_the_resistance_at_the_windings_temperature() -> None:
+    bench = make_bench(LOCKED)
+    start_s = bench.clock.now_s()
+    measured = bench.drive.measure_phase(2.5)
+    assert bench.clock.now_s() - start_s == SimMotorDrive.MEASURE_S
+    assert bench.motor.winding_c > 25.0  # 2.5 A for 3 s warms it
+    assert measured.resistance_ohm == pytest.approx(
+        bench.motor.resistance_ohm(), rel=4 * SimMotorDrive.RESISTANCE_SCATTER
+    )
+    assert measured.inductance_h == pytest.approx(
+        BOTWHEEL.phase_inductance_h, rel=4 * SimMotorDrive.INDUCTANCE_SCATTER
+    )
+    assert not bench.drive.enabled
+
+
+def test_the_measuring_current_heats_but_makes_no_torque() -> None:
+    # On the d axis: a free shaft doesn't turn, but the winding warms.
+    bench = make_bench(FREE)
+    bench.drive.measure_phase(2.5)
+    assert bench.drive.read_state().speed_rad_s == 0.0
+    assert bench.motor.winding_c > 25.0
+
+
+def test_an_enabled_drive_refuses_to_measure() -> None:
+    bench = make_bench(LOCKED)
+    bench.drive.enable()
+    with pytest.raises(RuntimeError, match="disable"):
+        bench.drive.measure_phase(2.5)
+
+
 # Heat (decision 006)
 
 

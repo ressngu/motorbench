@@ -249,6 +249,30 @@ def test_the_position_step_under_load_is_compared_with_the_free_one(
     assert "| LRI_OS, change in overshoot | +5.00 percentage points |" in sheet
 
 
+def test_the_motor_constant_comes_from_kt_and_the_resistance(
+    tmp_path: Path,
+) -> None:
+    # Km = 0.9509 / sqrt(1.5 * 0.8) = 0.8680 N*m/sqrt(W); its interval
+    # adds Kt's 0.28% and half of R's 1%.
+    save_run(tmp_path, "torque_constant", KT, minute=1)
+    assert "Motor constant" not in made_from(tmp_path)  # Kt alone
+    phase = {
+        "phase_resistance_ohm": 0.8,
+        "phase_resistance_ci95_ohm": 0.008,
+        "phase_inductance_mh": 1.7,
+        "phase_inductance_ci95_mh": 0.02,
+        "lowest_temp_c": 25.2,
+        "highest_temp_c": 25.8,
+        "calibration_current_a": 2.5,
+    }
+    save_run(tmp_path, "phase", phase, minute=2)
+    sheet = made_from(tmp_path)
+    assert "| Motor constant Km | 0.8680 ± 0.0050 | N·m/√W |" in sheet
+    assert "| Phase resistance (phase to neutral, 25 °C) |" in sheet
+    published_only = sheet.split("## Published, not measured yet")[1]
+    assert "Phase resistance" not in published_only.split("## Methods")[0]
+
+
 def test_published_values_not_measured_are_listed(tmp_path: Path) -> None:
     all_three(tmp_path)
     text = made_from(tmp_path)

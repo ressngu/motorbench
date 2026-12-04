@@ -44,6 +44,7 @@ from motorbench.interfaces import (
     Clock,
     DriveState,
     MotorDrive,
+    PhaseMeasurement,
     RunStoppedError,
     ShaftEncoder,
     TorqueSensor,
@@ -545,6 +546,18 @@ class SimMotorDrive(MotorDrive):
     POSITION_SPEED_LIMIT_RAD_S = 20.0
     """Fastest speed the position loop asks for (ODrive's vel_limit)."""
 
+    MEASURE_S = 3.0
+    """How long the simulated motor calibration takes (assumed)."""
+
+    RESISTANCE_SCATTER = 0.005
+    """Relative scatter of each resistance measurement (assumed).
+
+    ODrive publishes no repeatability for its motor calibration.
+    """
+
+    INDUCTANCE_SCATTER = 0.01
+    """Relative scatter of each inductance measurement (assumed)."""
+
     def __init__(
         self,
         motor: SimMotor,
@@ -553,6 +566,7 @@ class SimMotorDrive(MotorDrive):
         measurement: MeasurementParams,
         dt_s: float,
         temp_rng: np.random.Generator | None = None,
+        wait: Callable[[float], None] | None = None,
     ) -> None:
         """Create a disabled drive.
 
@@ -564,9 +578,12 @@ class SimMotorDrive(MotorDrive):
             dt_s: Simulation step, used to discretize the loops.
             temp_rng: Random generator for the thermistor's noise; None
                 reads the winding exactly.
+            wait: Lets simulated time pass, for the motor calibration;
+                None leaves the drive unable to measure its phases.
         """
         self._motor = motor
         self._now_s = now_s
+        self._wait = wait
         self._rng = rng
         self._temp_rng = temp_rng
         self._measurement = measurement
@@ -584,13 +601,23 @@ class SimMotorDrive(MotorDrive):
         inertia_kg_m2 = motor.shaft.inertia_kg_m2
         self._kp = bandwidth_rad_s * inertia_kg_m2 / p.kt_nm_a
         self._ki = self._kp * bandwidth_rad_s / 5.0
-        self._mode: Literal["off", "current", "velocity", "position"] = "off"
+        self._mode: Literal[
+            "off", "current", "velocity", "position", "measuring"
+        ] = "off"
         self._iq_cmd_a = 0.0
+        self._id_cmd_a = 0.0
         self._speed_cmd_rad_s = 0.0
         self._angle_cmd_rad = 0.0
         self._integral_rad = 0.0
         self.iq_a = 0.0
         """Actual q-axis current flowing in the motor."""
+        self.id_a = 0.0
+        """Actual d-axis current: only while measuring the phases."""
+
+    @property
+    def heating_current_a(self) -> float:
+        """The current's whole amplitude, which heats the winding."""
+        return math.hypot(self.iq_a, self.id_a)
 
     @property
     def enabled(self) -> bool:
@@ -676,25 +703,29 @@ class SimMotorDrive(MotorDrive):
         """Return the current the drive draws from the bus.
 
         The power into the motor, over the bus voltage: the shaft's
-        electromagnetic power, Kt * i * w, plus the copper loss,
-        1.5 * i^2 * R (decision 006). The simulated drive itself loses
-        nothing. Negative while the motor brakes and returns power;
-        zero with the drive off and the phases open.
+        electromagnetic power, Kt * i_q * w, plus the copper loss,
+        1.5 * i^2 * R, with i the whole current (decision 006). The
+        simulated drive itself loses nothing. Negative while the motor
+        brakes and returns power; zero with the drive off and the
+        phases open.
         """
         if self._mode == "off":
             return 0.0
         motor = self._motor
-        i = self.iq_a
         power_w = (
-            motor.params.kt_nm_a * i * motor.speed_rad_s
-            + 1.5 * i * i * motor.resistance_ohm()
+            motor.params.kt_nm_a * self.iq_a * motor.speed_rad_s
+            + 1.5 * self.heating_current_a**2 * motor.resistance_ohm()
         )
         return power_w / self.VBUS_V
 
     def update(self, dt_s: float) -> None:
         """Advance the current and speed loops by one step."""
+        d_target_a = 0.0
         if self._mode == "off":
             target_a = 0.0
+        elif self._mode == "measuring":
+            target_a = 0.0
+            d_target_a = self._id_cmd_a
         else:
             low_a, high_a = self.current_range_a()
             if self._mode == "current":
@@ -708,6 +739,40 @@ class SimMotorDrive(MotorDrive):
                     )
                 target_a = self._speed_loop_a(dt_s, low_a, high_a)
         self.iq_a += self._alpha * (target_a - self.iq_a)
+        self.id_a += self._alpha * (d_target_a - self.id_a)
+
+    def measure_phase(self, current_a: float) -> PhaseMeasurement:
+        """Measure the phases, as ODrive's motor calibration does.
+
+        For MEASURE_S the drive holds the current on the d axis, which
+        heats the winding but makes no torque, and the bus supplies the
+        loss. The resistance found is the winding's at the end; both
+        values carry their random scatter (decision 017).
+
+        Raises:
+            RuntimeError: If the drive is enabled, or has no clock.
+        """
+        if self._mode != "off":
+            raise RuntimeError("disable the drive before measuring")
+        if self._wait is None:
+            raise RuntimeError("the drive has no clock to measure with")
+        self._mode = "measuring"
+        self._id_cmd_a = current_a
+        try:
+            self._wait(self.MEASURE_S)
+        finally:
+            self._mode = "off"
+            self._id_cmd_a = 0.0
+        r_error, l_error = self._rng.normal(
+            0.0, (self.RESISTANCE_SCATTER, self.INDUCTANCE_SCATTER)
+        )
+        inductance_h = self._motor.params.phase_inductance_h
+        return PhaseMeasurement(
+            resistance_ohm=float(
+                self._motor.resistance_ohm() * (1.0 + r_error)
+            ),
+            inductance_h=float(inductance_h * (1.0 + l_error)),
+        )
 
     def current_range_a(self) -> tuple[float, float]:
         """Return the current the drive can hold now.
@@ -1002,6 +1067,7 @@ class SimBench:
             measurement,
             dt_s,
             temp_rng,
+            wait=self.clock.wait,
         )
         self.torque_sensor = SimTorqueSensor(sensor_rng, measurement, dt_s)
         self._machines = [(self.motor, self.drive)]
@@ -1015,6 +1081,7 @@ class SimBench:
                 absorber_rng,
                 measurement,
                 dt_s,
+                wait=self.clock.wait,
             )
             self.voltage_sensor = SimVoltageSensor(
                 voltage_rng, measurement, dt_s
@@ -1046,7 +1113,7 @@ class SimBench:
             driving_nm += motor.driving_nm(drive.iq_a)
         self.shaft.update(driving_nm, dt_s)
         for motor, drive in self._machines:
-            motor.heat(drive.iq_a, dt_s)
+            motor.heat(drive.heating_current_a, dt_s)
         now_s = self.clock.now_s()
         self.torque_sensor.record(
             now_s, self.motor.cradle_torque_nm(self.drive.iq_a)

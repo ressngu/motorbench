@@ -258,6 +258,7 @@ def build_datasheet(
     lines += notes(runs, published)
     lines += cross_checks(rows, published)
     lines += load_robustness(rows)
+    lines += motor_constant(rows)
     lines += unmeasured_table(rows, published)
     lines += ["## Methods", ""]
     for run in runs:
@@ -386,6 +387,54 @@ def load_robustness(
         f" | {(rise_load - rise) / rise:+.3f} |",
         f"| LRI_OS, change in overshoot | {over_load - over:+.2f}"
         " percentage points |",
+        "",
+    ]
+
+
+def motor_constant(
+    rows: Sequence[tuple[SavedRun, DatasheetRow]],
+) -> list[str]:
+    """Return Km, from the torque-constant test and the phase test.
+
+    Km = Kt / sqrt(1.5 R): torque over the square root of the copper
+    loss, which is 1.5 * i^2 * R for a peak phase current i (decision
+    006), so Km is the same whatever the current convention. Its
+    interval adds the relative intervals in quadrature, R's at half
+    weight, as for any product of powers (GUM, Sec. 5.1.6). Shown only
+    when both runs are here (decision 017).
+    """
+    kt = next(
+        (
+            (row.value, row.u95 or 0.0)
+            for run, row in rows
+            if run.test == "torque_constant" and row.key == "kt_nm_a"
+        ),
+        None,
+    )
+    r = next(
+        (
+            (row.value, row.u95 or 0.0)
+            for _, row in rows
+            if row.key == "phase_resistance_ohm"
+        ),
+        None,
+    )
+    if kt is None or r is None:
+        return []
+    km = kt[0] / math.sqrt(1.5 * r[0])
+    relative = math.hypot(kt[1] / kt[0], 0.5 * r[1] / r[0])
+    return [
+        "## Motor constant",
+        "",
+        "Km is the torque over the square root of the copper loss,"
+        " Kt / √(1.5 R), with Kt from the torque-constant test and R, at"
+        " 25 °C, from the phase test. Lee et al. (2019, Sec. IV-E) use"
+        " it to compare motors' thermal loss for a torque. Its interval"
+        " combines the two tests' intervals (GUM, Sec. 5.1.6).",
+        "",
+        "| Quantity | Value (± 95%) | Unit |",
+        "| --- | --- | --- |",
+        f"| Motor constant Km | {with_interval(km, km * relative)} | N·m/√W |",
         "",
     ]
 
