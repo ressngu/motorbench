@@ -164,6 +164,16 @@ Nothing is attached to the shaft. Each trial holds the shaft where it is, steps 
 
 Friction matters more in a small sine, so the bandwidth depends on the amplitude, as Lee et al. found. To compare two motors, use the same amplitude.
 
+### Inertia and friction
+
+Nothing is attached to the shaft. The speed loop holds 25 to 200 rpm in 25 rpm steps, both ways, in random order, and the motor's torque at each speed, Kt times its current, is all friction. A line through those torques gives the Coulomb friction (its step at zero speed) and the viscous friction (its slope). Then the speed loop drives a sine of 100 ± 50 rpm at 10 frequencies from 1 to 20 Hz. The part of torque over speed that leads by 90° gives the rotor's inertia. Method: Lee et al. (2019), Sec. II-B-2 and III-B-2. It takes about 6 minutes with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Torque constant | 0.01 to 10 N·m/A | 0.951 N·m/A | Turns current into torque: the published value, or better, the torque-constant test's result. The results scale with it. |
+| Trials | 2 to 10 | 3 | How many times each speed is held, and how many times the sines are swept |
+| Trial order seed | 0 to 999999 | 0 | Sets the random order of the speeds, so the same order can be run again |
+
 ## Results
 
 Each run is saved in its own folder in `runs/`, named by its start time and test, such as `runs/2026-12-03_101500_torque_constant/`. Files are written as the data arrives, so a crash keeps every finished trial.

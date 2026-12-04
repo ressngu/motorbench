@@ -60,7 +60,7 @@ Four facts point to a thermal test:
 - **Window.** The time plot shows the motor temperature, and progress counts minutes (`Progress.unit`).
 - **Simulator.** The motor drive's thermistor gets 0.1 K of noise, an assumption, from its own random stream, so the other tests' results don't change.
 
-_Corrected 2026-12-03: the first version said the frequency-response test was dropped because this cradle can't measure it. That holds for torque only. The drive's own readings measure the speed and position loops, which decision 012 adds._
+_Corrected 2026-12-03: the first version said the frequency-response test was dropped because this cradle can't measure it. That holds for torque only. The drive's own readings measure the speed and position loops, which decision 012 adds. With those 1 ms readings, decision 013 also measures drag against speed (B4) and inertia (B6) on the free shaft._
 
 ## How it will be tested, and why
 

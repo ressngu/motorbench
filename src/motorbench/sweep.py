@@ -28,6 +28,21 @@ PERIODS = 5
 SETTLE_PERIODS = 2
 """Periods left out first, while the loop settles."""
 
+PERIOD_S = 0.001
+"""Time between commands and between readings for a sine.
+
+On the rig, both go over CAN at 1 ms, with the drive's encoder
+messages set faster than their 10 ms default. Ten readings a period
+then allow sines up to 100 Hz.
+"""
+
+MIN_FIT_R2 = 0.85
+"""Smallest R² of a sine fit for its frequency to be used.
+
+By analogy with the coherence above 0.85 that Lee et al. (2019, Sec.
+II-B-2) required.
+"""
+
 
 @dataclass(frozen=True)
 class Record:
@@ -90,6 +105,20 @@ def drive(
         states.append(rig.drive.read_state())
     events.emit(DriveStates(tuple(states)))
     return Record(np.array(times), np.array(commands), tuple(states))
+
+
+def sine(
+    centre: float, amplitude: float, frequency_hz: float
+) -> Callable[[float], float]:
+    """Return a sine command, by the time from its start."""
+    w = 2.0 * math.pi * frequency_hz
+    return lambda t: centre + amplitude * math.sin(w * t)
+
+
+def ramp(start: float, target: float, rate: float) -> Callable[[float], float]:
+    """Return a command that ramps from start to target, then holds."""
+    span = target - start
+    return lambda t: start + math.copysign(min(rate * t, abs(span)), span)
 
 
 def sine_fit(
