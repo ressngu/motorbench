@@ -314,7 +314,8 @@ class SimShaft:
         Uses semi-implicit Euler: the new speed is used to move the
         angle. Static friction holds the shaft until the driving
         torque exceeds it, and friction can stop the shaft but never
-        reverse it.
+        reverse it: a step that would reverse the shaft stops it only
+        if the driving torque can't overcome static friction.
 
         Args:
             driving_nm: Every motor's electromagnetic plus cogging
@@ -333,7 +334,11 @@ class SimShaft:
         new_speed = speed + dt_s * (driving_nm - friction_nm) / (
             self.inertia_kg_m2
         )
-        if speed != 0.0 and new_speed * speed < 0.0:
+        if (
+            speed != 0.0
+            and new_speed * speed < 0.0
+            and abs(driving_nm) <= self._coulomb_nm
+        ):
             new_speed = 0.0
         self.speed_rad_s = new_speed
         self.angle_rad += dt_s * new_speed

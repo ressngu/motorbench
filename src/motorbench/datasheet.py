@@ -257,6 +257,7 @@ def build_datasheet(
     lines += measured_table(rows, published)
     lines += notes(runs, published)
     lines += cross_checks(rows, published)
+    lines += load_robustness(rows)
     lines += unmeasured_table(rows, published)
     lines += ["## Methods", ""]
     for run in runs:
@@ -348,6 +349,43 @@ def cross_checks(
         "| Quantity | Tests | Difference | E_n | Agree |",
         "| --- | --- | --- | --- | --- |",
         *lines,
+        "",
+    ]
+
+
+def load_robustness(
+    rows: Sequence[tuple[SavedRun, DatasheetRow]],
+) -> list[str]:
+    """Compare the position step under load with the free one.
+
+    Torres et al.'s Load Robustness Index (2026, Eq. 8): the change in
+    rise time as a share of the free one, and the change in overshoot
+    in percentage points. Shown only when both runs are here.
+    """
+    values = {row.key: row.value for _, row in rows}
+    free, loaded = "position_loop", "position_loop_load"
+    needed = [
+        f"{test}_{name}"
+        for test in (free, loaded)
+        for name in ("rise_time_s", "overshoot_pct")
+    ]
+    if not all(key in values for key in needed):
+        return []
+    rise, over, rise_load, over_load = (values[key] for key in needed)
+    return [
+        "## Load robustness",
+        "",
+        "Torres et al.'s Load Robustness Index (2026, Eq. 8) compares the"
+        " position step under load with the free one. Values near zero"
+        " mean the load barely changes the step; positive values mean it"
+        " slows the rise or adds overshoot.",
+        "",
+        "| Index | Value |",
+        "| --- | --- |",
+        f"| LRI_RT, change in rise time over the free rise time"
+        f" | {(rise_load - rise) / rise:+.3f} |",
+        f"| LRI_OS, change in overshoot | {over_load - over:+.2f}"
+        " percentage points |",
         "",
     ]
 

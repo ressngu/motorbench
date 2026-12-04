@@ -158,6 +158,21 @@ def test_the_step_metrics_of_a_known_response() -> None:
     assert step.value[-1] == pytest.approx(10.0)  # from the start, 2
 
 
+def test_a_step_that_ends_on_its_target_has_no_overshoot() -> None:
+    # Three encoder counts: the mean of 400 equal readings of this angle
+    # rounds just under it, so its share of the step is 1 + 4e-16.
+    target = 3 * (2.0 * math.pi / 3200)  # as the encoder gives it
+    rest_s = np.arange(0.0, 1.0, 0.001)
+    step_s = np.arange(1.0, 3.0, 0.001)
+    value = np.minimum(target, target * (step_s - 1.0) / 0.05)
+    trial = LoopTrial(
+        rest=record(rest_s, 0.0, np.zeros(rest_s.size)),
+        step=record(step_s, target, value),
+        sines=(),
+    )
+    assert step_response(trial, "speed_rad_s").overshoot_pct == 0.0
+
+
 def test_a_short_step_and_a_ripple_count_as_error_and_dss() -> None:
     # Final 1% short of the command; a ripple of +-0.05 is 1% of 10
     # peak to peak (Torres et al., Eq. 6).

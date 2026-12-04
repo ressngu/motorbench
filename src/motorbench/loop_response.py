@@ -78,6 +78,14 @@ SETTLED_SHARE = 0.02
 2% of the change, as Åström and Murray (2008, Sec. 5.3) use.
 """
 
+ROUNDING_SHARE = 1e-9
+"""Share of the step past the final value that is only rounding.
+
+A mean of identical readings can differ from them in the last bit, so
+a step that ends exactly on its target would show an overshoot of
+about 1e-14%.
+"""
+
 
 @dataclass(frozen=True)
 class LoopPlan:
@@ -1137,7 +1145,9 @@ def step_response(trial: LoopTrial, field: str) -> StepResponse:
     Torres et al. (2026, Eq. 6) do. The start is the mean of the last
     half of the rest, and the final value the mean of the last 20% of
     the hold. A response that covers less than a tenth of the step,
-    such as from a drive that isn't following, has no times.
+    such as from a drive that isn't following, has no times. A peak
+    less than ROUNDING_SHARE past the final value is the rounding of
+    the final value's mean, not overshoot.
     """
     start = float(trial.rest.command[0])
     size = float(trial.step.command[0]) - start
@@ -1156,14 +1166,13 @@ def step_response(trial: LoopTrial, field: str) -> StepResponse:
     outside = np.flatnonzero(~(np.abs(share - 1.0) <= SETTLED_SHARE))
     settled = outside[-1] + 1 if outside.size else 0
     peak = float(share.max())
+    excess = peak - 1.0 if peak - 1.0 > ROUNDING_SHARE else 0.0
     return StepResponse(
         t_s=t_s,
         value=value - start,
         size=size,
         rise_s=_first_time(t_s, share, 0.9) - _first_time(t_s, share, 0.1),
-        overshoot_pct=(
-            max(0.0, peak - 1.0) * 100.0 if math.isfinite(peak) else math.nan
-        ),
+        overshoot_pct=excess * 100.0 if math.isfinite(peak) else math.nan,
         settling_s=float(t_s[settled]) if settled < t_s.size else math.nan,
         steady_error_pct=(start + size - final) / size * 100.0,
         dss_pct=float(np.ptp(final_part)) / abs(size) * 100.0,
