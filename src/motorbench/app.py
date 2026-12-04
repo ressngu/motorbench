@@ -360,12 +360,12 @@ class MainWindow(QMainWindow):
                     self._add_record(states)
                 case TrialRow(values):
                     self._add_point(values)
-                case Progress(done, total, _):
+                case Progress(done, total, _, unit):
                     elapsed_s = time.monotonic() - self._started_s
                     self.progress.setRange(0, total)
                     self.progress.setValue(done)
                     self.progress.setFormat(
-                        progress_text(done, total, elapsed_s)
+                        progress_text(done, total, elapsed_s, unit)
                     )
                 case Finished(headline, folder):
                     self._show_status(headline)

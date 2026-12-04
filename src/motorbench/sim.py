@@ -110,8 +110,9 @@ BOTWHEEL = MotorParams(
     cogging_amplitude_nm=0.025,
     cogging_order=270,
     current_bandwidth_rad_s=1000.0,
-    # Thermal, assumed until the rig's thermal test measures them
-    # (decision 006). With these, 4.5 A settles at 100 °C.
+    # Thermal, assumed (decision 006) until the thermal test measures
+    # them on the rig (decision 011). With these, 4.5 A settles at
+    # 100 °C.
     winding_capacity_j_k=120.0,
     housing_capacity_j_k=900.0,
     winding_to_housing_k_w=0.45,
@@ -174,6 +175,8 @@ class MeasurementParams:
     torque_noise_nm: float = 0.005
     torque_offset_nm: float = 0.05
     voltage_noise_v: float = 0.05
+    # Assumed for the drive's thermistor reading; decision 011.
+    temp_noise_c: float = 0.1
     # 14 bits: two counts in each of the cogging test's angle bins
     # (decision 008).
     shaft_encoder_cpr: int = 2**14
@@ -464,6 +467,7 @@ class SimMotorDrive(MotorDrive):
         rng: np.random.Generator,
         measurement: MeasurementParams,
         dt_s: float,
+        temp_rng: np.random.Generator | None = None,
     ) -> None:
         """Create a disabled drive.
 
@@ -473,10 +477,13 @@ class SimMotorDrive(MotorDrive):
             rng: Random generator for measurement noise.
             measurement: Noise settings.
             dt_s: Simulation step, used to discretize the loops.
+            temp_rng: Random generator for the thermistor's noise; None
+                reads the winding exactly.
         """
         self._motor = motor
         self._now_s = now_s
         self._rng = rng
+        self._temp_rng = temp_rng
         self._measurement = measurement
         p = motor.params
         self._limit_a = p.peak_current_a
@@ -549,13 +556,18 @@ class SimMotorDrive(MotorDrive):
         count_rad = 2.0 * math.pi / self._motor.params.encoder_cpr
         counts = round(self._motor.angle_rad / count_rad)
         noise_a = self._rng.normal(0.0, self._measurement.current_noise_a)
+        noise_c = (
+            0.0
+            if self._temp_rng is None
+            else self._temp_rng.normal(0.0, self._measurement.temp_noise_c)
+        )
         return DriveState(
             t_s=self._now_s(),
             iq_a=self.iq_a + noise_a,
             speed_rad_s=self._motor.speed_rad_s,
             angle_rad=counts * count_rad,
             vbus_v=self.VBUS_V,
-            temp_c=self._motor.winding_c,
+            temp_c=self._motor.winding_c + noise_c,
         )
 
     def update(self, dt_s: float) -> None:
@@ -837,14 +849,19 @@ class SimBench:
             "absorber": asdict(absorber) if driven else None,
             "measurement": asdict(measurement),
         }
-        # Spawning four streams leaves the first two as they were, so
-        # the locked bench's noise, and its results, don't change.
-        drive_rng, sensor_rng, absorber_rng, voltage_rng = (
-            np.random.default_rng(seed).spawn(4)
+        # Spawning more streams leaves the first ones as they were, so
+        # earlier tests' noise, and their results, don't change.
+        drive_rng, sensor_rng, absorber_rng, voltage_rng, temp_rng = (
+            np.random.default_rng(seed).spawn(5)
         )
         self.clock = SimClock(self._step, dt_s, speed)
         self.drive = SimMotorDrive(
-            self.motor, self.clock.now_s, drive_rng, measurement, dt_s
+            self.motor,
+            self.clock.now_s,
+            drive_rng,
+            measurement,
+            dt_s,
+            temp_rng,
         )
         self.torque_sensor = SimTorqueSensor(sensor_rng, measurement, dt_s)
         self._machines = [(self.motor, self.drive)]

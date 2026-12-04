@@ -33,6 +33,7 @@ from motorbench.interfaces import DriveState
 from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
+from motorbench.thermal import ThermalTest
 from motorbench.torque_constant import (
     TorqueConstantSettings,
     TorqueConstantTest,
@@ -169,12 +170,14 @@ def test_readout_shows_display_units() -> None:
 
 def test_each_test_plots_the_reading_that_moves() -> None:
     # A locked test commands current; in a driven test the motor's
-    # drive is off, and its speed is what changes.
+    # drive is off, and its speed is what changes. The thermal test
+    # holds one current, so its temperature is what changes.
     traces = {test: reading_for(test.trace).title for test in TESTS}
     assert traces == {
         TorqueConstantTest: "Drive current",
         BackEmfTest: "Shaft speed",
         CoggingTest: "Shaft speed",
+        ThermalTest: "Motor temperature",
     }
     with pytest.raises(ValueError, match="no reading called 'torque_nm'"):
         reading_for("torque_nm")
@@ -209,6 +212,11 @@ def test_progress_gives_the_trial_and_the_time_left(
 ) -> None:
     # Decision 004: progress shows the trial and the time left.
     assert progress_text(done, total, elapsed_s) == text
+
+
+def test_a_test_that_runs_by_the_clock_counts_minutes() -> None:
+    text = progress_text(30, 90, 1800.0, "min")
+    assert text == "30 of 90 min, about 60 min left"
 
 
 QUICK_BACK_EMF = BackEmfSettings(

@@ -18,7 +18,9 @@ The testing protocol is especially motivated by the following papers:
 
 ## Status
 
-Version 0.3.0 runs three tests on a simulated ODrive BotWheel: the torque constant (locked rotor), the back-EMF constant (the absorber spins the motor) and cogging torque (the absorber turns the motor at 1 rpm, both ways). The hardware rig follows after the course, and the same tests will run on it unchanged.
+Version 0.4.0 runs four tests on a simulated ODrive BotWheel: the torque constant (locked rotor), the back-EMF constant (the absorber spins the motor), cogging torque (the absorber turns the motor at 1 rpm, both ways) and a thermal model (a constant current heats the locked motor, which then cools). The hardware rig follows after the course, and the same tests will run on it unchanged.
+
+The frequency-response test in the goal above was dropped in favour of the thermal test, because the rig's torque cradle follows only about 10 Hz ([decision 011](docs/decisions/011-thermal-test.md)).
 
 ## Running
 

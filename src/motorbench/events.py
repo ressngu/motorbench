@@ -55,11 +55,20 @@ class TrialRow:
 
 @dataclass(frozen=True)
 class Progress:
-    """How far through the test a procedure is."""
+    """How far through the test a procedure is.
+
+    Attributes:
+        done: Steps finished.
+        total: Steps in the run.
+        message: What just finished.
+        unit: What a step is, for the window: trials, or minutes for a
+            test that runs by the clock.
+    """
 
     done: int
     total: int
     message: str
+    unit: str = "trials"
 
 
 type Event = (
