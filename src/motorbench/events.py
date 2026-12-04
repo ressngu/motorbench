@@ -41,7 +41,18 @@ class AngleSamples:
 
 @dataclass(frozen=True)
 class DriveStates:
-    """Raw drive snapshots, in the order they were read."""
+    """Readings of the motor's drive, in the order they were read."""
+
+    states: tuple[DriveState, ...]
+
+
+@dataclass(frozen=True)
+class AbsorberStates:
+    """Readings of the absorber's drive, in the order they were read.
+
+    Kept apart from the motor's, so that a sink that plots the motor's
+    readings never mixes in the absorber's.
+    """
 
     states: tuple[DriveState, ...]
 
@@ -76,6 +87,7 @@ type Event = (
     | VoltageSamples
     | AngleSamples
     | DriveStates
+    | AbsorberStates
     | TrialRow
     | Progress
 )

@@ -23,6 +23,7 @@ from typing import TextIO
 
 from motorbench import __version__
 from motorbench.events import (
+    AbsorberStates,
     AngleSamples,
     DriveStates,
     Event,
@@ -94,6 +95,12 @@ class RunFolder(EventSink):
             case DriveStates(states):
                 self._append(
                     "drive_states.csv",
+                    STATE_COLUMNS,
+                    (astuple(state) for state in states),
+                )
+            case AbsorberStates(states):
+                self._append(
+                    "absorber_states.csv",
                     STATE_COLUMNS,
                     (astuple(state) for state in states),
                 )

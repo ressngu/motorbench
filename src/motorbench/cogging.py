@@ -286,7 +286,7 @@ class CoggingTest(TestProcedure[list[Pass], CoggingResult]):
         if rig.absorber is None or rig.encoder is None:
             raise ValueError("Cogging needs the absorber and the encoder.")
         s = self.settings
-        absorber = AbsorberSpeed(rig.absorber, rig, s.state_period_s)
+        absorber = AbsorberSpeed(rig.absorber, rig, s.state_period_s, events)
         absorber.drive.enable()
         passes: list[Pass] = []
         total = 2 * s.trials

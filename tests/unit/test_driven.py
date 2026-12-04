@@ -10,17 +10,20 @@ import numpy as np
 import pytest
 
 from motorbench.driven import RAMP_RAD_S2, AbsorberSpeed, rpm
+from motorbench.events import AbsorberStates, ListSink
 from motorbench.interfaces import MotorDrive, TorqueSensor
 from motorbench.procedure import Rig
 from motorbench.sim import SimClock
 
 
-def mocked() -> tuple[Mock, Mock, AbsorberSpeed]:
+def mocked() -> tuple[Mock, Mock, AbsorberSpeed, ListSink]:
     """An absorber and a motor drive on a simulated clock."""
     clock = SimClock(lambda dt_s: None, dt_s=0.01)
     absorber, motor = Mock(spec=MotorDrive), Mock(spec=MotorDrive)
     rig = Rig(drive=motor, torque=Mock(spec=TorqueSensor), clock=clock)
-    return absorber, motor, AbsorberSpeed(absorber, rig, period_s=0.1)
+    events = ListSink()
+    speed = AbsorberSpeed(absorber, rig, period_s=0.1, events=events)
+    return absorber, motor, speed, events
 
 
 def test_rpm_converts_to_rad_s() -> None:
@@ -28,7 +31,7 @@ def test_rpm_converts_to_rad_s() -> None:
 
 
 def test_ramp_changes_the_command_at_20_rad_s2_and_stops_exactly() -> None:
-    absorber, _, speed = mocked()
+    absorber, _, speed, _ = mocked()
     speed.ramp_to(rpm(200.0))
     commands = [call.args[0] for call in absorber.set_velocity.call_args_list]
     steps = np.diff([0.0, *commands])
@@ -40,8 +43,21 @@ def test_ramp_changes_the_command_at_20_rad_s2_and_stops_exactly() -> None:
 def test_hold_reads_both_drives_every_period() -> None:
     # Decision 006: the safety layer needs a reading at least every
     # 0.5 s while a drive is enabled.
-    absorber, motor, speed = mocked()
+    absorber, motor, speed, _ = mocked()
     states = speed.hold(0.5)
     assert absorber.read_state.call_count == 5
     assert motor.read_state.call_count == 5
     assert len(states) == 5  # the motor's
+
+
+def test_the_absorbers_readings_are_sent_out() -> None:
+    # Decision 005: the run folder keeps every reading of both drives.
+    absorber, _, speed, events = mocked()
+    motor_states = speed.ramp_to(rpm(20.0)) + speed.hold(0.3)
+    sent = [e for e in events.events if isinstance(e, AbsorberStates)]
+    assert len(sent) == 2  # one for the ramp, one for the hold
+    readings = [state for event in sent for state in event.states]
+    assert len(readings) == len(motor_states) == absorber.read_state.call_count
+    assert readings[0] is absorber.read_state.return_value
+    assert speed.ramp_to(rpm(20.0)) == []  # already there
+    assert len(events.events) == 2  # so nothing more is sent

@@ -229,6 +229,7 @@ Each run is saved in its own folder in `runs/`, named by its start time and test
 | `run.json` | The test, its settings, the rig, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended |
 | `trials.csv` | One row for each trial, or for each frequency of each trial in the loop tests |
 | `drive_states.csv` | Every reading of the motor's drive: time, current, speed, angle, bus voltage and temperature. The loop tests read every 1 ms, so theirs holds about 30 MB, and the speed loop under load about 60 MB. |
+| `absorber_states.csv` | Every reading of the absorber's drive, with the same columns, in the tests that couple it to the motor. In the loaded and disturbance tests its current is the load, so the file is about as large as `drive_states.csv`. |
 | `torque_samples.csv` | Every torque sample |
 | `voltage_samples.csv` | Every voltage sample (back-EMF test) |
 | `angle_samples.csv` | Every shaft-encoder sample (cogging test) |

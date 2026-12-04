@@ -18,7 +18,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from motorbench.events import DriveStates, EventSink
+from motorbench.events import AbsorberStates, DriveStates, EventSink
 from motorbench.interfaces import DriveState
 from motorbench.procedure import Rig
 
@@ -87,7 +87,7 @@ def drive(
 ) -> Record:
     """Send command(t) every period, reading the drive after each.
 
-    Every reading of the motor's drive is sent out (decision 005).
+    Every reading of both drives is sent out (decision 005).
 
     Args:
         rig: The rig; its drive and clock are used.
@@ -122,6 +122,8 @@ def drive(
         if load is not None and absorber is not None:
             loads.append(absorber.read_state())
     events.emit(DriveStates(tuple(states)))
+    if loads:
+        events.emit(AbsorberStates(tuple(loads)))
     return Record(
         np.array(times), np.array(commands), tuple(states), tuple(loads)
     )

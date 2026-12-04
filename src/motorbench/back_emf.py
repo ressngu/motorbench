@@ -262,7 +262,7 @@ class BackEmfTest(TestProcedure[list[Trial], BackEmfResult]):
         if rig.absorber is None or rig.voltage is None:
             raise ValueError("Back-EMF needs the absorber and the voltage.")
         s = self.settings
-        absorber = AbsorberSpeed(rig.absorber, rig, s.state_period_s)
+        absorber = AbsorberSpeed(rig.absorber, rig, s.state_period_s, events)
         absorber.drive.enable()
         plan = self.plan()
         trials = []

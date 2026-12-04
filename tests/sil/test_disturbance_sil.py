@@ -10,6 +10,7 @@ slides 16 to 18).
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import csv
 import math
 from dataclasses import replace
 from pathlib import Path
@@ -140,6 +141,14 @@ def test_the_runs_reach_the_datasheet(tmp_path: Path) -> None:
             limits=BOTWHEEL_LIMITS,
             absorber_limits=ABSORBER_LIMITS,
         )
+    # The torque the stiffness comes from is saved with the run.
+    (folder,) = tmp_path.glob("*_disturbance")
+    with (folder / "absorber_states.csv").open(encoding="utf-8") as file:
+        current = [float(row["iq_a"]) for row in csv.DictReader(file)]
+    with (folder / "drive_states.csv").open(encoding="utf-8") as file:
+        assert len(current) == sum(1 for _ in file) - 1  # one each period
+    amplitude_a = DisturbanceSettings().amplitude_nm / ABSORBER_KT_NM_A
+    assert max(current) == pytest.approx(amplitude_a, rel=0.05)
     sheet = write_datasheet(tmp_path, BOTWHEEL_PUBLISHED).read_text("utf-8")
     assert "| Lowest dynamic stiffness |" in sheet
     assert "## Load robustness" in sheet

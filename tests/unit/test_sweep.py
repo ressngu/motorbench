@@ -11,7 +11,7 @@ import math
 import numpy as np
 import pytest
 
-from motorbench.events import DriveStates, ListSink
+from motorbench.events import AbsorberStates, DriveStates, ListSink
 from motorbench.interfaces import DriveState
 from motorbench.procedure import Configuration
 from motorbench.sim import SimBench
@@ -134,3 +134,25 @@ def test_drive_sends_each_command_and_reads_after_it() -> None:
     (event,) = events.events
     assert isinstance(event, DriveStates)
     assert event.states == record.states
+
+
+def test_drive_sends_out_the_absorbers_readings_under_a_load() -> None:
+    rig = SimBench(configuration=Configuration.LOADED).rig()
+    assert rig.absorber is not None
+    rig.drive.enable()
+    rig.absorber.enable()
+    events = ListSink()
+    record = drive(
+        rig,
+        events,
+        rig.drive.set_velocity,
+        sine(0, 0, 1),
+        0.05,
+        0.001,
+        sine(0.0, 2.0, 10.0),
+    )
+    motor, absorber = events.events
+    assert isinstance(motor, DriveStates)
+    assert isinstance(absorber, AbsorberStates)
+    assert absorber.states == record.absorber
+    assert len(absorber.states) == len(motor.states) == 50

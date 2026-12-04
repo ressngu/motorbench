@@ -6,8 +6,8 @@ error over the whole sweep is Torres et al.'s Vibration Rejection
 Index (Eq. 9). The fitted sines of the torque and the speed also give
 the loop's dynamic stiffness at each frequency: the torque over the
 angle it causes. Its lowest value is where a disturbance moves the
-shaft most (decision 015). Every reading of the motor's drive is sent
-out as events, so the run folder keeps them (decision 005).
+shaft most (decision 015). Every reading of both drives is sent out
+as events, so the run folder keeps them (decision 005).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """

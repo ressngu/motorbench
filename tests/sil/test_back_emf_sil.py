@@ -88,6 +88,22 @@ def test_the_record_runs_until_the_shaft_is_at_rest(run: Run) -> None:
     assert abs(speeds[-1]) < 0.01 * SPEED_CAP_RAD_S
 
 
+def test_run_folder_keeps_both_drives_readings(run: Run) -> None:
+    # Decision 005: each period reads both drives, which turn one
+    # shaft, so the two files have the same times and speeds.
+    _, _, folder = run
+
+    def column(name: str, field: str) -> list[float]:
+        with (folder / name).open(encoding="utf-8") as file:
+            return [float(row[field]) for row in csv.DictReader(file)]
+
+    for field in ("t_s", "speed_rad_s"):
+        assert column("absorber_states.csv", field) == column(
+            "drive_states.csv", field
+        )
+    assert max(column("absorber_states.csv", "iq_a")) > 0.0  # it drove
+
+
 def test_run_folder_keeps_the_voltage_and_the_record(run: Run) -> None:
     _, result, folder = run
     run_json = json.loads((folder / "run.json").read_text(encoding="utf-8"))
