@@ -14,12 +14,13 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from motorbench.interfaces import RunStoppedError
+from motorbench.interfaces import HangMasses, RunStoppedError
 from motorbench.procedure import Configuration
 from motorbench.sim import (
     ABSORBER,
     BOTWHEEL,
     COPPER_COEFF_PER_K,
+    GRAVITY_M_S2,
     MeasurementParams,
     SimBench,
     SimClock,
@@ -433,6 +434,46 @@ def test_an_enabled_drive_refuses_to_measure() -> None:
     bench.drive.enable()
     with pytest.raises(RuntimeError, match="disable"):
         bench.drive.measure_phase(2.5)
+
+
+# The cradle's calibration (decision 018)
+
+
+def cradle_mean_nm(bench: SimBench) -> float:
+    """The cradle's mean reading over the last 0.5 s."""
+    bench.clock.wait(0.5)
+    return float(bench.torque_sensor.read_block(0.5).torque_nm.mean())
+
+
+def test_hung_masses_load_the_cradle() -> None:
+    bench = make_bench(FREE)
+    operator = bench.rig().operator
+    assert operator is not None
+    zero_nm = cradle_mean_nm(bench)
+    operator.carry_out(HangMasses(2.0, -0.15))
+    loaded_nm = cradle_mean_nm(bench)
+    assert loaded_nm - zero_nm == pytest.approx(2.0 * GRAVITY_M_S2 * -0.15)
+    assert bench.drive.read_state().speed_rad_s == 0.0  # the shaft is free
+
+
+def test_the_cradle_can_read_with_a_gain_and_hysteresis() -> None:
+    # Backlash: rising reads the hysteresis low, falling as high.
+    measurement = dataclasses.replace(
+        NO_NOISE, torque_gain=1.02, cradle_hysteresis_nm=0.01
+    )
+    bench = SimBench(measurement=measurement, configuration=FREE)
+    operator = bench.rig().operator
+    assert operator is not None
+    zero_nm = cradle_mean_nm(bench)  # from rest, nothing held
+    operator.carry_out(HangMasses(1.0, 0.15))
+    rising_nm = cradle_mean_nm(bench) - zero_nm
+    operator.carry_out(HangMasses(2.0, 0.15))
+    cradle_mean_nm(bench)  # let the cradle see it
+    operator.carry_out(HangMasses(1.0, 0.15))
+    falling_nm = cradle_mean_nm(bench) - zero_nm
+    torque_nm = GRAVITY_M_S2 * 0.15
+    assert rising_nm == pytest.approx(1.02 * (torque_nm - 0.01))
+    assert falling_nm == pytest.approx(1.02 * (torque_nm + 0.01))
 
 
 # Heat (decision 006)

@@ -36,12 +36,14 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QLabel,
     QMainWindow,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QVBoxLayout,
@@ -51,6 +53,7 @@ from PySide6.QtWidgets import (
 from motorbench.controller import (
     READINGS,
     TESTS,
+    AskOperator,
     Bench,
     Finished,
     RunController,
@@ -166,14 +169,32 @@ class MainWindow(QMainWindow):
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
         )
         self.form = QFormLayout()
-        settings_group = QGroupBox("Settings")
-        settings_group.setLayout(self.form)
+        self.form.setContentsMargins(0, 0, 0, 0)  # the box has its own
+        # The settings scroll when a test has more than fit, so their
+        # box never pushes the Run box down: STOP stays put whatever
+        # the test (decision 004).
+        form_widget = QWidget()
+        form_widget.setLayout(self.form)
+        settings_scroll = QScrollArea()
+        settings_scroll.setWidget(form_widget)
+        settings_scroll.setWidgetResizable(True)
+        settings_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        settings_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        settings_group = titled("Settings", settings_scroll)
         self.param_boxes: dict[str, QSpinBox | QDoubleSpinBox] = {}
         self.speed_box = QComboBox()
         for text, _ in SPEEDS:
             self.speed_box.addItem(text)
         self.start_button = QPushButton("Start")
         self.start_button.clicked.connect(self._start)
+        # A test that needs the operator, such as hanging masses, waits
+        # here; the status bar says what to do (decision 018).
+        self.continue_button = QPushButton("Continue")
+        self.continue_button.setEnabled(False)
+        self.continue_button.clicked.connect(self._continue)
+        self._asking = False
         # Lecture 19, slide 26: STOP is large, red, always enabled and
         # on a key.
         self.stop_button = QPushButton("STOP (Esc)")
@@ -190,6 +211,7 @@ class MainWindow(QMainWindow):
         run_form = QFormLayout()
         run_form.addRow("Simulation speed", self.speed_box)
         run_form.addRow(self.start_button)
+        run_form.addRow(self.continue_button)
         run_form.addRow(self.stop_button)
         run_form.addRow(self.folder_button)
         run_form.addRow(self.datasheet_button)
@@ -335,6 +357,7 @@ class MainWindow(QMainWindow):
             return
         self._clear_plots()
         self._folder = None
+        self._asking = False
         self.progress.reset()
         self._started_s = time.monotonic()
         self._show_status("Running")
@@ -343,6 +366,13 @@ class MainWindow(QMainWindow):
     def _stop(self) -> None:
         """STOP: the drive is disabled at once, then the test ends."""
         self.controller.stop()
+
+    def _continue(self) -> None:
+        """The operator has done what the status bar asked."""
+        self._asking = False
+        self.controller.continue_step()
+        self._show_status("Running")
+        self._update_controls()
 
     def _open_folder(self) -> None:
         """Open the last run's folder in the file browser."""
@@ -375,10 +405,15 @@ class MainWindow(QMainWindow):
                     self.progress.setFormat(
                         progress_text(done, total, elapsed_s, unit)
                     )
+                case AskOperator(step):
+                    self._asking = True
+                    self._show_status(step.instruction)
                 case Finished(headline, folder):
+                    self._asking = False
                     self._show_status(headline)
                     self._folder = folder
                 case Stopped(reason, folder):
+                    self._asking = False
                     self._show_status(f"Stopped: {reason}", error=True)
                     self._folder = folder
         self._show_reading()
@@ -439,6 +474,7 @@ class MainWindow(QMainWindow):
         """Allow changes only while no test is running."""
         idle = not self.controller.running
         self.start_button.setEnabled(idle)
+        self.continue_button.setEnabled(self._asking and not idle)
         self.test_box.setEnabled(idle)
         self.speed_box.setEnabled(idle)
         for box in self.param_boxes.values():

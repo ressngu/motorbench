@@ -12,16 +12,23 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import math
 import queue
 import threading
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
 from motorbench.back_emf import BackEmfTest
+from motorbench.calibration import CalibrationTest
 from motorbench.cogging import CoggingTest
 from motorbench.disturbance import DisturbanceTest
 from motorbench.events import Event, EventSink
 from motorbench.inertia_friction import InertiaFrictionTest
-from motorbench.interfaces import DriveState
+from motorbench.interfaces import (
+    DriveState,
+    Operator,
+    OperatorStep,
+    RunStoppedError,
+)
 from motorbench.loop_response import (
     LoadedPositionLoopTest,
     LoadedSpeedLoopTest,
@@ -47,6 +54,7 @@ TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (
     LoadedSpeedLoopTest,
     LoadedPositionLoopTest,
     DisturbanceTest,
+    CalibrationTest,
 )
 """The tests the window offers.
 
@@ -92,8 +100,64 @@ class Stopped:
     folder: Path | None
 
 
-type Message = Event | Finished | Stopped
-"""What ``poll()`` returns: the test's events, then how it ended."""
+@dataclass(frozen=True)
+class AskOperator:
+    """The test waits for the operator to carry out a step."""
+
+    step: OperatorStep
+
+
+type Message = Event | Finished | Stopped | AskOperator
+"""What ``poll()`` returns: the test's events and requests, then how
+it ended."""
+
+
+class _PromptingOperator(Operator):
+    """Asks through the window, then has the step done (decision 018).
+
+    The worker puts the step in the window's queue and waits for
+    Continue, checking for STOP as it waits. Then the bench's own
+    operator carries the step out: on the simulator, the simulated
+    operator hangs the masses; on the rig, the person already has.
+    """
+
+    POLL_S = 0.05
+    """How often the waiting worker checks for STOP."""
+
+    def __init__(
+        self,
+        bench_operator: Operator,
+        messages: queue.SimpleQueue[Message],
+        stopped: Callable[[], bool],
+    ) -> None:
+        """Stand between the test and the bench's operator.
+
+        Args:
+            bench_operator: Carries out each step once it's confirmed.
+            messages: The window's queue.
+            stopped: Whether the run has been stopped.
+        """
+        self._bench_operator = bench_operator
+        self._messages = messages
+        self._stopped = stopped
+        self._done = threading.Event()
+
+    def carry_out(self, step: OperatorStep) -> None:
+        """Ask the window, wait for Continue, then do the step.
+
+        Raises:
+            RunStoppedError: If the run is stopped while waiting.
+        """
+        self._done.clear()
+        self._messages.put(AskOperator(step))
+        while not self._done.wait(self.POLL_S):
+            if self._stopped():
+                raise RunStoppedError
+        self._bench_operator.carry_out(step)
+
+    def answer(self) -> None:
+        """The operator pressed Continue."""
+        self._done.set()
 
 
 class _QueueSink(EventSink):
@@ -130,6 +194,7 @@ class RunController:
         self._messages: queue.SimpleQueue[Message] = queue.SimpleQueue()
         self._run: Run[Any, Any] | None = None
         self._thread: threading.Thread | None = None
+        self._operator: _PromptingOperator | None = None
 
     @property
     def root(self) -> Path:
@@ -151,9 +216,16 @@ class RunController:
         """
         if self.running:
             raise RuntimeError("a test is already running")
+        rig = bench.rig()
+        self._operator = None
+        if rig.operator is not None:
+            self._operator = _PromptingOperator(
+                rig.operator, self._messages, self._stopped
+            )
+            rig = replace(rig, operator=self._operator)
         run = Run(
             procedure,
-            bench.rig(),
+            rig,
             self._root,
             rig_info=bench.describe(),
             limits=self._limits,
@@ -170,6 +242,15 @@ class RunController:
         """Stop the test at once: the drive first, then the worker."""
         if self._run is not None:
             self._run.stop(reason)
+
+    def continue_step(self) -> None:
+        """Tell the test the operator has done the step it asked for."""
+        if self._operator is not None:
+            self._operator.answer()
+
+    def _stopped(self) -> bool:
+        """Whether the current run has been stopped."""
+        return self._run is not None and self._run.latch.reason is not None
 
     def poll(self) -> list[Message]:
         """Return every message queued since the last poll."""

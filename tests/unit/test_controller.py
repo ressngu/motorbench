@@ -16,9 +16,11 @@ from typing import Any
 import pytest
 
 from motorbench.back_emf import BackEmfSettings, BackEmfTest
+from motorbench.calibration import CalibrationSettings, CalibrationTest
 from motorbench.cogging import CoggingSettings, CoggingTest
 from motorbench.controller import (
     TESTS,
+    AskOperator,
     Finished,
     Message,
     RunController,
@@ -133,6 +135,68 @@ def test_an_error_in_a_test_is_reported(controller: RunController) -> None:
     assert end.reason == "error: RuntimeError('sensor unplugged')"
 
 
+TINY_CALIBRATION = CalibrationSettings(
+    steps=2, preloads=0, settle_s=1.0, record_s=1.0, top_mass_kg=1.0
+)
+"""Ten readings and eight steps for the operator."""
+
+
+def answer_until_end(
+    controller: RunController,
+) -> tuple[list[AskOperator], Finished | Stopped]:
+    """Press Continue for each step asked, until the run ends."""
+    asked: list[AskOperator] = []
+    deadline_s = time.monotonic() + 20.0
+    while time.monotonic() < deadline_s:
+        for message in controller.poll():
+            if isinstance(message, AskOperator):
+                asked.append(message)
+                controller.continue_step()
+            elif isinstance(message, Finished | Stopped):
+                return asked, message
+        time.sleep(0.005)
+    raise AssertionError("the run didn't end")
+
+
+def test_a_step_waits_for_continue(controller: RunController) -> None:
+    # Decision 018: the worker waits; the simulated operator hangs the
+    # masses only once Continue is pressed.
+    controller.start(
+        CalibrationTest(TINY_CALIBRATION),
+        SimBench(configuration=Configuration.FREE),
+    )
+    asked, end = answer_until_end(controller)
+    assert isinstance(end, Finished), end
+    assert end.headline.startswith("Sensitivity")
+    assert [a.step.mass_kg for a in asked] == [0.5, 1.0, 0.5, 0.0] * 4
+
+
+def test_stop_ends_a_test_waiting_for_the_operator(
+    controller: RunController,
+) -> None:
+    controller.start(
+        CalibrationTest(TINY_CALIBRATION),
+        SimBench(configuration=Configuration.FREE),
+    )
+    deadline_s = time.monotonic() + 5.0
+    while not any(isinstance(m, AskOperator) for m in controller.poll()):
+        assert time.monotonic() < deadline_s
+        time.sleep(0.005)
+    controller.stop()
+    _, end = wait_for_end(controller)
+    assert end == Stopped("STOP pressed", end.folder)
+
+
+def test_continue_with_nothing_asked_does_nothing(
+    controller: RunController,
+) -> None:
+    controller.continue_step()  # no run yet
+    controller.start(TorqueConstantTest(QUICK), SimBench())
+    controller.continue_step()  # a test that asks nothing
+    _, end = wait_for_end(controller)
+    assert isinstance(end, Finished)
+
+
 def test_latest_reading_is_what_the_safety_layer_saw(
     controller: RunController,
 ) -> None:
@@ -196,6 +260,7 @@ def test_each_test_plots_the_reading_that_moves() -> None:
         LoadedSpeedLoopTest: "Shaft speed",
         LoadedPositionLoopTest: "Shaft speed",
         DisturbanceTest: "Shaft speed",
+        CalibrationTest: "Motor temperature",
     }
     with pytest.raises(ValueError, match="no reading called 'torque_nm'"):
         reading_for("torque_nm")

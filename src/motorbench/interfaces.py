@@ -245,3 +245,50 @@ class Clock(ABC):
             RunStoppedError: If a stop was requested before or while
                 waiting.
         """
+
+
+@dataclass(frozen=True)
+class HangMasses:
+    """Hang masses on the cradle's calibration arm (decision 018).
+
+    Attributes:
+        mass_kg: The total mass to leave hanging; 0 takes all of it off.
+        arm_m: The lever arm from the motor's axis to the hanger.
+            Positive on the arm that turns the cradle the way positive
+            torque does, negative on the other.
+    """
+
+    mass_kg: float
+    arm_m: float
+
+    @property
+    def instruction(self) -> str:
+        """The step in the operator's words."""
+        if self.mass_kg == 0.0:
+            return "Take every mass off the arm, then press Continue."
+        side = "positive" if self.arm_m > 0.0 else "negative"
+        return (
+            f"Hang {self.mass_kg:g} kg in all on the {side} arm,"
+            f" {abs(self.arm_m) * 1e3:g} mm from the axis, then press"
+            " Continue."
+        )
+
+
+type OperatorStep = HangMasses
+"""Every step a test can ask the operator for."""
+
+
+class Operator(ABC):
+    """The person at the rig, for steps only a person can do.
+
+    On the rig, the window shows the step and waits for Continue; in
+    the simulator, a simulated operator carries it out (decision 018).
+    """
+
+    @abstractmethod
+    def carry_out(self, step: OperatorStep) -> None:
+        """Have the step done, and return once it is.
+
+        Raises:
+            RunStoppedError: If the run is stopped first.
+        """

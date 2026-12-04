@@ -32,6 +32,7 @@ The window works from top to bottom on the left, in the order you work: choose a
 +-- Run ----------------------------+  +-- Drive current or Shaft speed ----+
 | Simulation speed  [10x        v]  |  | the test's reading against time    |
 | [Start]                           |  |                                    |
+| [Continue]                        |  |                                    |
 | [#######   STOP (Esc)   #######]  |  |                                    |
 | [Open results folder]             |  |                                    |
 | [Make datasheet]                  |  |                                    |
@@ -42,11 +43,11 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 | Part | What it shows |
 | --- | --- |
 | Test | The test, with one line on its method and the paper it comes from |
-| Settings | The test's settings, each with its limits beside its name |
-| Run | The simulation speed, Start, STOP, the last run's folder and the datasheet |
+| Settings | The test's settings, each with its limits beside its name; they scroll if there are more than fit |
+| Run | The simulation speed, Start, Continue, STOP, the last run's folder and the datasheet |
 | Live readings | The motor drive's latest current, speed, bus voltage and temperature |
 | Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale |
-| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, motor temperature for the thermal test, and shaft speed for the others |
+| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, motor temperature for the thermal, phase and calibration tests, and shaft speed for the others |
 | Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows how far the test is, in trials, minutes or points (a step or a frequency), and the time left |
 
 ## Run a test
@@ -57,6 +58,8 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 4. Press Start. The settings are locked until the test ends.
 5. Watch the readings, the plots and the progress bar. When the test ends, the status bar shows the result, such as `Kt = 0.9508 ± 0.0002 N·m/A (95%), R² = 1.00000` from the simulator.
 6. Press "Open results folder" to see everything the run saved.
+
+Some tests need you to do something at the rig, such as hang masses for the cradle calibration. The test then waits: the status bar says what to do, and Continue lights up. Do it, then press Continue. STOP works while the test waits. On the simulated bench, the simulator does the step once you press Continue.
 
 If a setting is refused, the status bar says why in red, and nothing starts.
 
@@ -231,6 +234,22 @@ The absorber is coupled to the motor and adds a sine torque while the motor's po
 
 The VRI grows with the torque, so compare runs made with the same amplitude.
 
+### Cradle calibration
+
+Nothing is attached to the shaft, and both drives stay off. Fix the calibration arm to the cradle, and hang the masses where the status bar asks, pressing Continue after each. The test hangs the top mass and takes it off three times, then runs two series on each side of the arm: up in equal steps to the top mass, and back down. It reads the cradle after each step settles. The sensitivity is the slope of the cradle's zeroed readings against the masses' torque. The zero error, repeatability, reversibility and fit error then give the calibration's expanded uncertainty W, as DIN 51309 combines them, with the masses' own tolerances. The cradle should be at a steady temperature: the summary gives the range the motor's thermistor read, and EURAMET asks for ±1 °C. Method: EURAMET cg-14 and DIN 51309. It takes about 15 minutes with the defaults, not counting the time to hang the masses.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Arm length | 50 to 500 mm | 150 mm | From the motor's axis to where the masses hang |
+| Top mass | 0.1 to 20 kg | 5 kg | The most hung at once; 5 kg at 150 mm is 7.4 N·m |
+| Steps | 2 to 10 | 5 | Equal steps up to the top mass; EURAMET asks for 5 or more |
+| Preloads | 0 to 5 | 3 | Times the top mass is hung and taken off first; EURAMET asks for 3 |
+| Settling time | 1 to 60 s | 10 s | Time after each change before reading |
+| Recording time | 1 to 30 s | 5 s | Time averaged for each reading |
+| Local gravity | 9.7 to 9.9 m/s² | 9.81 m/s² | Gravity where the rig is |
+| Mass tolerance | 0 to 1 % | 0.005 % | The masses' tolerance, such as OIML class M1's |
+| Arm tolerance | 0 to 5 mm | 0.1 mm | How far the arm's length may be off |
+
 ## Results
 
 Each run is saved in its own folder in `runs/`, named by its start time and test, such as `runs/2026-12-03_101500_torque_constant/`. Files are written as the data arrives, so a crash keeps every finished trial.
@@ -281,6 +300,8 @@ uv run python scripts/kt_demo.py
 ## References
 
 - Lee, U. H., Pan, C.-W., & Rouse, E. J. (2019). Empirical characterization of a high-performance exterior-rotor type brushless DC motor and drive. *IEEE/RSJ IROS*, 8018–8025.
+- EURAMET (2007). Guidelines on the calibration of static torque measuring devices, cg-14 v.01.
+- Weidinger, P., et al. (2023). Report describing the calibration of the 5 MN·m torque transfer standard (EMPIR 19ENG08 WindEFCY, deliverable D3). Sec. 2.3, Sec. 3.2.2 (DIN 51309).
 - ODrive Robotics. Motor calibration parameters. https://docs.odriverobotics.com/v/latest/articles/motor-parameters.html
 - Lee, U. H., et al. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080.
 - Torres Rodríguez, I. J., et al. (2026). Toward reproducible actuator characterization: a comprehensive framework for robotics applications. *Actuators*, 15(6), 301.

@@ -43,7 +43,9 @@ from motorbench.interfaces import (
     AngleSeries,
     Clock,
     DriveState,
+    HangMasses,
     MotorDrive,
+    Operator,
     PhaseMeasurement,
     RunStoppedError,
     ShaftEncoder,
@@ -184,6 +186,10 @@ class MeasurementParams:
     shaft_encoder_cpr: int = 2**14
     buffer_s: float = 60.0
     tare_window_s: float = 0.5
+    # The cradle's calibration errors (decision 018): none by default,
+    # so the other tests' results don't change.
+    torque_gain: float = 1.0
+    cradle_hysteresis_nm: float = 0.0
 
 
 DEFAULT_MEASUREMENT = MeasurementParams()
@@ -877,12 +883,26 @@ class SimTorqueSensor(TorqueSensor):
         self._measurement = measurement
         self._buffer = SampleBuffer(measurement.buffer_s, dt_s)
         self._zero_nm = 0.0
+        self._held_nm = 0.0
 
     def record(self, t_s: float, torque_nm: float) -> None:
-        """Take one sample of the true torque, with offset and noise."""
+        """Take one sample of the true torque, as the cradle reads it.
+
+        The cradle's friction holds its reading within the hysteresis
+        of the torque, as backlash does, so a rising torque reads low
+        and a falling one high. Then the gain, the offset and the
+        noise.
+        """
         m = self._measurement
+        band_nm = m.cradle_hysteresis_nm
+        self._held_nm = min(
+            max(self._held_nm, torque_nm - band_nm), torque_nm + band_nm
+        )
         noise_nm = self._rng.normal(0.0, m.torque_noise_nm)
-        self._buffer.add(t_s, torque_nm + m.torque_offset_nm + noise_nm)
+        self._buffer.add(
+            t_s,
+            m.torque_gain * self._held_nm + m.torque_offset_nm + noise_nm,
+        )
 
     def tare(self) -> None:
         """Zero the sensor using the last ``tare_window_s`` of samples.
@@ -1070,6 +1090,8 @@ class SimBench:
             wait=self.clock.wait,
         )
         self.torque_sensor = SimTorqueSensor(sensor_rng, measurement, dt_s)
+        self.hung_torque_nm = 0.0
+        """Torque from masses on the cradle's calibration arm."""
         self._machines = [(self.motor, self.drive)]
         self.absorber_drive: SimMotorDrive | None = None
         self.voltage_sensor: SimVoltageSensor | None = None
@@ -1099,6 +1121,7 @@ class SimBench:
             absorber=self.absorber_drive,
             voltage=self.voltage_sensor,
             encoder=self.shaft_encoder,
+            operator=SimOperator(self),
         )
 
     def describe(self) -> dict[str, object]:
@@ -1116,7 +1139,8 @@ class SimBench:
             motor.heat(drive.heating_current_a, dt_s)
         now_s = self.clock.now_s()
         self.torque_sensor.record(
-            now_s, self.motor.cradle_torque_nm(self.drive.iq_a)
+            now_s,
+            self.motor.cradle_torque_nm(self.drive.iq_a) + self.hung_torque_nm,
         )
         if self.voltage_sensor is not None:
             # With the drive on, the phases carry its switching voltage,
@@ -1127,3 +1151,23 @@ class SimBench:
             self.voltage_sensor.record(now_s, voltage_v)
         if self.shaft_encoder is not None:
             self.shaft_encoder.record(now_s, self.shaft.angle_rad)
+
+
+GRAVITY_M_S2 = 9.81
+"""Local gravity at the simulated rig, in Vancouver (decision 018)."""
+
+
+class SimOperator(Operator):
+    """The simulated person at the rig: does each step at once."""
+
+    def __init__(self, bench: SimBench) -> None:
+        """Stand at a simulated bench.
+
+        Args:
+            bench: The bench whose cradle the masses hang from.
+        """
+        self._bench = bench
+
+    def carry_out(self, step: HangMasses) -> None:
+        """Hang the masses: weight times arm loads the cradle."""
+        self._bench.hung_torque_nm = step.mass_kg * GRAVITY_M_S2 * step.arm_m
