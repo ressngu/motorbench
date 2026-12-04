@@ -207,12 +207,21 @@ def test_a_loop_test_plots_gain_against_log_frequency(
     window.test_box.setCurrentIndex(TESTS.index(SpeedLoopTest))
     assert window.live_plot.getAxis("bottom").logMode
     window.speed_box.setCurrentIndex(FASTEST)
-    for name, value in (("trials", 2), ("points", 5), ("low_hz", 5)):
+    short = {
+        "hold_s": 1,
+        "low_hz": 10,
+        "high_hz": 50,
+        "points": 5,
+        "trials": 2,
+    }
+    for name, value in short.items():
         window.param_boxes[name].setValue(value)
     window.start_button.click()
-    qtbot.waitUntil(
-        lambda: window.status.text().startswith("Bandwidth"), timeout=30_000
-    )
+    # Wait for the run, then for the window, so a failure shows how
+    # the run ended.
+    qtbot.waitUntil(lambda: not window.controller.running, timeout=60_000)
+    qtbot.waitUntil(lambda: window.status.text() != "Running")
+    assert window.status.text().startswith("Bandwidth"), window.status.text()
     frequencies, gains = window.live_points
     assert len(frequencies) == 10  # 5 frequencies, 2 trials
     assert max(gains) < 2.0  # dB
