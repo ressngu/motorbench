@@ -1,0 +1,581 @@
+"""Efficiency map and torque-speed envelope (decision 020).
+
+In the loaded configuration the absorber holds each of a set of speeds
+while the motor's drive ramps its current to each of a set of levels,
+as Hsieh et al. (2023, Sec. 2.2) map a motor: the driving machine
+holds the speed, and the motor under test is current-controlled. The
+output power is the cradle's torque times the speed (their Eq. 3), and
+the input power is the bus voltage times the bus current (Eq. 2), so
+the efficiency is the motor's and its drive's together. Where the drive
+can't reach the current it is asked for, its voltage limit sets the
+envelope. The nominal speed is where that limit cuts the continuous
+current: the rated working point, in maxon's terms. Every reading is
+sent out as events, so the run folder keeps them (decision 005).
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import itertools
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Self
+
+import numpy as np
+from matplotlib.figure import Figure
+from matplotlib.tri import Triangulation
+
+from motorbench.driven import AbsorberSpeed, rpm
+from motorbench.events import (
+    DriveStates,
+    EventSink,
+    Progress,
+    TorqueSamples,
+    TrialRow,
+)
+from motorbench.interfaces import DriveState, TorqueSeries
+from motorbench.params import (
+    ParamField,
+    check_params,
+    param,
+    param_fields,
+    with_params,
+)
+from motorbench.procedure import (
+    Configuration,
+    DatasheetRow,
+    LivePlot,
+    Rig,
+    TestProcedure,
+)
+
+STATE_PERIOD_S = 0.01
+"""Time between commands and readings.
+
+The drive sends its bus current every 10 ms on the rig (decision 016).
+"""
+
+CURRENT_RAMP_A_S = 10.0
+"""How fast the motor's current command changes.
+
+Stepped by 6 A at 20 rpm, the simulated shaft swings to 8.7 times the
+held speed before the absorber's speed loop catches it; ramped at
+10 A/s, to 2.4 times. Lee et al. (2019, Sec. II-A) ramp their drive
+over 1 s too.
+"""
+
+TARE_WAIT_S = 1.0
+"""Time to collect torque samples, both drives off, before taring."""
+
+SATURATED = 0.98
+"""Share of the command below which a point's current is held down.
+
+Such a point is on the envelope: the drive's voltage limit held it.
+"""
+
+MIN_INPUT_W = 1.0
+"""Bus power below which a point gets no efficiency.
+
+Dividing by almost nothing would magnify the noise.
+"""
+
+
+@dataclass(frozen=True)
+class EfficiencyMapSettings:
+    """Test settings. The defaults follow decision 020.
+
+    Attributes:
+        low_speed_rpm: The lowest speed held.
+        high_speed_rpm: The highest; below the no-load speed, 244 rpm
+            on a 36 V bus, or the motor can only brake.
+        speed_step_rpm: Between speeds.
+        current_step_a: Between currents, from one step up.
+        top_current_a: The largest current asked for. The absorber
+            must hold its torque: 6 A is 5.7 N·m, within its 7.17 N·m
+            peak.
+        continuous_current_a: The motor's continuous current, which
+            sets the nominal point: ODrive's 5 A for the BotWheel.
+        settle_s: Time at each current before recording.
+        record_s: Time averaged for each point.
+        rest_s: Time at zero current after each point, so the
+            absorber's I²t and the winding recover.
+    """
+
+    low_speed_rpm: float = param(
+        20.0, label="Lowest speed", unit="rpm", low=5.0, high=250.0
+    )
+    high_speed_rpm: float = param(
+        240.0, label="Highest speed", unit="rpm", low=5.0, high=260.0
+    )
+    speed_step_rpm: float = param(
+        20.0, label="Speed step", unit="rpm", low=5.0, high=100.0
+    )
+    current_step_a: float = param(
+        1.0, label="Current step", unit="A", low=0.1, high=5.0
+    )
+    top_current_a: float = param(
+        6.0, label="Top current", unit="A", low=0.5, high=15.0
+    )
+    # ODrive's published BotWheel value (decision 009).
+    continuous_current_a: float = param(
+        5.0, label="Continuous current", unit="A", low=0.5, high=15.0
+    )
+    settle_s: float = param(
+        0.5, label="Settling time", unit="s", low=0.1, high=10.0
+    )
+    record_s: float = param(
+        1.0, label="Recording time", unit="s", low=0.2, high=10.0
+    )
+    rest_s: float = param(
+        4.0, label="Rest between points", unit="s", low=0.0, high=60.0
+    )
+
+    def __post_init__(self) -> None:
+        """Check the settings before anything runs.
+
+        Raises:
+            ValueError: If a parameter is outside its limits, or the
+                highest speed is below the lowest.
+        """
+        check_params(self)
+        if self.high_speed_rpm < self.low_speed_rpm:
+            raise ValueError("The highest speed must not be below the lowest.")
+
+    def speeds_rad_s(self) -> list[float]:
+        """Return the speeds held, lowest first."""
+        span = self.high_speed_rpm - self.low_speed_rpm
+        count = math.floor(span / self.speed_step_rpm + 1e-9) + 1
+        return [
+            rpm(self.low_speed_rpm + k * self.speed_step_rpm)
+            for k in range(count)
+        ]
+
+    def currents_a(self) -> list[float]:
+        """Return the currents asked for at each speed, lowest first.
+
+        Whole steps up to the top current, and the top current itself.
+        """
+        count = math.floor(self.top_current_a / self.current_step_a + 1e-9)
+        levels = [self.current_step_a * k for k in range(1, count + 1)]
+        if not levels or levels[-1] < self.top_current_a - 1e-9:
+            levels.append(self.top_current_a)
+        return levels
+
+
+DEFAULT_SETTINGS = EfficiencyMapSettings()
+"""The protocol of decision 020."""
+
+
+@dataclass(frozen=True)
+class MapPoint:
+    """One point of the map, averaged over its recording.
+
+    Attributes:
+        command_rad_s: The speed the absorber held.
+        command_a: The current the motor's drive was asked for.
+        speed_rad_s: The mean speed the motor's drive read.
+        iq_a: The mean current it reached.
+        torque_nm: The cradle's mean torque: the shaft's output.
+        input_w: Mean bus voltage times bus current.
+        output_w: Torque times speed.
+        temp_c: The winding's temperature at the end.
+    """
+
+    command_rad_s: float
+    command_a: float
+    speed_rad_s: float
+    iq_a: float
+    torque_nm: float
+    input_w: float
+    output_w: float
+    temp_c: float
+
+    @property
+    def efficiency(self) -> float:
+        """Output over input, or NaN below ``MIN_INPUT_W``."""
+        if self.input_w < MIN_INPUT_W:
+            return math.nan
+        return self.output_w / self.input_w
+
+    @property
+    def saturated(self) -> bool:
+        """Whether the voltage limit held the current down."""
+        return self.iq_a < SATURATED * self.command_a
+
+    def row(self) -> dict[str, float]:
+        """Return the point as a row of ``trials.csv``."""
+        return {
+            **asdict(self),
+            "efficiency_pct": 100.0 * self.efficiency,
+            "saturated": float(self.saturated),
+        }
+
+
+def measure_point(
+    command_rad_s: float,
+    command_a: float,
+    states: Sequence[DriveState],
+    torque: TorqueSeries,
+) -> MapPoint:
+    """Average one point's readings: Hsieh et al.'s Eqs. 2 and 3.
+
+    Args:
+        command_rad_s: The speed held.
+        command_a: The current asked for.
+        states: The motor's drive's readings over the recording.
+        torque: The cradle's samples over the recording.
+    """
+    speed = float(np.mean([s.speed_rad_s for s in states]))
+    torque_nm = float(np.mean(torque.torque_nm))
+    return MapPoint(
+        command_rad_s=command_rad_s,
+        command_a=command_a,
+        speed_rad_s=speed,
+        iq_a=float(np.mean([s.iq_a for s in states])),
+        torque_nm=torque_nm,
+        input_w=float(np.mean([s.vbus_v * s.ibus_a for s in states])),
+        output_w=torque_nm * speed,
+        temp_c=states[-1].temp_c,
+    )
+
+
+@dataclass(frozen=True)
+class EfficiencyMapRun:
+    """Everything the map recorded.
+
+    Attributes:
+        points: Each point, in the order run.
+        continuous_current_a: The motor's continuous current.
+    """
+
+    points: tuple[MapPoint, ...]
+    continuous_current_a: float
+
+
+@dataclass(frozen=True)
+class EfficiencyMapResult:
+    """The map, its envelope and its nominal point.
+
+    Attributes:
+        points: Every point.
+        envelope: At each speed, the point at the top current.
+        continuous_current_a: The motor's continuous current.
+        nominal_speed_rad_s: Where the envelope's current falls to the
+            continuous current; NaN if it doesn't within the map.
+        nominal_torque_nm: The torque there; NaN likewise.
+        peak: The point of highest efficiency, or None.
+        temp_range_c: Highest less lowest temperature at the points.
+    """
+
+    points: tuple[MapPoint, ...]
+    envelope: tuple[MapPoint, ...]
+    continuous_current_a: float
+    nominal_speed_rad_s: float
+    nominal_torque_nm: float
+    peak: MapPoint | None
+    temp_range_c: float
+
+
+class EfficiencyMapTest(TestProcedure[EfficiencyMapRun, EfficiencyMapResult]):
+    """Map the efficiency, the envelope and the nominal speed."""
+
+    name = "efficiency_map"
+    title = "Efficiency map and envelope"
+    method = (
+        "Loaded: the absorber holds each speed while the motor's current"
+        " steps up; efficiency is the cradle's torque times speed over"
+        " bus voltage times bus current, and the voltage limit gives the"
+        " envelope and the nominal speed (Hsieh et al. 2023, Sec. 2.2,"
+        " Eqs. 2-3; Lee et al. 2019, Sec. II-A)"
+    )
+    live_plot = LivePlot(
+        x="speed_rad_s",
+        y="torque_nm",
+        x_label="Speed (rpm)",
+        y_label="Torque (N·m)",
+        x_scale=1.0 / rpm(1.0),
+    )
+    configuration = Configuration.LOADED
+    calibrated_cradle = True
+
+    def __init__(
+        self, settings: EfficiencyMapSettings = DEFAULT_SETTINGS
+    ) -> None:
+        """Create the test.
+
+        Args:
+            settings: Test settings; decision 020's protocol by default.
+        """
+        self.settings = settings
+
+    @classmethod
+    def params(cls) -> list[ParamField]:
+        """Return the window's settings, at decision 020's values."""
+        return param_fields(DEFAULT_SETTINGS)
+
+    @classmethod
+    def from_params(cls, values: Mapping[str, float]) -> Self:
+        """Make the test from the window's values."""
+        return cls(with_params(DEFAULT_SETTINGS, values))
+
+    def settings_dict(self) -> dict[str, object]:
+        """Return the settings, for the run's record."""
+        return asdict(self.settings)
+
+    def execute(self, rig: Rig, events: EventSink) -> EfficiencyMapRun:
+        """Hold each speed, and ramp the current to each level there.
+
+        The cradle is tared with both drives off. At each point the
+        current ramps up, settles and is recorded, then ramps back to
+        zero for the rest. Both drives are read every 10 ms throughout.
+
+        Raises:
+            ValueError: If the rig has no absorber; ``check_rig``
+                refuses that first.
+        """
+        if rig.absorber is None:  # check_rig makes this unreachable
+            raise ValueError("The efficiency map needs the absorber.")
+        s = self.settings
+        speeds, currents = s.speeds_rad_s(), s.currents_a()
+        total = len(speeds) * len(currents)
+        rig.clock.wait(TARE_WAIT_S)
+        rig.torque.tare()
+        absorber = AbsorberSpeed(rig.absorber, rig, STATE_PERIOD_S, events)
+        absorber.drive.enable()
+        rig.drive.enable()
+        rig.drive.set_current(0.0)
+        points: list[MapPoint] = []
+        for speed in speeds:
+            states = absorber.ramp_to(speed) + absorber.hold(s.settle_s)
+            events.emit(DriveStates(tuple(states)))
+            for current in currents:
+                states = absorber.ramp_motor_current(current, CURRENT_RAMP_A_S)
+                states += absorber.hold(s.settle_s)
+                recorded = absorber.hold(s.record_s)
+                torque = rig.torque.read_block(s.record_s)
+                events.emit(TorqueSamples(torque))
+                after = absorber.ramp_motor_current(0.0, CURRENT_RAMP_A_S)
+                after += absorber.hold(s.rest_s)
+                events.emit(DriveStates((*states, *recorded, *after)))
+                point = measure_point(speed, current, recorded, torque)
+                points.append(point)
+                events.emit(TrialRow(point.row()))
+                message = f"{speed / rpm(1.0):.0f} rpm, {current:.3g} A"
+                events.emit(Progress(len(points), total, message, "points"))
+        events.emit(DriveStates(tuple(absorber.ramp_to(0.0))))
+        return EfficiencyMapRun(tuple(points), s.continuous_current_a)
+
+    def analyze(self, data: EfficiencyMapRun) -> EfficiencyMapResult:
+        """Find the envelope, the nominal point and the peak."""
+        return analyze_map(data)
+
+    def summary(self, result: EfficiencyMapResult) -> dict[str, float]:
+        """Return the nominal point, the peak efficiency and the extent.
+
+        A value the map doesn't reach is left out.
+        """
+        r = result
+        summary = {
+            "points": float(len(r.points)),
+            "envelope_points": float(sum(p.saturated for p in r.points)),
+            "top_torque_nm": max(p.torque_nm for p in r.points),
+            "temp_range_c": r.temp_range_c,
+        }
+        if math.isfinite(r.nominal_speed_rad_s):
+            summary["nominal_speed_rpm"] = r.nominal_speed_rad_s / rpm(1.0)
+            summary["nominal_torque_nm"] = r.nominal_torque_nm
+        if r.peak is not None:
+            summary["peak_efficiency_pct"] = 100.0 * r.peak.efficiency
+            summary["peak_efficiency_speed_rpm"] = r.peak.speed_rad_s / rpm(
+                1.0
+            )
+            summary["peak_efficiency_torque_nm"] = r.peak.torque_nm
+        return summary
+
+    @classmethod
+    def datasheet_rows(
+        cls, summary: Mapping[str, float]
+    ) -> list[DatasheetRow]:
+        """Return the nominal point and peak efficiency, if found."""
+        rows = []
+        if "nominal_speed_rpm" in summary:
+            rows += [
+                DatasheetRow(
+                    "nominal_speed_rpm",
+                    "Nominal speed (continuous current at the voltage limit)",
+                    summary["nominal_speed_rpm"],
+                    "rpm",
+                ),
+                DatasheetRow(
+                    "nominal_torque_nm",
+                    "Torque at the nominal speed",
+                    summary["nominal_torque_nm"],
+                    "N·m",
+                    from_cradle=True,
+                ),
+            ]
+        if "peak_efficiency_pct" in summary:
+            speed = summary["peak_efficiency_speed_rpm"]
+            torque = summary["peak_efficiency_torque_nm"]
+            rows.append(
+                DatasheetRow(
+                    "peak_efficiency_pct",
+                    f"Peak efficiency, motor and drive ({speed:.0f} rpm,"
+                    f" {torque:.2f} N·m)",
+                    summary["peak_efficiency_pct"],
+                    "%",
+                    from_cradle=True,
+                )
+            )
+        return rows
+
+    def headline(self, result: EfficiencyMapResult) -> str:
+        """Return the nominal point and the peak efficiency."""
+        r = result
+        if math.isfinite(r.nominal_speed_rad_s):
+            nominal = (
+                f"Nominal speed {r.nominal_speed_rad_s / rpm(1.0):.0f} rpm"
+                f" at {r.nominal_torque_nm:.2f} N·m"
+            )
+        else:
+            nominal = "No nominal speed within the map"
+        if r.peak is None:
+            return nominal
+        return (
+            f"{nominal}; peak efficiency {100.0 * r.peak.efficiency:.1f}%"
+            f" at {r.peak.speed_rad_s / rpm(1.0):.0f} rpm and"
+            f" {r.peak.torque_nm:.2f} N·m"
+        )
+
+    def plot(self, result: EfficiencyMapResult, path: Path) -> None:
+        """Save the map, its envelope and the envelope's current."""
+        plot_efficiency_map(result, path)
+
+
+def analyze_map(run: EfficiencyMapRun) -> EfficiencyMapResult:
+    """Find the envelope, the nominal point and the peak efficiency.
+
+    At each speed the envelope is the point at the top current. The
+    nominal speed is where the envelope's current falls through the
+    continuous current, between two speeds, by linear interpolation;
+    the torque there is the continuous current times the torque per
+    amp, interpolated the same way.
+    """
+    envelope: dict[float, MapPoint] = {}
+    for point in run.points:
+        top = envelope.get(point.command_rad_s)
+        if top is None or point.command_a > top.command_a:
+            envelope[point.command_rad_s] = point
+    edge = tuple(envelope[speed] for speed in sorted(envelope))
+    speed, torque = nominal_point(edge, run.continuous_current_a)
+    rated = [p for p in run.points if math.isfinite(p.efficiency)]
+    temps = [p.temp_c for p in run.points]
+    return EfficiencyMapResult(
+        points=run.points,
+        envelope=edge,
+        continuous_current_a=run.continuous_current_a,
+        nominal_speed_rad_s=speed,
+        nominal_torque_nm=torque,
+        peak=max(rated, key=lambda p: p.efficiency) if rated else None,
+        temp_range_c=max(temps) - min(temps),
+    )
+
+
+def nominal_point(
+    envelope: Sequence[MapPoint], continuous_a: float
+) -> tuple[float, float]:
+    """Return where the envelope's current falls to the continuous one.
+
+    Returns:
+        The speed and the torque there, or NaN for both if the
+        envelope's current doesn't fall through it.
+    """
+    for a, b in itertools.pairwise(envelope):
+        if a.iq_a >= continuous_a > b.iq_a:
+            share = (a.iq_a - continuous_a) / (a.iq_a - b.iq_a)
+            per_amp_a = a.torque_nm / a.iq_a
+            per_amp_b = b.torque_nm / b.iq_a if b.iq_a > 0.0 else per_amp_a
+            speed = a.speed_rad_s + share * (b.speed_rad_s - a.speed_rad_s)
+            per_amp = per_amp_a + share * (per_amp_b - per_amp_a)
+            return speed, per_amp * continuous_a
+    return math.nan, math.nan
+
+
+def plot_efficiency_map(result: EfficiencyMapResult, path: Path) -> None:
+    """Save the efficiency map and the envelope's current."""
+    r = result
+    fig = Figure(figsize=(6.4, 7.6), layout="constrained")
+    top, bottom = fig.subplots(2, 1)
+    edge_rpm = np.array([p.speed_rad_s / rpm(1.0) for p in r.envelope])
+    edge_nm = np.array([p.torque_nm for p in r.envelope])
+    # Points held below their current coincide with the envelope's.
+    shown = [
+        p
+        for p in r.points
+        if math.isfinite(p.efficiency) and (not p.saturated or p in r.envelope)
+    ]
+    x = np.array([p.speed_rad_s / rpm(1.0) for p in shown])
+    y = np.array([p.torque_nm for p in shown])
+    z = np.array([100.0 * p.efficiency for p in shown])
+    if len(shown) >= 3 and np.ptp(x) > 0.0 and np.ptp(y) > 0.0:
+        tri = Triangulation(x, y)
+        centre_x = x[tri.triangles].mean(axis=1)
+        centre_y = y[tri.triangles].mean(axis=1)
+        # Nothing was measured above the envelope.
+        tri.set_mask(centre_y > np.interp(centre_x, edge_rpm, edge_nm) + 1e-9)
+        filled = top.tricontourf(
+            tri, z, levels=np.arange(0.0, 101.0, 10.0), cmap="Blues"
+        )
+        fig.colorbar(filled, ax=top, label="Efficiency, motor and drive [%]")
+    top.plot(x, y, ".", color="0.35", ms=3)
+    top.plot(
+        edge_rpm,
+        edge_nm,
+        color="k",
+        lw=1.4,
+        label=f"At the top current, {r.envelope[0].command_a:g} A",
+    )
+    if math.isfinite(r.nominal_speed_rad_s):
+        top.plot(
+            r.nominal_speed_rad_s / rpm(1.0),
+            r.nominal_torque_nm,
+            "*",
+            color="C3",
+            ms=12,
+            label=(
+                f"Nominal: {r.nominal_speed_rad_s / rpm(1.0):.0f} rpm,"
+                f" {r.nominal_torque_nm:.2f} N·m"
+            ),
+        )
+    top.set_xlabel("Speed [rpm]")
+    top.set_ylabel("Torque [N·m]")
+    top.set_title("Efficiency map (Hsieh et al. 2023 method)")
+    # Below the axes, where it covers no point.
+    top.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2)
+    top.grid(alpha=0.3)
+
+    bottom.plot(
+        edge_rpm,
+        [p.iq_a for p in r.envelope],
+        "o-",
+        color="C0",
+        ms=4,
+        label=f"Reached at the top command, {r.envelope[0].command_a:g} A",
+    )
+    bottom.axhline(
+        r.continuous_current_a,
+        color="C1",
+        lw=1.2,
+        label=f"Continuous current, {r.continuous_current_a:g} A",
+    )
+    if math.isfinite(r.nominal_speed_rad_s):
+        bottom.axvline(
+            r.nominal_speed_rad_s / rpm(1.0), color="C3", lw=1.0, ls="--"
+        )
+    bottom.set_xlabel("Speed [rpm]")
+    bottom.set_ylabel("Current [A]")
+    bottom.set_title("Envelope: the current the voltage limit allows")
+    bottom.legend(loc="lower left")
+    bottom.grid(alpha=0.3)
+    fig.savefig(path, dpi=150)

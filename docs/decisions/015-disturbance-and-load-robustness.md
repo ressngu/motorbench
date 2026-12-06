@@ -81,7 +81,7 @@ Torres et al. measure the torque with an inline transducer. This rig has none: t
 - Cogging varies with angle. Where the angle swings less than a cogging period (1.3° at order 270), it adds a spring of up to its amplitude times its order (6.75 N·m/rad on the simulator), so the stiffness there depends on the hold angle. At the lowest stiffness the swing spans several periods, and cogging moves the simulated result by 1.5%.
 - The test takes about 1.7 minutes at 1× and holds about 100,000 readings. The absorber's readings stay in the analysis but not yet in the run folder, as for the other driven and loaded tests. (Added 2026-12-04: they are now saved, in `absorber_states.csv`; see decision 005.)
 - On the rig, the angle comes from the drive's speed estimate, which ODrive filters with `<axis>.config.encoder_bandwidth` (ODrive Robotics, hardware configuration). Near 100 Hz that filter's lag shows in the result, so the highest frequencies should be read with the setting in mind. The absorber's current must also come every 1 ms (decision 013).
-- BWPI and UBUL can come later if a nominal speed is chosen and recorded with the run.
+- BWPI and UBUL can come later if a nominal speed is chosen and recorded with the run. (Added 2026-12-04: decision 020 measures the nominal speed with the efficiency map and adds BWPI and UBUL to the datasheet.)
 
 ## References
 

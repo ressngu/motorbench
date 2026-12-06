@@ -61,3 +61,17 @@ def test_the_absorbers_readings_are_sent_out() -> None:
     assert readings[0] is absorber.read_state.return_value
     assert speed.ramp_to(rpm(20.0)) == []  # already there
     assert len(events.events) == 2  # so nothing more is sent
+
+
+def test_the_motors_current_ramps_while_the_absorber_holds() -> None:
+    # Decision 020: the efficiency map ramps the current at 10 A/s.
+    absorber, motor, speed, events = mocked()
+    states = speed.ramp_motor_current(2.0, rate_a_s=10.0)
+    commands = [call.args[0] for call in motor.set_current.call_args_list]
+    assert commands == pytest.approx([1.0, 2.0])  # 1 A each 0.1 s
+    assert len(states) == motor.read_state.call_count == 2
+    absorber.set_velocity.assert_not_called()  # its speed stays
+    assert len(events.events) == 1  # the absorber's readings
+    speed.ramp_motor_current(0.0, rate_a_s=40.0)
+    assert motor.set_current.call_args_list[-1].args[0] == 0.0
+    assert speed.ramp_motor_current(0.0, rate_a_s=40.0) == []
