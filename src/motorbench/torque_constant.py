@@ -174,6 +174,7 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
         y_label="Torque (N·m)",
     )
     configuration = Configuration.LOCKED
+    calibrated_cradle = True
 
     def __init__(
         self, settings: TorqueConstantSettings = DEFAULT_SETTINGS
@@ -277,6 +278,7 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
                 summary["kt_nm_a"],
                 "N·m/A",
                 summary["kt_ci95_nm_a"],
+                from_cradle=True,
             )
         ]
 

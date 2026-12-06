@@ -6,7 +6,9 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import csv
 import json
 import subprocess
+from collections.abc import Mapping
 from dataclasses import asdict, replace
+from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
 from unittest.mock import Mock
@@ -14,6 +16,7 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
+from motorbench.calibration import CalibrationTest
 from motorbench.events import (
     AbsorberStates,
     AngleSamples,
@@ -34,10 +37,17 @@ from motorbench.interfaces import (
     TorqueSeries,
     VoltageSeries,
 )
+from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
-from motorbench.run_folder import Run, RunFolder, git_commit, record_run
+from motorbench.run_folder import (
+    Run,
+    RunFolder,
+    git_commit,
+    latest_calibration,
+    record_run,
+)
 from motorbench.safety import BOTWHEEL_LIMITS, SafetyLimits, SafetyStopError
-from motorbench.sim import SimBench, SimClock
+from motorbench.sim import BOTWHEEL, SimBench, SimClock
 from motorbench.torque_constant import (
     TorqueConstantSettings,
     TorqueConstantTest,
@@ -376,3 +386,99 @@ def test_stop_disables_both_drives(tmp_path: Path) -> None:
     assert run.folder is not None
     outcome = read_json(run.folder / "run.json")["outcome"]
     assert outcome == "stopped: STOP pressed"
+
+
+# The cradle's calibration (decision 019)
+
+
+def save_calibration(
+    root: Path,
+    rig_info: Mapping[str, object],
+    *,
+    minute: int,
+    sensitivity: float = 2.0,
+    outcome: str = "completed",
+) -> Path:
+    """Write a calibration's run folder, minus the data."""
+    started = datetime(2026, 12, 4, 9, minute).astimezone()
+    folder = root / f"{started:%Y-%m-%d_%H%M%S}_calibration"
+    folder.mkdir(parents=True)
+    info = {
+        "test": "calibration",
+        "settings": CalibrationTest().settings_dict(),
+        "rig": rig_info,
+        "started": started.isoformat(timespec="seconds"),
+        "outcome": outcome,
+    }
+    summary = {
+        "sensitivity_pos": sensitivity,
+        "sensitivity_neg": sensitivity,
+        "uncertainty_pct": 0.5,
+    }
+    (folder / "run.json").write_text(json.dumps(info), encoding="utf-8")
+    (folder / "summary.json").write_text(json.dumps(summary), "utf-8")
+    return folder
+
+
+def test_the_newest_calibration_on_this_rig_and_motor_applies(
+    tmp_path: Path,
+) -> None:
+    rig_info = SimBench().describe()
+    assert latest_calibration(tmp_path / "no runs yet", rig_info) is None
+    save_calibration(tmp_path, rig_info, minute=1)
+    newer = save_calibration(tmp_path, rig_info, minute=2)
+    save_calibration(tmp_path, rig_info, minute=3, outcome="stopped: STOP")
+    save_calibration(tmp_path, {**rig_info, "motor": "U5"}, minute=4)
+    save_calibration(tmp_path, {**rig_info, "type": "odrive"}, minute=5)
+    found = latest_calibration(tmp_path, rig_info)
+    assert found is not None
+    assert found.run == newer.name
+    # The bench's other settings, such as its seed, don't matter.
+    assert latest_calibration(tmp_path, {**rig_info, "seed": 7}) == found
+
+
+def test_a_cradle_test_reads_through_the_calibration_and_records_it(
+    tmp_path: Path,
+) -> None:
+    bench = SimBench(seed=1)
+    calibration = save_calibration(tmp_path, bench.describe(), minute=1)
+    result, path = record_run(
+        TorqueConstantTest(QUICK),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+    )
+    # The cradle reads true, so dividing by 2 halves Kt.
+    assert result.kt_nm_a == pytest.approx(BOTWHEEL.kt_nm_a / 2.0, rel=0.01)
+    saved = read_json(path / "run.json")["cradle_calibration"]
+    assert isinstance(saved, dict)
+    assert saved["run"] == calibration.name
+    assert saved["sensitivity_pos"] == 2.0
+
+
+def test_a_cradle_test_with_no_calibration_says_so(tmp_path: Path) -> None:
+    bench = SimBench(seed=1)
+    _, path = record_run(
+        TorqueConstantTest(QUICK),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+    )
+    assert read_json(path / "run.json")["cradle_calibration"] is None
+
+
+def test_a_test_that_doesnt_measure_with_the_cradle_is_left_alone(
+    tmp_path: Path,
+) -> None:
+    bench = SimBench(seed=1)
+    save_calibration(tmp_path, bench.describe(), minute=1)
+    run = Run(
+        PhaseTest(),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+    )
+    assert run.calibration is None

@@ -73,6 +73,7 @@ def save_run(
     outcome: str = "completed",
     motor: object = BOTWHEEL,
     bench: str = "simulator",
+    cradle: dict[str, object] | None = None,
 ) -> Path:
     """Write a run folder as ``record_run()`` would, minus the data."""
     started = datetime(2026, 12, 1, 14, minute).astimezone()
@@ -88,6 +89,8 @@ def save_run(
         "started": started.isoformat(timespec="seconds"),
         "outcome": outcome,
     }
+    if cradle is not None:
+        info["cradle_calibration"] = cradle
     (folder / "run.json").write_text(json.dumps(info), encoding="utf-8")
     if summary is not None:
         (folder / "summary.json").write_text(
@@ -223,6 +226,45 @@ def test_two_measurements_of_kt_are_checked_against_each_other(
     assert f"| {en:.2f} | no: check both calibrations |" in made_from(
         tmp_path / "differ"
     )
+
+
+CRADLE = {
+    "run": "2026-12-01_140000_calibration",
+    "sensitivity_pos": 1.0192,
+    "sensitivity_neg": 1.019,
+    "uncertainty_pct": 1.0,
+    "low_nm": 1.4715,
+    "high_nm": 7.3575,
+}
+
+
+def test_a_calibrated_cradle_widens_its_results_intervals(
+    tmp_path: Path,
+) -> None:
+    # Kt's 0.0027 and 1% of 0.9509 add in quadrature to 0.0099.
+    save_run(tmp_path, "torque_constant", KT, minute=1, cradle=CRADLE)
+    save_run(tmp_path, "back_emf", BACK_EMF, minute=2)
+    save_run(tmp_path, "cogging", COGGING, minute=3)
+    sheet = made_from(tmp_path)
+    assert "| Torque constant, Kt | 0.9509 ± 0.0099 | N·m/A |" in sheet
+    # The back-EMF test's Kt doesn't come from the cradle.
+    assert "back-EMF, (√3/2)·ke_ll | 0.95090 ± 0.00095 |" in sheet
+    # The cogging run has no calibration, so its interval stays.
+    assert "| Cogging amplitude at that order | 0.024780 ± 0.000040 |" in sheet
+    table = sheet.split("## Cradle correction")[1].split("\n## ")[0]
+    assert (
+        "| Torque constant | 2026-12-01_140000_calibration | 1.0192 | 1.0190"
+        " | 1.00% | 1.47 to 7.36 N·m |"
+    ) in table
+    assert "| Cogging torque | none: torque uncorrected" in table
+    assert "Back-EMF" not in table
+
+
+def test_with_no_cradle_test_there_is_no_cradle_section(
+    tmp_path: Path,
+) -> None:
+    save_run(tmp_path, "back_emf", BACK_EMF, minute=1)
+    assert "## Cradle correction" not in made_from(tmp_path)
 
 
 def test_the_position_step_under_load_is_compared_with_the_free_one(

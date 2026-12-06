@@ -3,7 +3,8 @@
 The simulated operator hangs the masses on a simulated cradle whose
 gain and hysteresis the test doesn't know. The test only sees the
 cradle's samples, so this checks the whole chain against the cradle
-it was given (Lecture 17, slides 16 to 18).
+it was given (Lecture 17, slides 16 to 18). Then a torque-constant run
+on the same cradle reads through the calibration (decision 019).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -22,7 +23,12 @@ from motorbench.events import ListSink
 from motorbench.procedure import Configuration
 from motorbench.run_folder import record_run
 from motorbench.safety import BOTWHEEL_LIMITS
-from motorbench.sim import GRAVITY_M_S2, MeasurementParams, SimBench
+from motorbench.sim import BOTWHEEL, GRAVITY_M_S2, MeasurementParams, SimBench
+from motorbench.torque_constant import (
+    TorqueConstantResult,
+    TorqueConstantSettings,
+    TorqueConstantTest,
+)
 
 GAIN = 1.02
 HYSTERESIS_NM = 0.002
@@ -73,3 +79,44 @@ def test_a_calibration_reaches_the_datasheet(tmp_path: Path) -> None:
     sheet = write_datasheet(tmp_path, BOTWHEEL_PUBLISHED).read_text("utf-8")
     assert "| Cradle sensitivity, positive torque |" in sheet
     assert "| Cradle calibration uncertainty (k = 2) |" in sheet
+
+
+def test_a_calibration_corrects_the_torque_constant(tmp_path: Path) -> None:
+    measurement = MeasurementParams(
+        torque_gain=GAIN, cradle_hysteresis_nm=HYSTERESIS_NM
+    )
+    quick = TorqueConstantSettings(
+        levels_a=(-2.0, 0.0, 2.0), trials=2, settle_s=0.5, record_s=1.0
+    )
+
+    def torque_constant(root: Path) -> TorqueConstantResult:
+        bench = SimBench(measurement=measurement, seed=1)
+        result, _ = record_run(
+            TorqueConstantTest(quick),
+            bench.rig(),
+            root,
+            rig_info=bench.describe(),
+            limits=BOTWHEEL_LIMITS,
+        )
+        return result
+
+    # Uncalibrated, Kt reads as high as the cradle. Each run of a test
+    # within one second would want the same folder, so this one has its
+    # own.
+    before = torque_constant(tmp_path / "before")
+    assert before.kt_nm_a == pytest.approx(GAIN * BOTWHEEL.kt_nm_a, rel=2e-3)
+    settings = CalibrationSettings(preloads=1, settle_s=2.0, record_s=2.0)
+    bench = SimBench(
+        measurement=measurement, configuration=Configuration.FREE, seed=1
+    )
+    _, calibration = record_run(
+        CalibrationTest(settings),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+    )
+    after = torque_constant(tmp_path)
+    assert after.kt_nm_a == pytest.approx(BOTWHEEL.kt_nm_a, rel=2e-3)
+    sheet = write_datasheet(tmp_path, BOTWHEEL_PUBLISHED).read_text("utf-8")
+    assert f"| Torque constant | {calibration.name} |" in sheet

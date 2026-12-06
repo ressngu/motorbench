@@ -16,11 +16,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from motorbench.datasheet import (
-    BOTWHEEL_PUBLISHED,
-    completed_runs,
-    write_datasheet,
-)
+from motorbench.datasheet import BOTWHEEL_PUBLISHED, write_datasheet
 from motorbench.driven import ABSORBER_KT_NM_A
 from motorbench.events import ListSink
 from motorbench.loop_response import (
@@ -34,7 +30,7 @@ from motorbench.loop_response import (
     SpeedLoopSettings,
     SpeedLoopTest,
 )
-from motorbench.run_folder import record_run
+from motorbench.run_folder import completed_runs, record_run
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import ABSORBER, BOTWHEEL, SimBench, SimMotorDrive
 

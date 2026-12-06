@@ -6,7 +6,11 @@ folder named ``<date>_<time>_<test>``, writes the test conditions to
 ``summary.json`` and ``plot.png``. If the run crashes or is stopped,
 everything up to that point is already on disk, and ``run.json`` says
 how it ended. Every recorded run goes through ``SafeDrive`` (decision
-006).
+006). ``completed_runs()`` reads the folders back.
+
+A test whose cradle readings come corrected reads them through the
+latest cradle calibration on the same rig and motor, and ``run.json``
+says which (decision 019).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -16,12 +20,17 @@ import json
 import platform
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, astuple, fields, replace
+from dataclasses import asdict, astuple, dataclass, fields, replace
 from datetime import datetime
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from motorbench import __version__
+from motorbench.calibration import (
+    CalibratedTorqueSensor,
+    CalibrationTest,
+    CradleCalibration,
+)
 from motorbench.events import (
     AbsorberStates,
     AngleSamples,
@@ -159,6 +168,9 @@ class Run[DataT, ResultT]:
             reading.
         latch: Shared by the run's drives: a trip in one, or STOP,
             disables them all (decision 007).
+        calibration: The cradle calibration its readings are corrected
+            by, or None: the test reads the cradle raw, or the cradle
+            has no calibration on this rig and motor (decision 019).
         folder: The run folder, once ``execute()`` has made it.
     """
 
@@ -214,8 +226,16 @@ class Run[DataT, ResultT]:
                 latch=self.latch,
                 name="absorber",
             )
+        self.calibration: CradleCalibration | None = None
+        if procedure.calibrated_cradle:
+            self.calibration = latest_calibration(root, rig_info)
+        torque = rig.torque
+        if self.calibration is not None:
+            torque = CalibratedTorqueSensor(torque, self.calibration)
         self.folder: Path | None = None
-        self._rig = replace(rig, drive=self.drive, absorber=absorber)
+        self._rig = replace(
+            rig, drive=self.drive, absorber=absorber, torque=torque
+        )
         self._root = root
         self._rig_info = dict(rig_info)
         self._sinks = tuple(sinks)
@@ -248,6 +268,10 @@ class Run[DataT, ResultT]:
             "python_version": platform.python_version(),
             "started": started.isoformat(timespec="seconds"),
         }
+        if procedure.calibrated_cradle:
+            info["cradle_calibration"] = (
+                None if self.calibration is None else asdict(self.calibration)
+            )
         folder.write_json("run.json", info)
         outcome = "interrupted"
         try:
@@ -330,3 +354,97 @@ def _git(cwd: Path, *args: str) -> str | None:
     except OSError:  # git isn't installed
         return None
     return done.stdout if done.returncode == 0 else None
+
+
+@dataclass(frozen=True, eq=False)
+class SavedRun:
+    """A completed run, as its folder records it.
+
+    Attributes:
+        folder: The run folder.
+        info: Its ``run.json``.
+        summary: Its ``summary.json``.
+    """
+
+    folder: Path
+    info: dict[str, Any]
+    summary: dict[str, float]
+
+    @property
+    def test(self) -> str:
+        """The test's short name, such as ``"cogging"``."""
+        return str(self.info["test"])
+
+    @property
+    def started(self) -> datetime:
+        """When the run started."""
+        return datetime.fromisoformat(self.info["started"])
+
+    @property
+    def motor(self) -> object:
+        """How the rig describes the motor, to tell motors apart."""
+        rig = self.info.get("rig")
+        return rig.get("motor") if isinstance(rig, dict) else None
+
+
+def completed_runs(root: Path) -> list[SavedRun]:
+    """Return every completed run in ``root``, oldest first.
+
+    A run counts if ``run.json`` says it completed and it has its
+    ``summary.json``.
+
+    Raises:
+        ValueError: If ``root`` isn't a folder.
+    """
+    if not root.is_dir():
+        raise ValueError(f"There is no runs folder at {root}.")
+    runs = []
+    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+        run_json = folder / "run.json"
+        summary_json = folder / "summary.json"
+        if not (run_json.is_file() and summary_json.is_file()):
+            continue
+        info = json.loads(run_json.read_text(encoding="utf-8"))
+        if info.get("outcome") != "completed":
+            continue
+        summary = json.loads(summary_json.read_text(encoding="utf-8"))
+        runs.append(SavedRun(folder, info, summary))
+    return sorted(runs, key=lambda run: run.started)
+
+
+SAME_CRADLE = ("type", "motor")
+"""What a calibration's rig must share with a run's to apply to it.
+
+The same kind of bench, simulated or real, with the same motor in
+the cradle, as the datasheet groups runs by motor.
+"""
+
+
+def latest_calibration(
+    root: Path, rig_info: Mapping[str, object]
+) -> CradleCalibration | None:
+    """Return the newest completed cradle calibration for this rig.
+
+    Args:
+        root: The runs folder.
+        rig_info: The rig's description, as a run records it.
+
+    Returns:
+        The calibration, or None if no completed one in ``root`` was
+        made on the same kind of bench with the same motor.
+    """
+    if not root.is_dir():
+        return None
+    # Through JSON, as run.json saved them, so that tuples are lists.
+    wanted = json.loads(json.dumps({k: rig_info.get(k) for k in SAME_CRADLE}))
+    for run in reversed(completed_runs(root)):
+        rig = run.info.get("rig")
+        if (
+            run.test == CalibrationTest.name
+            and isinstance(rig, dict)
+            and all(rig.get(k) == wanted[k] for k in SAME_CRADLE)
+        ):
+            return CradleCalibration.from_run(
+                run.folder.name, run.info["settings"], run.summary
+            )
+    return None

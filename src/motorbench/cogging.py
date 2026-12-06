@@ -240,6 +240,7 @@ class CoggingTest(TestProcedure[list[Pass], CoggingResult]):
     )
     configuration = Configuration.DRIVEN
     needs_encoder = True
+    calibrated_cradle = True
     trace = "speed_rad_s"  # the motor's drive is off
 
     def __init__(self, settings: CoggingSettings = DEFAULT_SETTINGS) -> None:
@@ -413,6 +414,7 @@ class CoggingTest(TestProcedure[list[Pass], CoggingResult]):
                 "Cogging torque, peak to peak",
                 summary["peak_to_peak_nm"],
                 "N·m",
+                from_cradle=True,
             ),
             DatasheetRow(
                 "cogging_order",
@@ -426,12 +428,14 @@ class CoggingTest(TestProcedure[list[Pass], CoggingResult]):
                 summary["dominant_amplitude_nm"],
                 "N·m",
                 summary["dominant_ci95_nm"],
+                from_cradle=True,
             ),
             DatasheetRow(
                 "drag_nm",
                 f"Drag torque at {speed:.2g} rpm",
                 summary["drag_nm"],
                 "N·m",
+                from_cradle=True,
             ),
         ]
 

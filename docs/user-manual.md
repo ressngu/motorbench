@@ -250,17 +250,19 @@ Nothing is attached to the shaft, and both drives stay off. Fix the calibration 
 | Mass tolerance | 0 to 1 % | 0.005 % | The masses' tolerance, such as OIML class M1's |
 | Arm tolerance | 0 to 5 mm | 0.1 mm | How far the arm's length may be off |
 
+Once a calibration has completed, the torque-constant and cogging tests read the cradle through it: each reading is divided by the sensitivity for its sign. A calibration applies to later runs on the same bench with the same motor, so run those tests again after calibrating, and calibrate again whenever the cradle or the motor's mounting changes. `run.json` names the calibration a run used, and the datasheet adds its W to the torque results' intervals (decision 019). W was found from the lowest step to the top, 1.5 to 7.4 N·m with the defaults; cogging's much smaller torques lie below that range.
+
 ## Results
 
 Each run is saved in its own folder in `runs/`, named by its start time and test, such as `runs/2026-12-03_101500_torque_constant/`. Files are written as the data arrives, so a crash keeps every finished trial.
 
 | File | What it holds |
 | --- | --- |
-| `run.json` | The test, its settings, the rig, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended |
+| `run.json` | The test, its settings, the rig, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended. For the torque-constant and cogging tests, also the cradle calibration their readings were corrected by, or null if there was none. |
 | `trials.csv` | One row for each trial, or for each frequency of each trial in the loop tests |
 | `drive_states.csv` | Every reading of the motor's drive: time, current, speed, angle, bus voltage, temperature and bus current (positive while the drive draws power). The loop tests read every 1 ms, so theirs holds about 30 MB, and the speed loop under load about 60 MB. |
 | `absorber_states.csv` | Every reading of the absorber's drive, with the same columns, in the tests that couple it to the motor. In the loaded and disturbance tests its current is the load, so the file is about as large as `drive_states.csv`. |
-| `torque_samples.csv` | Every torque sample |
+| `torque_samples.csv` | Every torque sample, corrected by the cradle's calibration in the torque-constant and cogging tests |
 | `voltage_samples.csv` | Every voltage sample (back-EMF test) |
 | `angle_samples.csv` | Every shaft-encoder sample (cogging test) |
 | `summary.json` | The results, such as Kt, its 95% interval and R² |
@@ -276,7 +278,7 @@ Press "Make datasheet", or run:
 uv run motorbench-datasheet
 ```
 
-It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). Decision 009 explains each choice.
+It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). A "Cradle correction" section gives the calibration each torque-constant and cogging run was corrected by, or says it had none; the intervals of their results include the calibration's W (decision 019). Decision 009 explains each choice.
 
 ## Messages
 
