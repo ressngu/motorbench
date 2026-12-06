@@ -55,8 +55,8 @@ Options: at the end of the run, or as events arrive (streaming).
 
   | File | Contents |
   | --- | --- |
-  | `run.json` | Test name and settings (including the seed), motorbench version, git commit, Python version, rig description (for the simulator, its motor parameters), current convention (ODrive: q-axis current equals peak phase current), start and end times |
-  | `torque_samples.csv` | Every raw torque sample the procedure read: `t_s, torque_nm` |
+  | `run.json` | Test name and settings (including the seed), motorbench version, git commit, Python version, rig description (for the simulator, its motor parameters), current convention (ODrive: q-axis current equals peak phase current), start and end times (and, added 2026-12-04 by decision 019, the cradle calibration a torque test's readings were corrected by) |
+  | `torque_samples.csv` | Every raw torque sample the procedure read: `t_s, torque_nm` (added 2026-12-04: corrected by the cradle's calibration in the tests that use it, decision 019) |
   | `drive_states.csv` | Every drive snapshot: `t_s, iq_a, speed_rad_s, angle_rad, vbus_v, temp_c` (and `ibus_a`, added 2026-12-04 by decision 016) |
   | `absorber_states.csv` | Every snapshot of the absorber's drive, with the same columns (added 2026-12-04) |
   | `trials.csv` | One row per trial |

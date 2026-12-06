@@ -64,7 +64,7 @@ Every test so far runs on its own. This one needs a person to hang the masses an
   At each step, W = 2 √(b′² + 2 r² + f₀² + f_a² + (h / (2√3))² + w_ref²). Here w_ref is the masses' torque's own uncertainty: the masses' tolerance (OIML class M1: 50 mg in 1 kg), the arm's 0.1 mm and gravity's 0.01%, each rectangular. b is left out.
 - **Results.** Both sensitivities with their intervals, the largest W, the reversibility, the repeatability, the fit error, the zero error, the resolution, and the range of the motor's temperature. The datasheet lists both sensitivities, W and the reversibility.
 - **The test list.** The calibration comes last, so the window still opens on the torque-constant test.
-- **Next.** Correcting torque readings with S, and adding W to torque results' intervals, through `CalibratedTorqueSensor` (decision 016), comes in the next pull request.
+- **Next.** Correcting torque readings with S, and adding W to torque results' intervals, through `CalibratedTorqueSensor` (decision 016), comes in the next pull request. (Added 2026-12-04: decision 019 does this.)
 
 ## How it will be tested, and why
 

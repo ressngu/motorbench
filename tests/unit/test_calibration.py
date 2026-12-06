@@ -2,7 +2,7 @@
 
 The analysis is checked against readings made from a known cradle; the
 protocol, on a short run of the simulator with an operator that keeps
-a list of what it was asked.
+a list of what it was asked; the correction, on known readings.
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -10,19 +10,29 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import math
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from motorbench.calibration import (
+    CalibratedTorqueSensor,
     CalibrationSettings,
     CalibrationTest,
+    CradleCalibration,
     Series,
     Side,
     analyze_side,
 )
+from motorbench.cogging import CoggingTest
 from motorbench.events import ListSink, Progress, TorqueSamples, TrialRow
-from motorbench.interfaces import HangMasses, Operator
+from motorbench.interfaces import (
+    HangMasses,
+    Operator,
+    TorqueSensor,
+    TorqueSeries,
+)
 from motorbench.procedure import Configuration
 from motorbench.sim import SimBench
+from motorbench.torque_constant import TorqueConstantTest
 
 REFERENCE = (1.0, 2.0, 3.0, 4.0, 5.0)
 """Five steps of reference torque, N*m."""
@@ -158,3 +168,70 @@ def test_its_datasheet_lines_and_headline() -> None:
         "cradle_uncertainty_pct",
         "cradle_reversibility_pct",
     ]
+
+
+# Applying it (decision 019)
+
+CRADLE = CradleCalibration(
+    "2026-12-04_090000_calibration", 1.02, 0.98, 0.44, 1.4715, 7.3575
+)
+"""A cradle 2% high on the positive side, 2% low on the negative."""
+
+
+def test_readings_are_divided_by_their_signs_sensitivity() -> None:
+    corrected = CRADLE.correct(np.array([1.02, 0.0, -0.98]))
+    assert list(corrected) == pytest.approx([1.0, 0.0, -1.0])
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, math.nan])
+def test_a_sensitivity_that_isnt_positive_is_refused(bad: float) -> None:
+    with pytest.raises(ValueError, match="positive"):
+        replace(CRADLE, sensitivity_neg=bad)
+
+
+def test_a_saved_calibration_gives_its_range() -> None:
+    summary = {
+        "sensitivity_pos": 1.02,
+        "sensitivity_neg": 0.98,
+        "uncertainty_pct": 0.44,
+    }
+    settings = CalibrationTest().settings_dict()
+    calibration = CradleCalibration.from_run("a run", settings, summary)
+    top_nm = 5.0 * 9.81 * 0.15  # 5 kg at 150 mm, in five steps
+    assert calibration.low_nm == pytest.approx(top_nm / 5.0)
+    assert calibration.high_nm == pytest.approx(top_nm)
+    assert calibration == replace(
+        CRADLE,
+        run="a run",
+        low_nm=calibration.low_nm,
+        high_nm=calibration.high_nm,
+    )
+
+
+class Fixed(TorqueSensor):
+    """Reads the same two samples each time, and counts its tares."""
+
+    def __init__(self) -> None:
+        self.tares = 0
+
+    def tare(self) -> None:
+        self.tares += 1
+
+    def read_block(self, duration_s: float) -> TorqueSeries:
+        return TorqueSeries(np.array([0.0, 0.001]), np.array([2.04, -1.96]))
+
+
+def test_the_calibrated_cradle_tares_then_corrects_what_it_reads() -> None:
+    raw = Fixed()
+    cradle = CalibratedTorqueSensor(raw, CRADLE)
+    cradle.tare()
+    block = cradle.read_block(0.002)
+    assert raw.tares == 1
+    assert list(block.torque_nm) == pytest.approx([2.0, -2.0])
+    assert list(block.t_s) == [0.0, 0.001]
+
+
+def test_only_the_tests_that_measure_with_the_cradle_are_corrected() -> None:
+    assert TorqueConstantTest.calibrated_cradle
+    assert CoggingTest.calibrated_cradle
+    assert not CalibrationTest.calibrated_cradle  # it reads them raw

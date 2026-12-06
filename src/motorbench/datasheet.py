@@ -12,11 +12,10 @@ Run it from the window, or with ``uv run motorbench-datasheet``.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
-import json
 import math
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -24,6 +23,7 @@ from typing import Any
 from motorbench import __version__
 from motorbench.controller import TESTS
 from motorbench.procedure import DatasheetRow, TestProcedure
+from motorbench.run_folder import SavedRun, completed_runs
 
 DATASHEET_NAME = "datasheet.md"
 """File name of the datasheet, written in the runs folder."""
@@ -110,62 +110,6 @@ BOTWHEEL_PUBLISHED = PublishedSpec(
 """What ODrive publishes for the BotWheel."""
 
 
-@dataclass(frozen=True, eq=False)
-class SavedRun:
-    """A completed run, as its folder records it.
-
-    Attributes:
-        folder: The run folder.
-        info: Its ``run.json``.
-        summary: Its ``summary.json``.
-    """
-
-    folder: Path
-    info: dict[str, Any]
-    summary: dict[str, float]
-
-    @property
-    def test(self) -> str:
-        """The test's short name, such as ``"cogging"``."""
-        return str(self.info["test"])
-
-    @property
-    def started(self) -> datetime:
-        """When the run started."""
-        return datetime.fromisoformat(self.info["started"])
-
-    @property
-    def motor(self) -> object:
-        """How the rig describes the motor, to tell motors apart."""
-        rig = self.info.get("rig")
-        return rig.get("motor") if isinstance(rig, dict) else None
-
-
-def completed_runs(root: Path) -> list[SavedRun]:
-    """Return every completed run in ``root``, oldest first.
-
-    A run counts if ``run.json`` says it completed and it has its
-    ``summary.json``.
-
-    Raises:
-        ValueError: If ``root`` isn't a folder.
-    """
-    if not root.is_dir():
-        raise ValueError(f"There is no runs folder at {root}.")
-    runs = []
-    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
-        run_json = folder / "run.json"
-        summary_json = folder / "summary.json"
-        if not (run_json.is_file() and summary_json.is_file()):
-            continue
-        info = json.loads(run_json.read_text(encoding="utf-8"))
-        if info.get("outcome") != "completed":
-            continue
-        summary = json.loads(summary_json.read_text(encoding="utf-8"))
-        runs.append(SavedRun(folder, info, summary))
-    return sorted(runs, key=lambda run: run.started)
-
-
 def latest_runs(root: Path) -> list[SavedRun]:
     """Return the latest completed run of each test, all on one motor.
 
@@ -234,7 +178,7 @@ def build_datasheet(
         made: When the datasheet is made.
     """
     rows = [
-        (run, row)
+        (run, with_cradle(run, row))
         for run in runs
         for row in test_of(run).datasheet_rows(run.summary)
     ]
@@ -273,6 +217,7 @@ def build_datasheet(
             f"![{title}]({run.folder.name}/plot.png)",
         ]
         lines.append("")
+    lines += cradle_table(runs)
     lines += runs_table(runs)
     return "\n".join(lines)
 
@@ -286,6 +231,27 @@ def rig_of(run: SavedRun) -> dict[str, Any]:
     """Return how the run's rig was described, or nothing."""
     rig = run.info.get("rig")
     return rig if isinstance(rig, dict) else {}
+
+
+def cradle_calibration_of(run: SavedRun) -> dict[str, Any] | None:
+    """Return the cradle calibration a run was corrected by, or None."""
+    calibration = run.info.get("cradle_calibration")
+    return calibration if isinstance(calibration, dict) else None
+
+
+def with_cradle(run: SavedRun, row: DatasheetRow) -> DatasheetRow:
+    """Add the cradle's calibration to a row's interval.
+
+    The calibration's W, relative to the value, and the trials'
+    interval are both 95% half-widths, so they add in quadrature
+    (decision 019). A row with no interval keeps none, and a run the
+    cradle wasn't calibrated for keeps its interval.
+    """
+    calibration = cradle_calibration_of(run)
+    if not row.from_cradle or row.u95 is None or calibration is None:
+        return row
+    w = calibration["uncertainty_pct"] / 100.0 * abs(row.value)
+    return replace(row, u95=math.hypot(row.u95, w))
 
 
 def measured_table(
@@ -310,6 +276,46 @@ def measured_table(
             f" | {test_of(run).title} |"
         )
     return [*lines, ""]
+
+
+def cradle_table(runs: Sequence[SavedRun]) -> list[str]:
+    """Return the cradle calibration each cradle test's run used."""
+    lines = []
+    for run in runs:
+        if not test_of(run).calibrated_cradle:
+            continue
+        title = test_of(run).title
+        c = cradle_calibration_of(run)
+        if c is None:
+            lines.append(
+                f"| {title} | none: torque uncorrected, and its interval"
+                " leaves the cradle out | | | | |"
+            )
+            continue
+        lines.append(
+            f"| {title} | {c['run']} | {c['sensitivity_pos']:.4f}"
+            f" | {c['sensitivity_neg']:.4f} | {c['uncertainty_pct']:.2f}%"
+            f" | {c['low_nm']:.3g} to {c['high_nm']:.3g} N·m |"
+        )
+    if not lines:
+        return []
+    return [
+        "## Cradle correction",
+        "",
+        "The cradle's readings are divided by its sensitivity for their"
+        " sign, from the latest calibration on the same bench and motor."
+        " The calibration's expanded uncertainty W, relative to the"
+        " value, is added in quadrature to the interval of each result"
+        " proportional to them (decision 019). W was found over the"
+        " range calibrated; for smaller torques, such as cogging, it may"
+        " not cover the cradle's error.",
+        "",
+        "| Test | Calibration run | Sensitivity, positive"
+        " | Sensitivity, negative | W (k = 2) | Range |",
+        "| --- | --- | --- | --- | --- | --- |",
+        *lines,
+        "",
+    ]
 
 
 def cross_checks(
@@ -446,10 +452,11 @@ def notes(
     convention = runs[0].info.get("current_convention", "")
     lines = [
         "Each ± is half of a 95% interval from the test's repeated"
-        " trials. It covers their scatter only: the calibration of the"
-        " cradle and of the voltage probe isn't included yet. Intervals"
-        " keep two significant digits, and values are rounded to match"
-        " (NIST GLP 9), to at most six significant digits.",
+        " trials. For torque from a calibrated cradle, it includes the"
+        " cradle's calibration too (see Cradle correction); the voltage"
+        " probe's calibration isn't included yet. Intervals keep two"
+        " significant digits, and values are rounded to match (NIST"
+        " GLP 9), to at most six significant digits.",
         "",
         f"Current is the peak phase current ({convention}), and voltage"
         " is the line-to-line peak.",

@@ -143,6 +143,9 @@ class DatasheetRow:
         unit: Its unit, such as ``"N·m/A"``.
         u95: Half-width of its 95% interval, or None if the test
             gives none.
+        from_cradle: Whether the value is proportional to the cradle's
+            readings, so the cradle's calibration uncertainty applies
+            to it, relative to the value (decision 019).
     """
 
     key: str
@@ -150,6 +153,7 @@ class DatasheetRow:
     value: float
     unit: str
     u95: float | None = None
+    from_cradle: bool = False
 
 
 class TestProcedure[DataT, ResultT](ABC):
@@ -184,6 +188,14 @@ class TestProcedure[DataT, ResultT](ABC):
 
     needs_operator: ClassVar[bool] = False
     """Whether the test asks the operator to act (decision 018)."""
+
+    calibrated_cradle: ClassVar[bool] = False
+    """Whether the cradle's readings reach the test corrected.
+
+    If so, a run corrects them by the latest calibration of the cradle
+    on the same rig and motor (decision 019). The calibration itself
+    reads them raw.
+    """
 
     trace: ClassVar[str] = "iq_a"
     """The motor's reading the window plots against time.
