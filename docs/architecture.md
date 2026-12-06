@@ -190,6 +190,13 @@ classDiagram
         +settings : DisturbanceSettings
     }
     class DisturbanceSettings
+    class EfficiencyMapTest {
+        +settings : EfficiencyMapSettings
+    }
+    class EfficiencyMapSettings {
+        +speeds_rad_s() list
+        +currents_a() list
+    }
     class LoopPlan {
         +step : float
         +frequencies_hz : tuple
@@ -203,6 +210,7 @@ classDiagram
     class ThermalSettings
     class AbsorberSpeed {
         +ramp_to(speed_rad_s) list
+        +ramp_motor_current(current_a, rate_a_s) list
         +hold(duration_s) list
     }
     class LivePlot {
@@ -248,8 +256,11 @@ classDiagram
     InertiaFrictionTest *-- "1" InertiaFrictionSettings
     TestProcedure <|-- DisturbanceTest
     DisturbanceTest *-- "1" DisturbanceSettings
+    TestProcedure <|-- EfficiencyMapTest
+    EfficiencyMapTest *-- "1" EfficiencyMapSettings
     BackEmfTest ..> AbsorberSpeed : ramps the absorber
     CoggingTest ..> AbsorberSpeed : ramps the absorber
+    EfficiencyMapTest ..> AbsorberSpeed : holds speeds, ramps the current
     TestProcedure ..> Rig : runs on
     TestProcedure ..> EventSink : sends data to
     TestProcedure ..> LivePlot : declares
@@ -387,13 +398,14 @@ sequenceDiagram
 | `inertia_friction.py` | The inertia and friction test: its settings, protocol, analysis and plot |
 | `calibration.py` | The cradle calibration: its settings, protocol, analysis and plot; `CradleCalibration`, what a saved one found; and `CalibratedTorqueSensor`, which applies it (decision 019) |
 | `disturbance.py` | The disturbance rejection test: its settings, protocol, analysis and plot |
+| `efficiency_map.py` | The efficiency map and envelope: its settings, protocol, analysis and plot (decision 020) |
 | `sweep.py` | Commands sent every period (held, ramped or sine), the sine fit and the frequency response, for the tests that read every 1 ms |
-| `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share |
+| `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share, and the motor's current ramps the efficiency map adds |
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder; `completed_runs()`, which reads run folders back, and `latest_calibration()`, which finds the cradle calibration a run applies |
 | `safety.py` | `SafeDrive`, `SafetyLatch`, `SafetyLimits` and the limits for the BotWheel and the absorber |
 | `controller.py` | `RunController`, the list of tests the window offers, and the readings in display units |
 | `app.py` | The window |
-| `datasheet.py` | The datasheet summary, the comparisons between tests, the cradle calibration each run used, and its command |
+| `datasheet.py` | The datasheet summary, the comparisons between tests, Km, BWPI and UBUL, the cradle calibration each run used, and its command |
 
 ---
 

@@ -31,6 +31,7 @@ from motorbench.controller import (
 )
 from motorbench.disturbance import DisturbanceTest
 from motorbench.driven import rpm
+from motorbench.efficiency_map import EfficiencyMapTest
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.interfaces import DriveState
@@ -246,7 +247,8 @@ def test_each_test_plots_the_reading_that_moves() -> None:
     # A locked test commands current; in a driven test the motor's
     # drive is off, and its speed is what changes. The thermal test
     # holds one current, so its temperature is what changes. The loop
-    # tests move the shaft.
+    # tests move the shaft. The efficiency map steps the current while
+    # the absorber holds the speed.
     traces = {test: reading_for(test.trace).title for test in TESTS}
     assert traces == {
         TorqueConstantTest: "Drive current",
@@ -260,6 +262,7 @@ def test_each_test_plots_the_reading_that_moves() -> None:
         LoadedSpeedLoopTest: "Shaft speed",
         LoadedPositionLoopTest: "Shaft speed",
         DisturbanceTest: "Shaft speed",
+        EfficiencyMapTest: "Drive current",
         CalibrationTest: "Motor temperature",
     }
     with pytest.raises(ValueError, match="no reading called 'torque_nm'"):

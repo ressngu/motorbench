@@ -21,6 +21,7 @@ from motorbench.back_emf import BackEmfTest
 from motorbench.calibration import CalibrationTest
 from motorbench.cogging import CoggingTest
 from motorbench.disturbance import DisturbanceTest
+from motorbench.efficiency_map import EfficiencyMapTest
 from motorbench.events import Event, EventSink
 from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.interfaces import (
@@ -54,6 +55,7 @@ TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (
     LoadedSpeedLoopTest,
     LoadedPositionLoopTest,
     DisturbanceTest,
+    EfficiencyMapTest,
     CalibrationTest,
 )
 """The tests the window offers.

@@ -315,6 +315,44 @@ def test_the_motor_constant_comes_from_kt_and_the_resistance(
     assert "Phase resistance" not in published_only.split("## Methods")[0]
 
 
+def test_each_loops_bandwidth_is_set_against_torres_ideal(
+    tmp_path: Path,
+) -> None:
+    friction = {
+        "inertia_kg_m2": 0.004,
+        "inertia_ci95_kg_m2": 0.000005,
+        "coulomb_friction_nm": 0.06,
+        "coulomb_friction_ci95_nm": 0.001,
+        "viscous_friction_nm_s_rad": 0.0025,
+        "viscous_friction_ci95_nm_s_rad": 0.0001,
+    }
+    loop = {"bandwidth_hz": 12.67, "bandwidth_ci95_hz": 0.05}
+    save_run(tmp_path, "torque_constant", KT, minute=1)
+    save_run(tmp_path, "inertia_friction", friction, minute=2)
+    save_run(tmp_path, "speed_loop", loop, minute=3)
+    position = {"bandwidth_hz": 4.0, "bandwidth_ci95_hz": 0.01}
+    save_run(tmp_path, "position_loop_load", position, minute=4)
+    assert "## Bandwidth against the ideal" not in made_from(tmp_path)
+    nominal = {"points": 72.0, "nominal_speed_rpm": 180.0}
+    nominal["nominal_torque_nm"] = 4.65
+    save_run(tmp_path, "efficiency_map", nominal, minute=5)
+    # Torres et al. (2026), Eqs. 2-5, 7 and 11, with Kt times 15 A.
+    w = 180.0 * 2.0 * math.pi / 60.0
+    t = 0.004 * w / (0.9509 * 15.0 - 0.06 - 0.0025 * w)
+    speed_ideal = 0.35 / (0.8 * t)
+    position_ideal = 0.35 * w / (0.8 * math.pi)
+    sheet = made_from(tmp_path)
+    assert (
+        f"| Speed | {speed_ideal:.1f} Hz | 12.7 Hz"
+        f" | {100 * 12.67 / speed_ideal:.0f}% |  |  |"
+    ) in sheet
+    assert (
+        f"| Position | {position_ideal:.2f} Hz |  |  | 4.00 Hz"
+        f" | {100 * 4.0 / position_ideal:.0f}% |"
+    ) in sheet
+    assert "UBUL" in sheet
+
+
 def test_published_values_not_measured_are_listed(tmp_path: Path) -> None:
     all_three(tmp_path)
     text = made_from(tmp_path)

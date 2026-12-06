@@ -203,6 +203,7 @@ def build_datasheet(
     lines += cross_checks(rows, published)
     lines += load_robustness(rows)
     lines += motor_constant(rows)
+    lines += ideal_bandwidth(rows, published)
     lines += unmeasured_table(rows, published)
     lines += ["## Methods", ""]
     for run in runs:
@@ -443,6 +444,92 @@ def motor_constant(
         f"| Motor constant Km | {with_interval(km, km * relative)} | N·m/√W |",
         "",
     ]
+
+
+def ideal_bandwidth(
+    rows: Sequence[tuple[SavedRun, DatasheetRow]],
+    published: PublishedSpec | None,
+) -> list[str]:
+    """Compare each loop's bandwidth with Torres et al.'s ideal one.
+
+    For speed, the time to reach the nominal speed at the peak torque,
+    t = J ω_N / (τ_peak - τ_k - b ω_N) (Eq. 2), gives 0.35 / (0.8 t)
+    (Eqs. 3 and 4); for position, a π step at the nominal speed gives
+    0.35 ω_N / (0.8 π) (Eq. 5). BWPI is the free bandwidth over the
+    ideal (Eq. 7) and UBUL the bandwidth under load over it (Eq. 11),
+    both as percentages, as Torres et al. report them. Shown when the
+    inertia and friction, a Kt, the nominal speed, the published peak
+    current and a loop's bandwidth are all here (decision 020).
+    """
+    values: dict[str, float] = {}
+    for _, row in rows:
+        values.setdefault(row.key, row.value)  # the window's first test
+    peak = published.get("peak_current_a") if published else None
+    needed = (
+        "inertia_kg_m2",
+        "coulomb_friction_nm",
+        "viscous_friction_nm_s_rad",
+        "kt_nm_a",
+        "nominal_speed_rpm",
+    )
+    if peak is None or not all(key in values for key in needed):
+        return []
+    j, tau_k, b, kt, nominal_rpm = (values[key] for key in needed)
+    nominal = nominal_rpm * 2.0 * math.pi / 60.0
+    tau_peak = kt * peak.value
+    ideal = {"position_loop": 0.35 * nominal / (0.8 * math.pi)}
+    spare = tau_peak - tau_k - b * nominal
+    if spare > 0.0:
+        ideal["speed_loop"] = 0.35 / (0.8 * j * nominal / spare)
+    lines = []
+    for loop, label in (
+        ("speed_loop", "Speed"),
+        ("position_loop", "Position"),
+    ):
+        free = values.get(f"{loop}_bandwidth_hz")
+        loaded = values.get(f"{loop}_load_bandwidth_hz")
+        if loop not in ideal or (free is None and loaded is None):
+            continue
+        cells = [f"{three_digits(ideal[loop])} Hz"]
+        for measured in (free, loaded):
+            if measured is None:
+                cells += ["", ""]
+            else:
+                share = 100.0 * measured / ideal[loop]
+                cells += [f"{three_digits(measured)} Hz", f"{share:.0f}%"]
+        lines.append(f"| {label} | {' | '.join(cells)} |")
+    if not lines:
+        return []
+    return [
+        "## Bandwidth against the ideal",
+        "",
+        "Torres et al. (2026, Sec. 5.1.1) compare each loop's bandwidth"
+        " with an ideal one, from the time an actuator with only its"
+        " inertia and friction would take. For speed, reaching the"
+        " nominal speed ω_N at the peak torque takes t = J ω_N / (τ_peak"
+        " - τ_k - b ω_N) (Eq. 2), and the ideal bandwidth is 0.35 / (0.8"
+        " t) (Eqs. 3 and 4). For position, a π step at the nominal speed"
+        " gives 0.35 ω_N / (0.8 π) (Eq. 5). J, τ_k and b come from the"
+        " inertia and friction test, ω_N from the efficiency map, and"
+        f" τ_peak is Kt times the published peak current, {peak.value:g}"
+        f" A: {tau_peak:.3g} N·m. BWPI is the free bandwidth over the"
+        " ideal (Eq. 7), and UBUL the bandwidth under load over it (Eq."
+        " 11); Torres et al. call UBUL descriptive. The loop tests' sines"
+        " are smaller than Torres et al.'s (decision 012), so their"
+        " bandwidths are small-signal ones, and can pass an ideal that"
+        " assumes the whole step at the nominal speed.",
+        "",
+        "| Loop | Ideal | Free | BWPI | Under load | UBUL |",
+        "| --- | --- | --- | --- | --- | --- |",
+        *lines,
+        "",
+    ]
+
+
+def three_digits(value: float) -> str:
+    """Return a positive value to three significant digits."""
+    decimals = max(0, 2 - math.floor(math.log10(value)))
+    return f"{value:.{decimals}f}"
 
 
 def notes(

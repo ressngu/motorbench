@@ -5,7 +5,9 @@ stays off. The back-EMF and cogging tests both change the absorber's
 speed in ramps and keep reading both drives while they wait, so the
 safety layer sees fresh readings (decision 006). The absorber's
 readings are sent out as they are read, so the run folder keeps them
-(decision 005).
+(decision 005). The efficiency map also holds the absorber's speed in
+the loaded configuration while it ramps the motor's current (decision
+020).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -40,7 +42,10 @@ def rpm(speed_rpm: float) -> float:
 
 
 class AbsorberSpeed:
-    """The absorber's speed, changed in ramps and read on a period."""
+    """The absorber's speed, changed in ramps and read on a period.
+
+    While it holds a speed, it can also ramp the motor's current.
+    """
 
     def __init__(
         self,
@@ -62,6 +67,7 @@ class AbsorberSpeed:
         self._period_s = period_s
         self._events = events
         self._command_rad_s = 0.0
+        self._current_a = 0.0
 
     def ramp_to(self, speed_rad_s: float) -> list[DriveState]:
         """Ramp the command to a speed; return the motor's readings.
@@ -78,6 +84,30 @@ class AbsorberSpeed:
             else:
                 self._command_rad_s += math.copysign(step, change)
             self.drive.set_velocity(self._command_rad_s)
+            more_motor, more_absorber = self._read(self._period_s)
+            motor += more_motor
+            absorber += more_absorber
+        self._send(absorber)
+        return motor
+
+    def ramp_motor_current(
+        self, current_a: float, rate_a_s: float
+    ) -> list[DriveState]:
+        """Ramp the motor's current command; return its readings.
+
+        The absorber keeps its speed command meanwhile, and its
+        readings are sent out as one event.
+        """
+        step = rate_a_s * self._period_s
+        motor: list[DriveState] = []
+        absorber: list[DriveState] = []
+        while self._current_a != current_a:
+            change = current_a - self._current_a
+            if abs(change) <= step:
+                self._current_a = current_a  # exactly, to stop
+            else:
+                self._current_a += math.copysign(step, change)
+            self._rig.drive.set_current(self._current_a)
             more_motor, more_absorber = self._read(self._period_s)
             motor += more_motor
             absorber += more_absorber

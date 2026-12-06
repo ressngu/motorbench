@@ -47,7 +47,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 | Run | The simulation speed, Start, Continue, STOP, the last run's folder and the datasheet |
 | Live readings | The motor drive's latest current, speed, bus voltage and temperature |
 | Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale |
-| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, motor temperature for the thermal, phase and calibration tests, and shaft speed for the others |
+| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test and the efficiency map, motor temperature for the thermal, phase and calibration tests, and shaft speed for the others |
 | Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows how far the test is, in trials, minutes or points (a step or a frequency), and the time left |
 
 ## Run a test
@@ -234,6 +234,24 @@ The absorber is coupled to the motor and adds a sine torque while the motor's po
 
 The VRI grows with the torque, so compare runs made with the same amplitude.
 
+### Efficiency map and envelope
+
+The absorber is coupled to the motor and holds each speed in turn, from the lowest, while the motor's drive ramps its current to each level, from the lowest, at 10 A/s. Each point settles, is recorded, and ramps back to zero for a rest. The output power is the cradle's torque times the speed, and the input power is the bus voltage times the bus current, so the efficiency is the motor's and the drive's together. Where the drive's voltage can't push the current asked for, the current it reaches is the envelope. The nominal speed is where that current falls to the motor's continuous current, and the datasheet gives it with the torque there and the peak efficiency. The plot shows the map, its envelope and the nominal point. Methods: Hsieh et al. (2023), Sec. 2.2 and Eqs. 2–3; Lee et al. (2019), Sec. II-A; the nominal point is maxon's rated working point. It takes about 8 minutes with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Lowest speed | 5 to 250 rpm | 20 rpm | First speed held |
+| Highest speed | 5 to 260 rpm | 240 rpm | Last speed held. Keep it below the no-load speed, 244 rpm on a 36 V bus, or the motor can only brake there. |
+| Speed step | 5 to 100 rpm | 20 rpm | Between speeds |
+| Current step | 0.1 to 5 A | 1 A | Between currents, from one step up |
+| Top current | 0.5 to 15 A | 6 A | The largest current asked for. The absorber must hold its torque: 6 A is 5.7 N·m, under its 7.17 N·m peak. |
+| Continuous current | 0.5 to 15 A | 5 A | The motor's continuous current, which sets the nominal point; ODrive publishes 5 A for the BotWheel |
+| Settling time | 0.1 to 10 s | 0.5 s | Time at each current before recording |
+| Recording time | 0.2 to 10 s | 1 s | Time averaged for each point |
+| Rest between points | 0 to 60 s | 4 s | Time at zero current after each point, so the absorber's I²t and the winding recover |
+
+Below the speed where the top current meets the voltage limit, the envelope is the test's top current, not the motor's: the absorber can't hold the BotWheel's 14 N·m peak.
+
 ### Cradle calibration
 
 Nothing is attached to the shaft, and both drives stay off. Fix the calibration arm to the cradle, and hang the masses where the status bar asks, pressing Continue after each. The test hangs the top mass and takes it off three times, then runs two series on each side of the arm: up in equal steps to the top mass, and back down. It reads the cradle after each step settles. The sensitivity is the slope of the cradle's zeroed readings against the masses' torque. The zero error, repeatability, reversibility and fit error then give the calibration's expanded uncertainty W, as DIN 51309 combines them, with the masses' own tolerances. The cradle should be at a steady temperature: the summary gives the range the motor's thermistor read, and EURAMET asks for ±1 °C. Method: EURAMET cg-14 and DIN 51309. It takes about 15 minutes with the defaults, not counting the time to hang the masses.
@@ -278,7 +296,7 @@ Press "Make datasheet", or run:
 uv run motorbench-datasheet
 ```
 
-It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). A "Cradle correction" section gives the calibration each torque-constant and cogging run was corrected by, or says it had none; the intervals of their results include the calibration's W (decision 019). Decision 009 explains each choice.
+It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). When the inertia and friction, the efficiency map and a loop test have run, a "Bandwidth against the ideal" section gives Torres et al.'s BWPI and UBUL: each loop's bandwidth, free and under load, over an ideal one from the inertia, the friction, the peak torque and the nominal speed (Sec. 5.1.1, Eqs. 2–5, 7 and 11; decision 020). A "Cradle correction" section gives the calibration each torque-constant and cogging run was corrected by, or says it had none; the intervals of their results include the calibration's W (decision 019). Decision 009 explains each choice.
 
 ## Messages
 
@@ -307,6 +325,8 @@ uv run python scripts/kt_demo.py
 - ODrive Robotics. Motor calibration parameters. https://docs.odriverobotics.com/v/latest/articles/motor-parameters.html
 - Lee, U. H., et al. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080.
 - Torres Rodríguez, I. J., et al. (2026). Toward reproducible actuator characterization: a comprehensive framework for robotics applications. *Actuators*, 15(6), 301.
+- Hsieh, T.-H., Yeon, S. H., & Herr, H. (2023). Energy efficiency and performance evaluation of an exterior-rotor brushless DC motor and drive system across the full operating range. *Actuators*, 12(8), 318. Sec. 2.2, Eqs. 2–3.
+- maxon motor (2009). *maxon DC motor and maxon EC motor: key information*. "Rated working point", p. 37.
 - Ellis, G., & Lorenz, R. D. (1999). Comparison of motion control loops for industrial applications. *Conference Record of the 1999 IEEE Industry Applications Conference*, vol. 4, 2599–2605. Sec. V-F (dynamic stiffness).
 - Åström, K. J., & Murray, R. M. (2008). *Feedback Systems: An Introduction for Scientists and Engineers*. Princeton University Press. Sec. 5.3 (step response), Sec. 9.3 (stability margins).
 - Bojoi, R., & Armando, E. (n.d.). *Getting the back-EMF voltage constant of permanent magnet motors with just one lap wrist using GEN3i data recorder* [Technical article]. HBM.
