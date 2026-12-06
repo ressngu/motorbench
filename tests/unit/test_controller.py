@@ -34,7 +34,7 @@ from motorbench.driven import rpm
 from motorbench.efficiency_map import EfficiencyMapTest
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.inertia_friction import InertiaFrictionTest
-from motorbench.interfaces import DriveState
+from motorbench.interfaces import DriveState, HangMasses
 from motorbench.loop_response import (
     LoadedPositionLoopTest,
     LoadedSpeedLoopTest,
@@ -44,6 +44,7 @@ from motorbench.loop_response import (
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
+from motorbench.shorted_drag import ShortedDragTest
 from motorbench.sim import SimBench
 from motorbench.thermal import ThermalTest
 from motorbench.torque_constant import (
@@ -169,7 +170,9 @@ def test_a_step_waits_for_continue(controller: RunController) -> None:
     asked, end = answer_until_end(controller)
     assert isinstance(end, Finished), end
     assert end.headline.startswith("Sensitivity")
-    assert [a.step.mass_kg for a in asked] == [0.5, 1.0, 0.5, 0.0] * 4
+    masses = [a.step.mass_kg for a in asked if isinstance(a.step, HangMasses)]
+    assert masses == [0.5, 1.0, 0.5, 0.0] * 4
+    assert len(masses) == len(asked)
 
 
 def test_stop_ends_a_test_waiting_for_the_operator(
@@ -255,6 +258,7 @@ def test_each_test_plots_the_reading_that_moves() -> None:
         PhaseTest: "Motor temperature",
         BackEmfTest: "Shaft speed",
         CoggingTest: "Shaft speed",
+        ShortedDragTest: "Shaft speed",
         ThermalTest: "Motor temperature",
         SpeedLoopTest: "Shaft speed",
         PositionLoopTest: "Shaft speed",

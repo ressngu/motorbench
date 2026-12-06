@@ -46,9 +46,11 @@ from motorbench.interfaces import (
     HangMasses,
     MotorDrive,
     Operator,
+    OperatorStep,
     PhaseMeasurement,
     RunStoppedError,
     ShaftEncoder,
+    ShortPhases,
     TorqueSensor,
     TorqueSeries,
     VoltageSensor,
@@ -378,6 +380,9 @@ class SimMotor:
         start_c = ambient_c if start_temp_c is None else start_temp_c
         self.winding_c = start_c
         self.housing_c = start_c
+        self.phases_shorted = False
+        self.short_id_a = 0.0
+        self.short_iq_a = 0.0
 
     @property
     def angle_rad(self) -> float:
@@ -397,8 +402,49 @@ class SimMotor:
         )
 
     def driving_nm(self, iq_a: float) -> float:
-        """Return the torque this motor puts on the shaft."""
-        return self.params.kt_nm_a * iq_a + self.cogging_nm()
+        """Return the torque this motor puts on the shaft.
+
+        The drive's current, and any current in shorted phases.
+        """
+        p = self.params
+        return p.kt_nm_a * (iq_a + self.short_iq_a) + self.cogging_nm()
+
+    @property
+    def short_current_a(self) -> float:
+        """The amplitude of the current in shorted phases."""
+        return math.hypot(self.short_id_a, self.short_iq_a)
+
+    def update_short(self, dt_s: float) -> None:
+        """Advance the current in shorted phases by one step.
+
+        With the phases shorted, no voltage is applied, so in the
+        rotor's frame, with the flux linkage psi = Kt / (1.5 p):
+
+            L di_d/dt = -R i_d + w_e L i_q
+            L di_q/dt = -R i_q - w_e L i_d - w_e psi
+
+        At a steady speed this settles to i_q = -w_e psi R / (R^2 +
+        (w_e L)^2), whose torque is the drag of decision 016. Over one
+        step the speed is constant, so the solution is exact: the
+        currents spiral into that point, decaying at R / L and turning
+        at w_e.
+        """
+        if not self.phases_shorted:
+            self.short_id_a = self.short_iq_a = 0.0
+            return
+        p = self.params
+        r = self.resistance_ohm()
+        x = p.pole_pairs * self.speed_rad_s * p.phase_inductance_h
+        psi = p.kt_nm_a / (1.5 * p.pole_pairs)
+        e = p.pole_pairs * self.speed_rad_s * psi
+        z2 = r * r + x * x
+        id_ss, iq_ss = -e * x / z2, -e * r / z2
+        w_dt = p.pole_pairs * self.speed_rad_s * dt_s
+        decay = math.exp(-r / p.phase_inductance_h * dt_s)
+        c, s = decay * math.cos(w_dt), decay * math.sin(w_dt)
+        d0, q0 = self.short_id_a - id_ss, self.short_iq_a - iq_ss
+        self.short_id_a = id_ss + c * d0 + s * q0
+        self.short_iq_a = iq_ss - s * d0 + c * q0
 
     def cradle_torque_nm(self, iq_a: float) -> float:
         """Return the torque on the stator, which the cradle measures.
@@ -475,8 +521,10 @@ class SimMotor:
 
         The back-EMF, ke_ll * w * (sin e + h5 sin 5e + h7 sin 7e), where
         e is the electrical angle: pole pairs times the shaft angle.
-        Only valid while the drive is off.
+        Only valid while the drive is off. Shorted, it is zero.
         """
+        if self.phases_shorted:
+            return 0.0
         p = self.params
         e = p.pole_pairs * self.angle_rad
         shape = (
@@ -631,7 +679,14 @@ class SimMotorDrive(MotorDrive):
         return self._mode != "off"
 
     def enable(self) -> None:
-        """Energize the motor, starting from zero current."""
+        """Energize the motor, starting from zero current.
+
+        Raises:
+            RuntimeError: If the motor's phases are shorted: its leads
+                are off the drive (decision 021).
+        """
+        if self._motor.phases_shorted:
+            raise RuntimeError("the motor's phases are shorted")
         self._mode = "current"
         self._iq_cmd_a = 0.0
 
@@ -1133,10 +1188,14 @@ class SimBench:
         driving_nm = 0.0
         for motor, drive in self._machines:
             drive.update(dt_s)
+            motor.update_short(dt_s)
             driving_nm += motor.driving_nm(drive.iq_a)
         self.shaft.update(driving_nm, dt_s)
         for motor, drive in self._machines:
-            motor.heat(drive.heating_current_a, dt_s)
+            heating_a = math.hypot(
+                drive.heating_current_a, motor.short_current_a
+            )
+            motor.heat(heating_a, dt_s)
         now_s = self.clock.now_s()
         self.torque_sensor.record(
             now_s,
@@ -1168,6 +1227,20 @@ class SimOperator(Operator):
         """
         self._bench = bench
 
-    def carry_out(self, step: HangMasses) -> None:
-        """Hang the masses: weight times arm loads the cradle."""
-        self._bench.hung_torque_nm = step.mass_kg * GRAVITY_M_S2 * step.arm_m
+    def carry_out(self, step: OperatorStep) -> None:
+        """Do the step on the simulated bench.
+
+        Hung masses load the cradle by weight times arm; shorted phases
+        carry the current their back-EMF drives (decision 021).
+
+        Raises:
+            RuntimeError: If the phases are to be shorted while the
+                motor's drive is on.
+        """
+        match step:
+            case HangMasses(mass_kg, arm_m):
+                self._bench.hung_torque_nm = mass_kg * GRAVITY_M_S2 * arm_m
+            case ShortPhases(shorted):
+                if shorted and self._bench.drive.enabled:
+                    raise RuntimeError("turn the motor's drive off first")
+                self._bench.motor.phases_shorted = shorted

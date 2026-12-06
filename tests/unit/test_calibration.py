@@ -27,6 +27,7 @@ from motorbench.events import ListSink, Progress, TorqueSamples, TrialRow
 from motorbench.interfaces import (
     HangMasses,
     Operator,
+    OperatorStep,
     TorqueSensor,
     TorqueSeries,
 )
@@ -102,7 +103,8 @@ class Recorder(Operator):
         self.inner = inner
         self.steps: list[HangMasses] = []
 
-    def carry_out(self, step: HangMasses) -> None:
+    def carry_out(self, step: OperatorStep) -> None:
+        assert isinstance(step, HangMasses)  # the calibration's only step
         self.steps.append(step)
         self.inner.carry_out(step)
 
