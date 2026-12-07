@@ -34,6 +34,7 @@ from motorbench.calibration import (
 from motorbench.events import (
     AbsorberStates,
     AngleSamples,
+    CurrentSamples,
     DriveStates,
     Event,
     EventSink,
@@ -78,6 +79,16 @@ class RunFolder(EventSink):
                     zip(
                         series.t_s.tolist(),
                         series.torque_nm.tolist(),
+                        strict=True,
+                    ),
+                )
+            case CurrentSamples(series):
+                self._append(
+                    "current_samples.csv",
+                    ("t_s", "current_a"),
+                    zip(
+                        series.t_s.tolist(),
+                        series.current_a.tolist(),
                         strict=True,
                     ),
                 )

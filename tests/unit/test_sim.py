@@ -35,6 +35,7 @@ NO_NOISE = MeasurementParams(
     torque_noise_nm=0.0,
     voltage_noise_v=0.0,
     temp_noise_c=0.0,
+    current_probe_noise_a=0.0,
 )
 KT = BOTWHEEL.kt_nm_a
 LOCKED, DRIVEN, LOADED, FREE = Configuration
@@ -835,3 +836,49 @@ def test_a_cradle_with_a_mode_settles_on_the_torque_and_rings() -> None:
     reading = bench.torque_sensor.read_block(0.02).torque_nm
     rigid = 2.0 * BOTWHEEL.kt_nm_a
     assert reading.max() > 1.5 * rigid  # it overshoots, as a spring does
+
+
+# The fast current probe (decision 023)
+
+
+def test_the_probe_samples_the_current_loops_path_between_steps() -> None:
+    # The drive's first-order loop reaches 1 - exp(-w t) of a step; the
+    # probe sees that path every 50 us, not only at the 1 ms steps.
+    bench = SimBench(measurement=NO_NOISE)
+    probe = bench.rig().current_probe
+    assert probe is not None
+    bench.clock.wait(0.01)
+    bench.drive.enable()
+    bench.drive.set_current(4.0)
+    bench.clock.wait(0.005)
+    block = probe.read_block(0.005)
+    assert block.t_s[1] - block.t_s[0] == pytest.approx(5e-5)
+    t_s = block.t_s - 0.01
+    w = BOTWHEEL.current_bandwidth_rad_s
+    expected = 4.0 * (1.0 - np.exp(-w * t_s))
+    assert block.current_a == pytest.approx(expected, abs=1e-9)
+    assert bench.drive.read_state().iq_a == pytest.approx(
+        expected[-1], abs=1e-9
+    )
+
+
+def test_the_probes_phase_carries_iq_times_cos_theta_e() -> None:
+    # Locked at a sixtieth of a turn, theta_e = 15 * 2 pi / 60 = 90°.
+    for angle_rad, share in ((0.0, 1.0), (2.0 * math.pi / 60.0, 0.0)):
+        bench = SimBench(measurement=NO_NOISE, lock_angle_rad=angle_rad)
+        probe = bench.rig().current_probe
+        assert probe is not None
+        bench.drive.enable()
+        bench.drive.set_current(3.0)
+        bench.clock.wait(0.05)
+        current = probe.read_block(0.001).current_a
+        assert current == pytest.approx(3.0 * share, abs=1e-6)
+
+
+def test_only_the_locked_rotor_has_the_probe() -> None:
+    assert SimBench(configuration=FREE).rig().current_probe is None
+    assert SimBench(configuration=DRIVEN).rig().current_probe is None
+    probe = SimBench().rig().current_probe
+    assert probe is not None
+    with pytest.raises(ValueError, match="past the buffer"):
+        probe.read_block(0.01)  # nothing has run yet

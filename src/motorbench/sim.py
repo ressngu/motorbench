@@ -43,6 +43,8 @@ from scipy import linalg
 from motorbench.interfaces import (
     AngleSeries,
     Clock,
+    CurrentProbe,
+    CurrentSeries,
     DriveState,
     HangMasses,
     MotorDrive,
@@ -198,6 +200,10 @@ class MeasurementParams:
     # rigid, so the other tests' results don't change.
     cradle_natural_hz: float = 0.0
     cradle_damping_ratio: float = 0.05
+    # The fast probe on phase A (decision 023): the ACS724 read by the
+    # AD3 on the rig, which samples far faster than this.
+    current_probe_rate_hz: float = 20_000.0
+    current_probe_noise_a: float = 0.02
 
 
 DEFAULT_MEASUREMENT = MeasurementParams()
@@ -671,6 +677,8 @@ class SimMotorDrive(MotorDrive):
         self._integral_rad = 0.0
         self.iq_a = 0.0
         """Actual q-axis current flowing in the motor."""
+        self.iq_target_a = 0.0
+        """What the current loop drove the current toward last step."""
         self.id_a = 0.0
         """Actual d-axis current: only while measuring the phases."""
 
@@ -805,6 +813,7 @@ class SimMotorDrive(MotorDrive):
                         -limit, min(limit, self.POSITION_GAIN_1_S * error_rad)
                     )
                 target_a = self._speed_loop_a(dt_s, low_a, high_a)
+        self.iq_target_a = target_a
         self.iq_a += self._alpha * (target_a - self.iq_a)
         self.id_a += self._alpha * (d_target_a - self.id_a)
 
@@ -945,6 +954,93 @@ def cradle_mode(
     augmented[1, 2] = w_n**2
     exact = linalg.expm(augmented * dt_s)
     return exact[:2, :2], exact[:2, 2]
+
+
+class SimCurrentProbe(CurrentProbe):
+    """Simulated probe on phase A, sampling faster than the steps.
+
+    The simulated drive's current loop is a first-order lag (decision
+    016), so within each step the current follows an exponential
+    toward the step's target, which the drive's 1 ms update lands on
+    exactly. The probe keeps only where that path changes, as segments
+    of start time, start current, target and projection, and samples
+    the path at its own rate when read. Phase A carries the q-axis
+    current times cos(theta_e), with the electrical angle theta_e
+    counted from where the q axis lines up with phase A (decision 023).
+    """
+
+    def __init__(
+        self,
+        rng: np.random.Generator,
+        measurement: MeasurementParams,
+        bandwidth_rad_s: float,
+    ) -> None:
+        """Create a probe with the drive off.
+
+        Args:
+            rng: Random generator for the probe's noise.
+            measurement: Its rate, noise and buffer settings.
+            bandwidth_rad_s: The drive's current-loop bandwidth.
+        """
+        self._rng = rng
+        self._measurement = measurement
+        self._bandwidth_rad_s = bandwidth_rad_s
+        self._segments: list[tuple[float, float, float, float]] = [
+            (0.0, 0.0, 0.0, 1.0)
+        ]
+        self._now_s = 0.0
+
+    def track(
+        self,
+        now_s: float,
+        dt_s: float,
+        start_a: float,
+        target_a: float,
+        projection: float,
+    ) -> None:
+        """Note one step of the drive's current.
+
+        Args:
+            now_s: The step's end.
+            dt_s: Its length.
+            start_a: The q-axis current at its start.
+            target_a: What the current loop drove it toward.
+            projection: The share of it phase A carries.
+        """
+        self._now_s = now_s
+        _, _, last_target_a, last_projection = self._segments[-1]
+        if target_a != last_target_a or projection != last_projection:
+            self._segments.append(
+                (now_s - dt_s, start_a, target_a, projection)
+            )
+            oldest_s = now_s - self._measurement.buffer_s
+            if len(self._segments) > 2 and self._segments[1][0] < oldest_s:
+                self._segments.pop(0)
+
+    def read_block(self, duration_s: float) -> CurrentSeries:
+        """Return phase A's current over the last ``duration_s``.
+
+        Raises:
+            ValueError: If the duration is under one sample, or reaches
+                back past what is kept.
+        """
+        m = self._measurement
+        count = round(duration_s * m.current_probe_rate_hz)
+        if count < 1:
+            raise ValueError("duration_s is under one sample")
+        t_s = self._now_s - (count - 1 - np.arange(count)) / (
+            m.current_probe_rate_hz
+        )
+        starts = np.array([s[0] for s in self._segments])
+        if t_s[0] < starts[0] or duration_s > m.buffer_s:
+            raise ValueError("duration_s reaches back past the buffer")
+        index = np.searchsorted(starts, t_s, side="right") - 1
+        segments = np.array(self._segments)[index]
+        start_s, start_a, target_a, projection = segments.T
+        decay = np.exp(-self._bandwidth_rad_s * (t_s - start_s))
+        iq_a = target_a + (start_a - target_a) * decay
+        noise_a = self._rng.normal(0.0, m.current_probe_noise_a, count)
+        return CurrentSeries(t_s=t_s, current_a=iq_a * projection + noise_a)
 
 
 class SimTorqueSensor(TorqueSensor):
@@ -1174,9 +1270,11 @@ class SimBench:
         }
         # Spawning more streams leaves the first ones as they were, so
         # earlier tests' noise, and their results, don't change.
-        drive_rng, sensor_rng, absorber_rng, voltage_rng, temp_rng = (
-            np.random.default_rng(seed).spawn(5)
+        streams = np.random.default_rng(seed).spawn(6)
+        drive_rng, sensor_rng, absorber_rng, voltage_rng, temp_rng, *_ = (
+            streams
         )
+        probe_rng = streams[5]
         self.clock = SimClock(self._step, dt_s, speed)
         self.drive = SimMotorDrive(
             self.motor,
@@ -1194,6 +1292,13 @@ class SimBench:
         self.absorber_drive: SimMotorDrive | None = None
         self.voltage_sensor: SimVoltageSensor | None = None
         self.shaft_encoder: SimShaftEncoder | None = None
+        # Only the locked rotor gets the probe: its current changes only
+        # when a command does, so it keeps few segments.
+        self.current_probe: SimCurrentProbe | None = None
+        if configuration is Configuration.LOCKED:
+            self.current_probe = SimCurrentProbe(
+                probe_rng, measurement, params.current_bandwidth_rad_s
+            )
         if absorber_motor is not None:
             self.absorber_drive = SimMotorDrive(
                 absorber_motor,
@@ -1220,6 +1325,7 @@ class SimBench:
             voltage=self.voltage_sensor,
             encoder=self.shaft_encoder,
             operator=SimOperator(self),
+            current_probe=self.current_probe,
         )
 
     def describe(self) -> dict[str, object]:
@@ -1229,10 +1335,22 @@ class SimBench:
     def _step(self, dt_s: float) -> None:
         """Advance everything by one step, then take the samples."""
         driving_nm = 0.0
+        iq_before_a = self.drive.iq_a
         for motor, drive in self._machines:
             drive.update(dt_s)
             motor.update_short(dt_s)
             driving_nm += motor.driving_nm(drive.iq_a)
+        if self.current_probe is not None:
+            electrical_rad = (
+                self.motor.params.pole_pairs * self.motor.angle_rad
+            )
+            self.current_probe.track(
+                self.clock.now_s(),
+                dt_s,
+                iq_before_a,
+                self.drive.iq_target_a,
+                math.cos(electrical_rad),
+            )
         self.shaft.update(driving_nm, dt_s)
         for motor, drive in self._machines:
             heating_a = math.hypot(

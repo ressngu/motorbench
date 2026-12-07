@@ -26,6 +26,7 @@ from typing import ClassVar, Self
 from motorbench.events import NULL_SINK, EventSink
 from motorbench.interfaces import (
     Clock,
+    CurrentProbe,
     MotorDrive,
     Operator,
     ShaftEncoder,
@@ -78,6 +79,8 @@ class Rig:
         encoder: The rig's shaft encoder, if fitted (decision 008).
         operator: The person at the rig, for steps such as hanging
             masses (decision 018).
+        current_probe: A fast probe on a phase lead, if fitted
+            (decision 023).
     """
 
     drive: MotorDrive
@@ -88,6 +91,7 @@ class Rig:
     voltage: VoltageSensor | None = None
     encoder: ShaftEncoder | None = None
     operator: Operator | None = None
+    current_probe: CurrentProbe | None = None
 
     def __post_init__(self) -> None:
         """Check that the absorber matches the configuration.
@@ -188,6 +192,9 @@ class TestProcedure[DataT, ResultT](ABC):
 
     needs_operator: ClassVar[bool] = False
     """Whether the test asks the operator to act (decision 018)."""
+
+    needs_current_probe: ClassVar[bool] = False
+    """Whether the test reads a phase's current fast (decision 023)."""
 
     calibrated_cradle: ClassVar[bool] = False
     """Whether the cradle's readings reach the test corrected.
@@ -296,6 +303,11 @@ class TestProcedure[DataT, ResultT](ABC):
             raise ValueError(
                 f"{self.title} needs the shaft angle, but the rig has no"
                 " shaft encoder."
+            )
+        if self.needs_current_probe and rig.current_probe is None:
+            raise ValueError(
+                f"{self.title} needs a fast current probe on a phase lead,"
+                " but the rig has none."
             )
         if self.needs_operator and rig.operator is None:
             raise ValueError(
