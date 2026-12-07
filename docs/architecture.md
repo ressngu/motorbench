@@ -421,7 +421,7 @@ sequenceDiagram
 
 | Module | What it holds |
 | --- | --- |
-| `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`, `CurrentSeries`), and the operator's steps (`HangMasses`, `ShortPhases`) |
+| `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`, `CurrentSeries`), `state_values()`, which lists a reading's values, and the operator's steps (`HangMasses`, `ShortPhases`) |
 | `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). Shorted, the motor's phases carry the current their back-EMF drives (decision 021). The cradle can be given a mode of its own (decision 022). The locked bench has a fast probe on phase A (decision 023). |
 | `procedure.py` | `TestProcedure`, `Rig`, `LivePlot` and `DatasheetRow` |
 | `params.py` | `param()`, which declares a setting's label, unit, limits and decimals once |
@@ -440,7 +440,7 @@ sequenceDiagram
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder; `completed_runs()`, which reads run folders back, and `latest_calibration()`, which finds the cradle calibration a run applies |
 | `safety.py` | `SafeDrive`, `SafetyLatch`, `SafetyLimits` and the limits for the BotWheel and the absorber |
 | `controller.py` | `RunController`, the list of tests the window offers, and the readings in display units |
-| `app.py` | The window |
+| `app.py` | The window, and `TracePoints`, the time plot's points in arrays that grow |
 | `datasheet.py` | The datasheet summary, the comparisons between tests, Km, BWPI and UBUL, the cradle calibration each run used, and its command |
 
 ---

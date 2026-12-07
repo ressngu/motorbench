@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from motorbench.interfaces import (
+    STATE_FIELDS,
     AngleSeries,
     Clock,
     DriveState,
@@ -16,6 +17,7 @@ from motorbench.interfaces import (
     RunStoppedError,
     TorqueSeries,
     VoltageSeries,
+    state_values,
 )
 
 
@@ -89,3 +91,13 @@ def test_angle_series_keeps_matching_arrays() -> None:
 def test_angle_series_rejects_mismatched_arrays() -> None:
     with pytest.raises(ValueError, match="same shape"):
         AngleSeries(t_s=np.zeros(3), angle_rad=np.zeros(4))
+
+
+def test_state_values_are_the_fields_in_order() -> None:
+    # The run folder's columns and the safety check's NaN test rely
+    # on this, in place of the much slower dataclasses.astuple.
+    state = DriveState(0.1, 2.0, 3.0, 4.0, 36.0, 25.0, 0.5)
+    assert state_values(state) == dataclasses.astuple(state)
+    assert STATE_FIELDS == tuple(
+        f.name for f in dataclasses.fields(DriveState)
+    )
