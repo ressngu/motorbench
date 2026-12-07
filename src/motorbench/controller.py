@@ -67,11 +67,50 @@ TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (
     LockedRigCheck,
     DrivenRigCheck,
 )
-"""The tests the window offers.
+"""Every test, in the datasheet's order: the motor's constants first.
 
 Adding a test is one line here, as adding a robot is one line in
-Lecture 19, slide 18.
+Lecture 19, slide 18, and one in ``TEST_GROUPS``; a unit test fails
+if the two disagree.
 """
+
+TEST_GROUPS: tuple[
+    tuple[str, tuple[type[TestProcedure[Any, Any]], ...]], ...
+] = (
+    (
+        "Check and calibrate",
+        (LockedRigCheck, CalibrationTest, CradleResonanceTest),
+    ),
+    (
+        "Rotor locked",
+        (TorqueConstantTest, PhaseTest, CurrentStepTest, ThermalTest),
+    ),
+    ("Shaft free", (SpeedLoopTest, PositionLoopTest, InertiaFrictionTest)),
+    (
+        "Absorber turning the motor",
+        (DrivenRigCheck, BackEmfTest, CoggingTest, ShortedDragTest),
+    ),
+    (
+        "Absorber loading the motor",
+        (
+            LoadedSpeedLoopTest,
+            LoadedPositionLoopTest,
+            DisturbanceTest,
+            EfficiencyMapTest,
+        ),
+    ),
+)
+"""The window's tests, grouped in the order a new rig is commissioned.
+
+First the locked rig check and the cradle's calibration (decision
+025), then the cradle's resonance, which uses the calibration
+(decision 019). Then one group per setup, so the operator changes the
+rig as little as possible (decision 026). The thermal test ends its
+group because it leaves the motor hot.
+"""
+
+DEFAULT_TEST: type[TestProcedure[Any, Any]] = TorqueConstantTest
+"""The test the window opens on."""
 
 
 class Bench(Protocol):

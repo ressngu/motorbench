@@ -51,10 +51,10 @@ The run folders and datasheet of this baseline are the reference for every later
 | F6 | DAT | S3 | P1 | Open | `run.json` has no format version, so a later reader can't tell old folders from new |
 | F7 | MOT, RIG | S2 | P1 | Open | Motor files state their conventions in free text and have no entries for a gear ratio, encoder counts or the thermistor |
 | F8 | SAF, RIG | S2 | P1 | Open | No check stops a run when the cradle nears its load cells' range (90% of full scale), and no interlock input exists |
-| F9 | GUI | S3 | P0 | Open | All 18 tests sit in one drop-down, in no order the operator follows |
+| F9 | GUI | S3 | P0 | Fixed (PR 2) | All 18 tests sat in one drop-down, in no order the operator follows. Now grouped under a heading for each setup, in rig-day order (decision 026) |
 | F10 | SIM, MOT | S3 | P2 | Open | The simulator models the BotWheel only and refuses another motor's file (decision 024), so a new motor can't be rehearsed before it is on the rig |
 | F11 | RT, RES | S2 | P1 | To check | The loop tests' phase includes the simulator's 1 ms hold, half a step of delay (Lecture 20: ZOH adds T/2) |
-| F12 | RES, UNC | S3 | P1 | Open | The cogging amplitude reads 0.9% low, 3.8 times its interval. Each direction alone reads low, and with no viscous friction the bias goes away (0.024994 against 0.025 N·m): the cradle sees b·ω(θ), viscous drag on the speed ripple that cogging itself causes. The rig will see it too. Correct for it from the encoder's speed and b, or state it as a bias |
+| F12 | RES, UNC | S3 | P1 | Open | The cogging amplitude reads 0.9% low, 3.8 times its interval. Decision 008 explains why: 0.2% comes from the angle bins, and the rest is viscous drag on the speed ripple that cogging itself causes (with no viscous friction the test reads 0.024994 against 0.025 N·m). The rig will see the same bias, yet neither the interval nor the datasheet carries it. Correct for it from the encoder's speed and b, or report it as a bias |
 | F13 | UNC | S3 | P1 | Open | Loop bandwidths are interpolated linearly between 20 frequencies. On that grid the exact model gives 12.673 Hz, against 12.754 Hz on a fine one: 0.6% low, far outside the reported ±0.0001 Hz, which covers trial-to-trial scatter only |
 | F14 | SIM | S3 | P2 | Open | With 1 ms steps, the BotWheel's 270th-order cogging aliases above about 111 rpm (270 × 111/60 Hz = 500 Hz), and sensors are sampled at 1 kHz with no anti-aliasing filter. The cogging test runs at 1 rpm, so no result changes; the driven tests' speed ripple is slightly wrong |
 | F15 | COM, RES | S2 | P1 | Open | The rig plan's B2 asks Kt at three lock angles from −10 to 10 A in 2 A steps; the test uses one angle from −5 to 5 A in 1 A steps, and no decision records why. On a real motor, back-EMF harmonics make torque ripple, so Kt at one angle is biased by the ripple there; the simulator has no such ripple, so its tests can't show it. Above 5 A, Kt(i) shows saturation, but needs holds within the 15 A, 3 s peak |
@@ -65,6 +65,7 @@ The run folders and datasheet of this baseline are the reference for every later
 | F20 | DOC | S4 | P0 | Fixed (this PR) | Decision 025 gave Lecture 17 the title *Testing*; it is *Software Testing and Test Pipelines* |
 | F21 | DOC | S4 | P2 | Open | Citation form: Lee et al. (2023) appears in two forms; Taran et al. (2019) lacks pages; Leitner et al.'s volume and pages were not confirmed (the DOI was). `references.md` gives the checked forms |
 | F22 | RES | S4 | P1 | Open | 15 of the 40 source rows in `references.md` were not re-checked in this audit |
+| F23 | DES | S3 | P1 | Open | `run_folder.py`, a shared module, imports the calibration test's module for `CradleCalibration` and `CalibratedTorqueSensor`. Move both to a shared module when F1 is fixed, since both concern the cradle; the architecture test allows this one import until then |
 
 ## Results by item
 
@@ -123,6 +124,22 @@ The simulator's parameters are the truth; each result should come back within it
 
 Two results lie well outside their intervals, and both are explained: the cogging amplitude (F12) and the speed loop's bandwidth (F13). The position loop's 4.0 Hz against the frictionless model's 5.0 Hz is friction, as its own test expects (F18). The shorted damping and the inertia sit just outside their intervals, about as often as a 95% interval allows across 19 results. The thermal fit reports no intervals.
 
+### DES-1: dependencies between modules
+
+The architecture test already kept test modules from importing each other. It now also checks that only the window imports Qt or chooses the simulator, that the simulator builds only on the device interfaces and `procedure.py`, and that no shared module imports a test's module. One exception remains: F23.
+
+### SAF-6: STOP in every test
+
+A unit test now starts each of the 18 tests on a bench in its own setup, presses STOP 0.3 s in, and checks three things: every drive is disabled when `stop()` returns, the run ends as stopped, and its folder says so. All 18 tests pass, in 7 s together.
+
+### GUI-1: choosing a test
+
+The tests are grouped under a heading for each setup, in rig-day order (decision 026, F9). Unit tests hold the rules: every test is grouped once, each group after the first is one setup, the rig checks come first, and the calibration comes before the tests that use it. The window still opens on the torque constant.
+
+### DOC-1: the decisions index
+
+`docs/decisions/README.md` lists every decision with its date and how many dated notes it has; a documentation test fails if a new record is left out.
+
 ### SIM-1: how the simulator integrates
 
 | Part | Method | Step against its time constant |
@@ -142,5 +159,6 @@ Each step updates the drives before the shaft, so their coupling lags one step. 
 ## Log
 
 - 2026-12-07: baseline; F1 to F11 triaged; COM-2, RES-1 (part), RES-2, RES-3 and SIM-1 done; F12 to F22 found; F3 and F20 fixed.
+- 2026-12-07, PR 2: DES-1, SAF-6, GUI-1 and DOC-1 done; F9 fixed; F23 found.
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

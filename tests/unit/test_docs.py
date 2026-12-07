@@ -238,3 +238,10 @@ def test_links_between_documents_resolve(document: Path) -> None:
         path = target.split("#")[0]
         if path and not re.match(r"[a-z]+:", path):  # not https: etc.
             assert (document.parent / path).exists(), target
+
+
+def test_the_decisions_index_lists_every_record() -> None:
+    decisions = ROOT / "docs" / "decisions"
+    index = (decisions / "README.md").read_text(encoding="utf-8")
+    for path in sorted(decisions.glob("0*.md")):
+        assert f"]({path.name})" in index, f"add {path.name} to the index"
