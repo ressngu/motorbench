@@ -30,7 +30,6 @@ from typing import Self
 import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
-from scipy import stats
 
 from motorbench.driven import AbsorberSpeed, rpm
 from motorbench.events import (
@@ -42,6 +41,7 @@ from motorbench.events import (
     TrialRow,
 )
 from motorbench.interfaces import AngleSeries, ShaftEncoder, TorqueSeries
+from motorbench.intervals import mean_ci
 from motorbench.params import (
     ParamField,
     check_params,
@@ -588,8 +588,7 @@ def analyze_cogging(
             for t in trials
         ]
     )
-    t_95 = float(stats.t.ppf(0.975, len(trials) - 1))
-    ci95 = t_95 * float(per_trial.std(ddof=1)) / math.sqrt(len(trials))
+    _, ci95 = mean_ci(per_trial.tolist()) or (math.nan, math.nan)
     return CoggingResult(
         angle_deg=(np.arange(ANGLE_BINS) + 0.5) * 360.0 / ANGLE_BINS,
         cogging_nm=cogging,

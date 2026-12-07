@@ -491,8 +491,9 @@ def notes(
     ]
     if published:
         lines += [
-            f"Published values: {published.source}. Measured constants"
-            " commonly differ from datasheets by 5 to 10% (Lee et al., 2023).",
+            f"Published values: {published.source}. Measured values can"
+            " differ: Lee et al. (2023, Sec. III-A2) measured a back-EMF"
+            " about 5 to 10% above what a datasheet's constant implied.",
             "",
         ]
     return lines

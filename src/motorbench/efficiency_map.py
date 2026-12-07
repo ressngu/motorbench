@@ -65,9 +65,6 @@ held speed before the absorber's speed loop catches it; ramped at
 over 1 s too.
 """
 
-TARE_WAIT_S = 1.0
-"""Time to collect torque samples, both drives off, before taring."""
-
 SATURATED = 0.98
 """Share of the command below which a point's current is held down.
 
@@ -339,8 +336,7 @@ class EfficiencyMapTest(TestProcedure[EfficiencyMapRun, EfficiencyMapResult]):
         s = self.settings
         speeds, currents = s.speeds_rad_s(), s.currents_a()
         total = len(speeds) * len(currents)
-        rig.clock.wait(TARE_WAIT_S)
-        rig.torque.tare()
+        rig.tare()
         absorber = AbsorberSpeed(rig.absorber, rig, STATE_PERIOD_S, events)
         absorber.drive.enable()
         rig.drive.enable()

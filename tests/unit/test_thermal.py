@@ -16,7 +16,6 @@ import pytest
 from motorbench.events import DriveStates, ListSink, Progress, TrialRow
 from motorbench.sim import BOTWHEEL, SimBench
 from motorbench.thermal import (
-    COPPER_COEFF_PER_K,
     HeatRun,
     ThermalModel,
     ThermalSettings,
@@ -24,6 +23,7 @@ from motorbench.thermal import (
     current_steps,
     fit_thermal,
 )
+from motorbench.winding import COPPER_COEFF_PER_K
 
 BOTWHEEL_MODEL = ThermalModel(
     c_w_j_k=BOTWHEEL.winding_capacity_j_k,

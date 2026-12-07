@@ -84,7 +84,7 @@ BotWheel limits, for a 36 V bus:
 | Time between drive calls while enabled | Every call | 0.5 s | The layer sees only what it's shown. Procedures read every 0.1 s; this mirrors the ODrive watchdog |
 
 - **At the I²t limit the test stops.** Copley's drives instead fold the current back to the continuous rating, but on a test rig a silently reduced current would make the test's data wrong.
-- **The torque-constant test tightens speed to 2 rad/s,** because a locked rotor shouldn't move (decision 001: "confirm the shaft is locked"). 2 rad/s is far above lock wind-up and encoder noise, and far below what a free wheel reaches within one reading.
+- **The torque-constant test tightens speed to 2 rad/s,** because a locked rotor shouldn't move (decision 001: "confirm the shaft is locked"). 2 rad/s is far above lock wind-up and encoder noise, and far below what a free wheel reaches within one reading. (Added 2026-12-07: every locked test now gets this limit from `TestProcedure`'s default, so a new locked test can't leave it out.)
 - **Temperature is measured** by the BotWheel's thermistor (NTC, 20 kΩ at 25 °C, β 3950 K), read through the S1. A model-based estimate can come later, once the rig's thermal test has measured this motor's parameters.
 - **The simulator gets Lee et al.'s two-node thermal model** (§II-C, Fig. 2, Eq. 8):
 

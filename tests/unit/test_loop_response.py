@@ -18,7 +18,6 @@ from motorbench.driven import ABSORBER_KT_NM_A
 from motorbench.events import DriveStates, ListSink, Progress, TrialRow
 from motorbench.interfaces import DriveState
 from motorbench.loop_response import (
-    REST_S,
     LoadedPositionLoopSettings,
     LoadedPositionLoopTest,
     LoadedSpeedLoopSettings,
@@ -34,12 +33,11 @@ from motorbench.loop_response import (
     bandwidth_hz,
     load_response,
     margins,
-    mean_ci,
     step_response,
 )
 from motorbench.procedure import Configuration
 from motorbench.sim import SimBench
-from motorbench.sweep import Record
+from motorbench.sweep import REST_S, Record
 
 F_HZ = np.geomspace(0.01, 10.0, 400)
 """A fine grid, so interpolating between points costs little."""
@@ -203,14 +201,6 @@ def test_a_shaft_that_does_not_move_has_no_step_times() -> None:
 
 
 # The summary
-
-
-def test_the_mean_and_interval_use_students_t() -> None:
-    mean, half = mean_ci([1.0, 2.0, 3.0]) or (0.0, 0.0)
-    assert mean == 2.0
-    assert half == pytest.approx(4.303 * 1.0 / math.sqrt(3), rel=1e-3)
-    assert mean_ci([1.0, None]) is None
-    assert mean_ci([1.0, math.nan]) is None
 
 
 def fake_result(gain_margin: float | None) -> LoopResult:

@@ -23,10 +23,10 @@ from typing import ClassVar, Self
 import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
-from scipy import stats
 
-from motorbench.driven import ABSORBER_KT_NM_A, rpm
+from motorbench.driven import ABSORBER_KT_NM_A, MAX_LOAD_NM, rpm
 from motorbench.events import EventSink, Progress, TrialRow
+from motorbench.intervals import mean_ci, mean_half_widths
 from motorbench.params import (
     ParamField,
     check_params,
@@ -46,6 +46,7 @@ from motorbench.sweep import (
     MIN_FIT_R2,
     PERIOD_S,
     PERIODS,
+    REST_S,
     SETTLE_PERIODS,
     Record,
     constant,
@@ -54,9 +55,6 @@ from motorbench.sweep import (
     response,
     sine,
 )
-
-REST_S = 1.0
-"""Time held at the start before each step, and at the end."""
 
 SETTLE_S = 1.0
 """Time held at the sine's centre before the first frequency."""
@@ -260,14 +258,6 @@ DEFAULT_SPEED = SpeedLoopSettings()
 
 DEFAULT_POSITION = PositionLoopSettings()
 """The position-loop protocol of decision 012."""
-
-MAX_LOAD_NM = 2.39
-"""The absorber's rated torque, the most it holds for long.
-
-Torres et al. load the actuator with its nominal torque; the
-BotWheel's is about 4.76 N*m (5 A), so the absorber caps the load near
-half of that (decisions 007 and 014).
-"""
 
 
 @dataclass(frozen=True)
@@ -1025,19 +1015,6 @@ def _load(plan: LoopPlan, elapsed_s: float) -> Callable[[float], float] | None:
     return lambda t: current_a if t >= on_s else 0.0
 
 
-def mean_ci(values: list[float | None]) -> tuple[float, float] | None:
-    """Return the mean and 95% half-width, or None if any is missing.
-
-    Uses Student's t, as the other tests do.
-    """
-    if any(v is None or not math.isfinite(v) for v in values):
-        return None
-    data = np.array(values, dtype=float)
-    n = data.size
-    t_95 = float(stats.t.ppf(0.975, n - 1))
-    return float(data.mean()), t_95 * float(data.std(ddof=1)) / math.sqrt(n)
-
-
 def analyze_loop(run: LoopRun) -> LoopResult:
     """Find each trial's frequency response, margins and step."""
     frequencies = np.array([f for f, _ in run.trials[0].sines])
@@ -1228,8 +1205,6 @@ def plot_loop(result: LoopResult, path: Path, test: LoopResponseTest) -> None:
     f = result.frequencies_hz[result.kept]
     gain = result.gain_db[:, result.kept]
     phase = result.phase_deg[:, result.kept]
-    n = gain.shape[0]
-    t_95 = float(stats.t.ppf(0.975, n - 1))
     fig = Figure(figsize=(9.6, 7.2), layout="constrained")
     (mag, nyq), (ph, step) = fig.subplots(2, 2)
     for ax, values, label in (
@@ -1239,7 +1214,7 @@ def plot_loop(result: LoopResult, path: Path, test: LoopResponseTest) -> None:
         ax.errorbar(
             f,
             values.mean(axis=0),
-            yerr=t_95 * values.std(axis=0, ddof=1) / math.sqrt(n),
+            yerr=mean_half_widths(values),
             color="C0",
             marker="o",
             ms=3,

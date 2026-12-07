@@ -6,6 +6,7 @@ check what ``run()`` does without any physics.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -19,7 +20,13 @@ from motorbench.interfaces import (
     TorqueSensor,
     VoltageSensor,
 )
-from motorbench.procedure import Configuration, Rig, TestProcedure
+from motorbench.procedure import (
+    LOCKED_SPEED_RAD_S,
+    TARE_WAIT_S,
+    Configuration,
+    Rig,
+    TestProcedure,
+)
 from motorbench.safety import BOTWHEEL_LIMITS
 
 
@@ -113,7 +120,18 @@ def test_run_disables_the_drive_when_the_test_fails() -> None:
 
 
 def test_tests_keep_the_motors_limits_by_default() -> None:
-    assert Passing().safety_limits(BOTWHEEL_LIMITS) == BOTWHEEL_LIMITS
+    assert SpinsTheMotor().safety_limits(BOTWHEEL_LIMITS) == BOTWHEEL_LIMITS
+
+
+def test_a_locked_test_stops_if_the_lock_slips() -> None:
+    # Every locked test gets the lock-slip limit, without asking for it
+    # (decision 006); the rest of the motor's limits stay.
+    assert Passing.configuration is Configuration.LOCKED
+    assert Passing().safety_limits(BOTWHEEL_LIMITS) == replace(
+        BOTWHEEL_LIMITS, max_speed_rad_s=LOCKED_SPEED_RAD_S
+    )
+    slow = replace(BOTWHEEL_LIMITS, max_speed_rad_s=1.0)
+    assert Passing().safety_limits(slow) == slow  # never loosened
 
 
 def test_headline_lists_the_summary_by_default() -> None:
@@ -207,3 +225,13 @@ def test_run_refuses_a_rig_without_the_encoder_it_needs() -> None:
 def test_tests_keep_the_absorbers_limits_by_default() -> None:
     limits = Passing().absorber_safety_limits(BOTWHEEL_LIMITS)
     assert limits == BOTWHEEL_LIMITS
+
+
+def test_the_rig_tares_after_a_second_of_samples() -> None:
+    calls: list[str] = []
+    clock = Mock()
+    clock.wait.side_effect = lambda s: calls.append(f"wait {s:g} s")
+    torque = Mock()
+    torque.tare.side_effect = lambda: calls.append("tare")
+    Rig(drive=Mock(), torque=torque, clock=clock).tare()
+    assert calls == [f"wait {TARE_WAIT_S:g} s", "tare"]

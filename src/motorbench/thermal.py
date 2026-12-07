@@ -23,10 +23,11 @@ from typing import Self
 import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
-from scipy import optimize, stats
+from scipy import optimize
 
 from motorbench.events import DriveStates, EventSink, Progress, TrialRow
 from motorbench.interfaces import DriveState
+from motorbench.intervals import t95
 from motorbench.params import (
     ParamField,
     check_params,
@@ -42,15 +43,7 @@ from motorbench.procedure import (
     TestProcedure,
 )
 from motorbench.rounding import with_interval
-from motorbench.safety import SafetyLimits
-from motorbench.torque_constant import LOCKED_SPEED_RAD_S
-
-COPPER_COEFF_PER_K = 0.0039
-"""Rise in copper's resistance per kelvin, from 25 °C.
-
-0.00393 /K at 20 °C (NBS Handbook 100). Lee et al. (2019) note that
-the heat rises with the winding's resistance as it warms.
-"""
+from motorbench.winding import COPPER_COEFF_PER_K, REFERENCE_C
 
 RATING_AIR_C = 25.0
 """Air temperature the continuous current is quoted for."""
@@ -202,7 +195,7 @@ class ThermalModel:
         )
         b = np.array(
             [
-                k_w * (1.0 - COPPER_COEFF_PER_K * 25.0) / self.c_w_j_k,
+                k_w * (1.0 - COPPER_COEFF_PER_K * REFERENCE_C) / self.c_w_j_k,
                 g_ha * self.air_c / self.c_h_j_k,
             ]
         )
@@ -252,7 +245,7 @@ class ThermalModel:
         heat_per_a2 = (
             1.5
             * self.resistance_ohm
-            * (1.0 + COPPER_COEFF_PER_K * (rated_c - 25.0))
+            * (1.0 + COPPER_COEFF_PER_K * (rated_c - REFERENCE_C))
         )
         return math.sqrt(
             rise_k / (heat_per_a2 * (self.r_wh_k_w + self.r_ha_k_w))
@@ -349,10 +342,6 @@ class ThermalTest(TestProcedure[HeatRun, ThermalResult]):
     def from_params(cls, values: Mapping[str, float]) -> Self:
         """Make the test from the window's values."""
         return cls(with_params(DEFAULT_SETTINGS, values))
-
-    def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
-        """Tighten the speed limit: the rotor must stay locked."""
-        return replace(limits, max_speed_rad_s=LOCKED_SPEED_RAD_S)
 
     def settings_dict(self) -> dict[str, object]:
         """Return the settings, for the run's record."""
@@ -604,7 +593,7 @@ def fit_thermal(
     variance = 2.0 * best.cost / (n - p)
     jac = np.asarray(best.jac, dtype=float)  # dense with method="lm"
     cov = np.linalg.pinv(jac.T @ jac) * variance
-    t_95 = float(stats.t.ppf(0.975, n - p))
+    t_95 = t95(n - p)
     model = model_of(best.x)
     values = asdict(model)
     ci95 = {

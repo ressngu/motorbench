@@ -9,7 +9,7 @@ Torres et al. (2026, Sec. 4.2) define two locked-rotor tests of the torque loop:
 - **LR-1.** The torque reference steps to the actuator's peak torque and is held for 0.25 s, with intermediate steps if the peak is high. The torque measured is compared with the torque estimated.
 - **LR-2.** A sine reference of the nominal torque sweeps from 1 to 1500 Hz, five periods at each frequency.
 
-The P90 rises in 1.20 ms, and both their actuators' bandwidths are near 1.2 kHz (Sec. 6.1.2). They give no metric for either test. Decision 016 planned the current loop's response as its sixth follow-up and left open how to drive and read the current fast enough.
+The P90 rises in 1.20 ms, and both their actuators' bandwidths are near 1.2 kHz (Sec. 6.1.2). (Added 2026-12-07: exactly, 1228.5 Hz for the P90 and 1290 Hz for the GL80, Table 3.) They give no metric for either test. Decision 016 planned the current loop's response as its sixth follow-up and left open how to drive and read the current fast enough.
 
 For the BotWheel, the torque loop is the drive's current loop. ODrive sets that loop's gains from the phase resistance and inductance "to create a critically-damped controller with a -3dB bandwidth" at `current_control_bandwidth`. That is a first-order closed loop, so its 10–90% rise time t_r gives its bandwidth: f = ln 9 / (2π t_r) ≈ 0.35 / t_r. The simulated drive's loop is first-order at 1000 rad/s, 159 Hz, so it rises in 2.2 ms.
 

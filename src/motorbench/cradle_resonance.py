@@ -18,16 +18,17 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
-from scipy import optimize, signal, stats
+from scipy import optimize, signal
 
 from motorbench.events import EventSink, Progress, TorqueSamples
+from motorbench.intervals import t95
 from motorbench.params import (
     ParamField,
     check_params,
@@ -42,9 +43,7 @@ from motorbench.procedure import (
     TestProcedure,
 )
 from motorbench.rounding import with_interval
-from motorbench.safety import SafetyLimits
 from motorbench.sweep import PERIOD_S, Record, drive
-from motorbench.torque_constant import LOCKED_SPEED_RAD_S, TARE_WAIT_S
 
 MIN_COHERENCE = 0.85
 """Lee et al.'s (2019, Sec. II-B-2) threshold for a kept frequency."""
@@ -252,10 +251,6 @@ class CradleResonanceTest(
         """Make the test from the window's values."""
         return cls(with_params(DEFAULT_SETTINGS, values))
 
-    def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
-        """Tighten the speed limit: the rotor must stay locked."""
-        return replace(limits, max_speed_rad_s=LOCKED_SPEED_RAD_S)
-
     def settings_dict(self) -> dict[str, object]:
         """Return the settings, for the run's record."""
         return asdict(self.settings)
@@ -270,8 +265,7 @@ class CradleResonanceTest(
         """
         s = self.settings
         current = s.current_a()
-        rig.clock.wait(TARE_WAIT_S)
-        rig.torque.tare()
+        rig.tare()
         rig.drive.enable()
         send = rig.drive.set_current
 
@@ -470,7 +464,7 @@ def analyze_resonance(run: CradleResonanceRun) -> CradleResonanceResult:
         # Again, up to FIT_SPAN times the natural frequency only.
         near = fk <= FIT_SPAN * params[1]
         params, cov, dof = fit_mode(fk[near], hk[near], params, bounds)
-    t_95 = float(stats.t.ppf(0.975, dof))
+    t_95 = t95(dof)
     gain = math.exp(float(params[0]))
     natural, damping = float(params[1]), float(params[2])
     if seen:

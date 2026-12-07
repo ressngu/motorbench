@@ -36,6 +36,15 @@ it should be checked against the cradle.
 """
 
 
+MAX_LOAD_NM = 2.39
+"""The absorber's rated torque, the most it holds for long.
+
+Torres et al. load the actuator with its nominal torque; the
+BotWheel's is about 4.76 N*m (5 A), so the absorber caps the load near
+half of that (decisions 007 and 014).
+"""
+
+
 def rpm(speed_rpm: float) -> float:
     """Convert rpm to rad/s."""
     return speed_rpm * 2.0 * math.pi / 60.0
