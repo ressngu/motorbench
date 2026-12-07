@@ -14,9 +14,8 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -26,18 +25,15 @@ from motorbench.driven import ABSORBER_KT_NM_A, MAX_LOAD_NM
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.intervals import mean_ci, mean_half_widths
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     LivePlot,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 from motorbench.rounding import with_interval
 from motorbench.sweep import (
@@ -161,7 +157,9 @@ class DisturbanceResult:
         )
 
 
-class DisturbanceTest(TestProcedure[DisturbanceRun, DisturbanceResult]):
+class DisturbanceTest(
+    TestWithSettings[DisturbanceRun, DisturbanceResult, DisturbanceSettings]
+):
     """Hold an angle against a sine torque at each frequency."""
 
     name = "disturbance"
@@ -182,29 +180,10 @@ class DisturbanceTest(TestProcedure[DisturbanceRun, DisturbanceResult]):
     configuration = Configuration.LOADED
     trace = "speed_rad_s"
 
-    def __init__(
-        self, settings: DisturbanceSettings = DEFAULT_SETTINGS
-    ) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 015's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 015's values."""
-        return param_fields(DEFAULT_SETTINGS)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_SETTINGS, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> DisturbanceSettings:
+        """Return the settings of decision 015's protocol."""
+        return DEFAULT_SETTINGS
 
     def frequencies(self) -> list[float]:
         """Return the test frequencies, in order."""

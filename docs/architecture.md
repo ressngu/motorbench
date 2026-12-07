@@ -117,7 +117,7 @@ classDiagram
 
 ## Tests
 
-`TestProcedure` fixes the order of every test in `run()` and leaves the test-specific steps to each subclass (the template method; Lecture 18). Its class variables and class methods are hooks with defaults: each test declares its form, its live plot, its rig configuration, the reading it plots against time and its datasheet lines, so the window has no code for any one test (Lecture 19, slide 17). Each test keeps its settings in a frozen dataclass whose fields are declared with `param()`, so their limits live in one place.
+`TestProcedure` fixes the order of every test in `run()` and leaves the test-specific steps to each subclass (the template method; Lecture 18). Its class variables and class methods are hooks with defaults: each test declares its form, its live plot, its rig configuration, the reading it plots against time and its datasheet lines, so the window has no code for any one test (Lecture 19, slide 17). Each test keeps its settings in a frozen dataclass whose fields are declared with `param()`, so their limits live in one place. `TestWithSettings` holds them: a test only names the settings of its protocol (`defaults()`), and the window's form, the run's record and the test's construction follow from them.
 
 The speed-loop and position-loop tests share one more template, `LoopResponseTest` (decision 012). It runs every trial and does every analysis; each subclass only says which command to send, where a trial starts, and its protocol in SI units (`plan()`). Both drive the loop through `drive()` in `sweep.py`, which sends a command every 1 ms and reads the drive after each, and fit the readings with `sine_fit()`. Under load (decision 014), the plan also says when the absorber's load comes on, and `drive()` commands and reads the absorber with the motor. The inertia and friction test (decision 013) and the disturbance test (decision 015) use the same functions. These are functions, so the diagram leaves them out.
 
@@ -143,6 +143,14 @@ classDiagram
         +params() list
         +from_params(values) TestProcedure
         +datasheet_rows(summary) list
+    }
+    class TestWithSettings {
+        <<abstract>>
+        +settings : SettingsT
+        +defaults()* SettingsT
+        +params() list
+        +from_params(values) TestWithSettings
+        +settings_dict() dict
     }
     class TorqueConstantTest {
         +settings : TorqueConstantSettings
@@ -263,19 +271,20 @@ classDiagram
         +emit(event)*
     }
 
-    TestProcedure <|-- TorqueConstantTest
-    TestProcedure <|-- BackEmfTest
-    TestProcedure <|-- CoggingTest
-    TestProcedure <|-- ThermalTest
+    TestProcedure <|-- TestWithSettings
+    TestWithSettings <|-- TorqueConstantTest
+    TestWithSettings <|-- BackEmfTest
+    TestWithSettings <|-- CoggingTest
+    TestWithSettings <|-- ThermalTest
     TorqueConstantTest *-- "1" TorqueConstantSettings
-    TestProcedure <|-- CalibrationTest
+    TestWithSettings <|-- CalibrationTest
     CalibrationTest *-- "1" CalibrationSettings
-    TestProcedure <|-- PhaseTest
+    TestWithSettings <|-- PhaseTest
     PhaseTest *-- "1" PhaseSettings
     BackEmfTest *-- "1" BackEmfSettings
     CoggingTest *-- "1" CoggingSettings
     ThermalTest *-- "1" ThermalSettings
-    TestProcedure <|-- LoopResponseTest
+    TestWithSettings <|-- LoopResponseTest
     LoopResponseTest <|-- SpeedLoopTest
     LoopResponseTest <|-- PositionLoopTest
     SpeedLoopTest *-- "1" SpeedLoopSettings
@@ -285,18 +294,18 @@ classDiagram
     LoopResponseTest <|-- LoadedPositionLoopTest
     LoadedSpeedLoopTest *-- "1" LoadedSpeedLoopSettings
     LoadedPositionLoopTest *-- "1" LoadedPositionLoopSettings
-    TestProcedure <|-- InertiaFrictionTest
+    TestWithSettings <|-- InertiaFrictionTest
     InertiaFrictionTest *-- "1" InertiaFrictionSettings
-    TestProcedure <|-- DisturbanceTest
+    TestWithSettings <|-- DisturbanceTest
     DisturbanceTest *-- "1" DisturbanceSettings
-    TestProcedure <|-- EfficiencyMapTest
-    TestProcedure <|-- ShortedDragTest
-    TestProcedure <|-- CradleResonanceTest
-    TestProcedure <|-- CurrentStepTest
+    TestWithSettings <|-- EfficiencyMapTest
+    TestWithSettings <|-- ShortedDragTest
+    TestWithSettings <|-- CradleResonanceTest
+    TestWithSettings <|-- CurrentStepTest
     CurrentStepTest *-- "1" CurrentStepSettings
-    TestProcedure <|-- LockedRigCheck
+    TestWithSettings <|-- LockedRigCheck
     LockedRigCheck *-- "1" LockedCheckSettings
-    TestProcedure <|-- DrivenRigCheck
+    TestWithSettings <|-- DrivenRigCheck
     DrivenRigCheck *-- "1" DrivenCheckSettings
     CradleResonanceTest *-- "1" CradleResonanceSettings
     ShortedDragTest *-- "1" ShortedDragSettings

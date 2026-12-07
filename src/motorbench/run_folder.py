@@ -408,7 +408,10 @@ def completed_runs(root: Path) -> list[SavedRun]:
         ValueError: If ``root`` isn't a folder.
     """
     if not root.is_dir():
-        raise ValueError(f"There is no runs folder at {root}.")
+        raise ValueError(
+            f"There is no runs folder at {root}: complete a run first, or"
+            " give the folder the runs are in."
+        )
     runs = []
     for folder in sorted(p for p in root.iterdir() if p.is_dir()):
         run_json = folder / "run.json"

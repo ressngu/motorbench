@@ -33,7 +33,7 @@ def line_trials(kt_nm_a: float, offset_nm: float) -> list[Trial]:
 
 
 def test_settings_reject_currents_over_the_limit() -> None:
-    with pytest.raises(ValueError, match="over current_limit_a"):
+    with pytest.raises(ValueError, match="at or below the current limit, 5 A"):
         TorqueConstantSettings(levels_a=(-6.0, 0.0, 6.0))
 
 

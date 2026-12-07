@@ -20,7 +20,6 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -38,18 +37,15 @@ from motorbench.events import (
 from motorbench.interfaces import DriveState, VoltageSeries
 from motorbench.intervals import t95
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     LivePlot,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
@@ -121,11 +117,15 @@ class BackEmfSettings:
         """
         check_params(self)
         if len(set(self.speeds_rad_s)) < 3:
-            raise ValueError("need at least three different speeds")
+            raise ValueError("Choose at least three different speeds.")
         if min(self.speeds_rad_s) <= 0.0:
-            raise ValueError("speeds must be positive; both ways are run")
+            raise ValueError("Give positive speeds: each is run both ways.")
         if max(self.speeds_rad_s) > SPEED_CAP_RAD_S:
-            raise ValueError(f"a speed is over {SPEED_CAP_RAD_S:g} rad/s")
+            cap_rpm = SPEED_CAP_RAD_S / rpm(1.0)
+            raise ValueError(
+                f"Keep every speed at or below {cap_rpm:.0f} rpm, so the"
+                " motor's voltage stays below the bus's."
+            )
         slowest_hz = self.pole_pairs * min(self.speeds_rad_s) / (2 * math.pi)
         if self.record_s * slowest_hz < 1.0:
             raise ValueError(
@@ -206,7 +206,9 @@ class BackEmfResult:
     trials: tuple[Trial, ...]
 
 
-class BackEmfTest(TestProcedure[list[Trial], BackEmfResult]):
+class BackEmfTest(
+    TestWithSettings[list[Trial], BackEmfResult, BackEmfSettings]
+):
     """Measure ke_ll as the absorber spins the motor (decision 007)."""
 
     name = "back_emf"
@@ -227,23 +229,10 @@ class BackEmfTest(TestProcedure[list[Trial], BackEmfResult]):
     needs_voltage = True
     trace = "speed_rad_s"  # the motor's drive is off
 
-    def __init__(self, settings: BackEmfSettings = DEFAULT_SETTINGS) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 007's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 007's values."""
-        return param_fields(DEFAULT_SETTINGS)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values; the rest default."""
-        return cls(with_params(DEFAULT_SETTINGS, values))
+    def defaults(cls) -> BackEmfSettings:
+        """Return the settings of decision 007's protocol."""
+        return DEFAULT_SETTINGS
 
     def plan(self) -> list[float]:
         """Return every trial's speed, in a seeded random order."""
@@ -260,10 +249,6 @@ class BackEmfTest(TestProcedure[list[Trial], BackEmfResult]):
         the absorber's guard the shaft.
         """
         return replace(limits, max_speed_rad_s=SPEED_CAP_RAD_S)
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
 
     def execute(self, rig: Rig, events: EventSink) -> list[Trial]:
         """Run every trial, then ramp back to a stop.
@@ -454,7 +439,9 @@ def fundamental(
     top = min(MAX_HARMONIC, (samples - 1) // (2 * periods))
     if top < 2:
         raise ValueError(
-            "the voltage is sampled too slowly for its second harmonic"
+            "The voltage is sampled too slowly for its second harmonic:"
+            " sample at least four times the electrical frequency, or run"
+            " slower."
         )
     spectrum = np.abs(np.fft.rfft(voltage.voltage_v[-samples:]))
     harmonics = spectrum[2 * periods : (top + 1) * periods : periods]

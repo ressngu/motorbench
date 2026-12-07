@@ -23,9 +23,8 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -43,18 +42,15 @@ from motorbench.events import (
 from motorbench.interfaces import AngleSeries, ShaftEncoder, TorqueSeries
 from motorbench.intervals import mean_ci
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     LivePlot,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
@@ -223,7 +219,9 @@ class CoggingResult:
     speed_rpm: float
 
 
-class CoggingTest(TestProcedure[list[Pass], CoggingResult]):
+class CoggingTest(
+    TestWithSettings[list[Pass], CoggingResult, CoggingSettings]
+):
     """Measure cogging and drag as the absorber turns the motor."""
 
     name = "cogging"
@@ -244,23 +242,10 @@ class CoggingTest(TestProcedure[list[Pass], CoggingResult]):
     calibrated_cradle = True
     trace = "speed_rad_s"  # the motor's drive is off
 
-    def __init__(self, settings: CoggingSettings = DEFAULT_SETTINGS) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 008's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 008's values."""
-        return param_fields(DEFAULT_SETTINGS)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values; the rest default."""
-        return cls(with_params(DEFAULT_SETTINGS, values))
+    def defaults(cls) -> CoggingSettings:
+        """Return the settings of decision 008's protocol."""
+        return DEFAULT_SETTINGS
 
     def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
         """Cap the shaft's speed near the test's.
@@ -273,7 +258,7 @@ class CoggingTest(TestProcedure[list[Pass], CoggingResult]):
     def settings_dict(self) -> dict[str, object]:
         """Return the settings and what follows from them."""
         return {
-            **asdict(self.settings),
+            **super().settings_dict(),
             "max_order": self.settings.max_order,
             "angle_bins": ANGLE_BINS,
         }

@@ -19,10 +19,9 @@ AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -43,13 +42,14 @@ from motorbench.interfaces import (
     VoltageSeries,
 )
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
-from motorbench.procedure import Configuration, Rig, TestProcedure
+from motorbench.procedure import (
+    Configuration,
+    Rig,
+    TestWithSettings,
+)
 from motorbench.safety import SafetyLimits
 
 WAIT_S = 0.5
@@ -347,7 +347,9 @@ class LockedCheckData:
     end_now_s: float
 
 
-class LockedRigCheck(TestProcedure[LockedCheckData, RigCheckResult]):
+class LockedRigCheck(
+    TestWithSettings[LockedCheckData, RigCheckResult, LockedCheckSettings]
+):
     """Check the locked rig's drive and cradle before testing."""
 
     name = "rig_check_locked"
@@ -360,27 +362,10 @@ class LockedRigCheck(TestProcedure[LockedCheckData, RigCheckResult]):
     )
     configuration = Configuration.LOCKED
 
-    def __init__(self, settings: LockedCheckSettings = DEFAULT_LOCKED) -> None:
-        """Create the check.
-
-        Args:
-            settings: Check settings; decision 025's by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 025's values."""
-        return param_fields(DEFAULT_LOCKED)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the check from the window's values."""
-        return cls(with_params(DEFAULT_LOCKED, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> LockedCheckSettings:
+        """Return the settings of decision 025's checks."""
+        return DEFAULT_LOCKED
 
     def execute(self, rig: Rig, events: EventSink) -> LockedCheckData:
         """Time the clock, read at rest, then hold current each way."""
@@ -558,7 +543,9 @@ class DrivenCheckData:
     now_s: float
 
 
-class DrivenRigCheck(TestProcedure[DrivenCheckData, RigCheckResult]):
+class DrivenRigCheck(
+    TestWithSettings[DrivenCheckData, RigCheckResult, DrivenCheckSettings]
+):
     """Check the driven rig's drives, encoder and voltage probe."""
 
     name = "rig_check_driven"
@@ -574,23 +561,10 @@ class DrivenRigCheck(TestProcedure[DrivenCheckData, RigCheckResult]):
     needs_encoder = True
     trace = "speed_rad_s"
 
-    def __init__(self, settings: DrivenCheckSettings = DEFAULT_DRIVEN) -> None:
-        """Create the check.
-
-        Args:
-            settings: Check settings; decision 025's by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 025's values."""
-        return param_fields(DEFAULT_DRIVEN)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the check from the window's values."""
-        return cls(with_params(DEFAULT_DRIVEN, values))
+    def defaults(cls) -> DrivenCheckSettings:
+        """Return the settings of decision 025's checks."""
+        return DEFAULT_DRIVEN
 
     def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
         """Cap the shaft's speed: the motor's drive is off."""
@@ -598,10 +572,6 @@ class DrivenRigCheck(TestProcedure[DrivenCheckData, RigCheckResult]):
             limits,
             max_speed_rad_s=min(limits.max_speed_rad_s, SPEED_CAP_RAD_S),
         )
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
 
     def execute(self, rig: Rig, events: EventSink) -> DrivenCheckData:
         """Time the clock, then turn the shaft forward and read it."""

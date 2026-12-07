@@ -15,9 +15,8 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -27,18 +26,15 @@ from motorbench.driven import RAMP_RAD_S2, rpm
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.intervals import mean_ci, t95
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     LivePlot,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 from motorbench.rounding import with_interval
 from motorbench.sweep import (
@@ -166,7 +162,9 @@ class InertiaFrictionResult:
 
 
 class InertiaFrictionTest(
-    TestProcedure[InertiaFrictionRun, InertiaFrictionResult]
+    TestWithSettings[
+        InertiaFrictionRun, InertiaFrictionResult, InertiaFrictionSettings
+    ]
 ):
     """Measure friction against speed, then the rotor's inertia."""
 
@@ -186,29 +184,10 @@ class InertiaFrictionTest(
     configuration = Configuration.FREE
     trace = "speed_rad_s"
 
-    def __init__(
-        self, settings: InertiaFrictionSettings = DEFAULT_SETTINGS
-    ) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 013's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 013's values."""
-        return param_fields(DEFAULT_SETTINGS)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_SETTINGS, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> InertiaFrictionSettings:
+        """Return the settings of decision 013's protocol."""
+        return DEFAULT_SETTINGS
 
     def plan(self) -> list[float]:
         """Return every steady speed, in a seeded random order."""
@@ -438,7 +417,8 @@ def analyze_inertia_friction(
     kept = np.isfinite(each).all(axis=0)
     if not kept.any():
         raise ValueError(
-            f"No frequency fitted with R² of {MIN_FIT_R2} or more."
+            f"No frequency fitted with R² of {MIN_FIT_R2} or more: check"
+            " that the shaft turns freely and the speed readings are steady."
         )
     inertias = tuple(float(row[kept].mean()) for row in each)
     mean, half = mean_ci(list(inertias)) or (math.nan, math.nan)

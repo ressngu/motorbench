@@ -94,7 +94,7 @@ def test_form_limits_are_exactly_what_the_settings_accept(
 @pytest.mark.parametrize(
     ("speeds_rad_s", "message"),
     [
-        ((5.0, 10.0, 24.0), "over 23 rad/s"),
+        ((5.0, 10.0, 24.0), "at or below 220 rpm"),
         ((5.0, 10.0, 10.0), "three"),
         ((0.0, 5.0, 10.0), "positive"),
         ((0.1, 5.0, 10.0), "one electrical period"),

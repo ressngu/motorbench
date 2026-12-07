@@ -18,9 +18,8 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -30,17 +29,14 @@ from scipy import optimize, signal
 from motorbench.events import EventSink, Progress, TorqueSamples
 from motorbench.intervals import t95
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 from motorbench.rounding import with_interval
 from motorbench.sweep import PERIOD_S, Record, drive
@@ -216,7 +212,9 @@ def flat_ratio(damping_ratio: float) -> float:
 
 
 class CradleResonanceTest(
-    TestProcedure[CradleResonanceRun, CradleResonanceResult]
+    TestWithSettings[
+        CradleResonanceRun, CradleResonanceResult, CradleResonanceSettings
+    ]
 ):
     """Find the cradle's resonance from a random current."""
 
@@ -231,29 +229,10 @@ class CradleResonanceTest(
     configuration = Configuration.LOCKED
     calibrated_cradle = True
 
-    def __init__(
-        self, settings: CradleResonanceSettings = DEFAULT_SETTINGS
-    ) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 022's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 022's values."""
-        return param_fields(DEFAULT_SETTINGS)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_SETTINGS, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> CradleResonanceSettings:
+        """Return the settings of decision 022's protocol."""
+        return DEFAULT_SETTINGS
 
     def execute(self, rig: Rig, events: EventSink) -> CradleResonanceRun:
         """Tare, then drive the random current and record the cradle.

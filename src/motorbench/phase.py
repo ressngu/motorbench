@@ -13,9 +13,8 @@ AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -23,18 +22,15 @@ from matplotlib.figure import Figure
 from motorbench.events import DriveStates, EventSink, Progress, TrialRow
 from motorbench.intervals import mean_ci
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     LivePlot,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 from motorbench.rounding import with_interval
 from motorbench.winding import COPPER_COEFF_PER_K, REFERENCE_C
@@ -109,7 +105,9 @@ class PhaseResult:
     inductance_ci95_h: float
 
 
-class PhaseTest(TestProcedure[tuple[PhaseTrial, ...], PhaseResult]):
+class PhaseTest(
+    TestWithSettings[tuple[PhaseTrial, ...], PhaseResult, PhaseSettings]
+):
     """Measure the phases with the drive's own calibration."""
 
     name = "phase"
@@ -129,27 +127,10 @@ class PhaseTest(TestProcedure[tuple[PhaseTrial, ...], PhaseResult]):
     configuration = Configuration.LOCKED
     trace = "temp_c"
 
-    def __init__(self, settings: PhaseSettings = DEFAULT_SETTINGS) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 017's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 017's values."""
-        return param_fields(DEFAULT_SETTINGS)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_SETTINGS, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> PhaseSettings:
+        """Return the settings of decision 017's protocol."""
+        return DEFAULT_SETTINGS
 
     def execute(self, rig: Rig, events: EventSink) -> tuple[PhaseTrial, ...]:
         """Let the drive measure its phases, once for each trial.
@@ -245,13 +226,15 @@ def analyze_phase(trials: tuple[PhaseTrial, ...]) -> PhaseResult:
     values = [(t.resistance_25c_ohm, t.inductance_h) for t in trials]
     if not all(r > 0.0 and h > 0.0 for r, h in values):
         raise ValueError(
-            "The drive returned a measurement that isn't positive."
+            "The drive returned a measurement that isn't positive: check"
+            " the motor's leads, then run the test again."
         )
     resistance = mean_ci([r for r, _ in values])
     inductance = mean_ci([h for _, h in values])
     if resistance is None or inductance is None:  # positive, so finite
         raise ValueError(
-            "The drive returned a measurement that isn't a number."
+            "The drive returned a measurement that isn't a number: check"
+            " the motor's leads, then run the test again."
         )
     return PhaseResult(
         trials=trials,
