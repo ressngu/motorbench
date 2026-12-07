@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QPoint, QUrl
+from PySide6.QtCore import QPoint, Qt, QUrl
 from PySide6.QtWidgets import QGroupBox
 from pytestqt.qtbot import QtBot
 
@@ -92,6 +92,14 @@ def test_stop_stays_put_whatever_the_test(
     window.method_label.setText("\n".join(longer))
     assert stop_at() == first
     assert test_group.height() > height  # the top row grew instead
+
+
+def test_the_window_polls_on_a_precise_timer(window: MainWindow) -> None:
+    # A coarse timer arrives on Windows as WM_TIMER, which comes only
+    # when no other message is waiting (Microsoft, WM_TIMER), so a busy
+    # window can stop polling; a precise one is a posted event (Qt,
+    # qeventdispatcher_win.cpp). Decision 004, note of 2026-12-06.
+    assert window.poll_timer.timerType() == Qt.TimerType.PreciseTimer
 
 
 def test_form_is_built_from_the_tests_parameters(window: MainWindow) -> None:
@@ -220,10 +228,10 @@ def test_a_loop_test_plots_gain_against_log_frequency(
     window.start_button.click()
     qtbot.waitUntil(lambda: not window.controller.running, timeout=60_000)
 
-    # Then the window. On Windows its 50 ms timer runs on WM_TIMER
-    # messages, which come only when no other message is waiting
-    # (Microsoft, WM_TIMER), so the window can lag the run. Should it
-    # never catch up, say how far it got.
+    # Then the window. On Windows CI it once sat at 6 of 12 for 30 s
+    # after the run had ended, while its timer was a coarse one, which
+    # Qt runs on WM_TIMER messages (decision 004, note of 2026-12-06).
+    # Should it never catch up, say how far it got.
     def caught_up() -> None:
         drawn = window.trace_item.getData()[0]
         assert window.status.text() != "Running", (

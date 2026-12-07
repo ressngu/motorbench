@@ -304,16 +304,21 @@ class MainWindow(QMainWindow):
 
         self.test_box.currentIndexChanged.connect(self._show_test)
         self._show_test(0)
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self._tick)
-        self._timer.start(POLL_MS)
+        self.poll_timer = QTimer(self)
+        # Precise: on Windows Qt runs a coarse timer on WM_TIMER
+        # messages, which come only when no other message is waiting,
+        # and a precise one as a posted event (decision 004, note of
+        # 2026-12-06).
+        self.poll_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.poll_timer.timeout.connect(self._tick)
+        self.poll_timer.start(POLL_MS)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         """Stop any running test before the window closes.
 
         Qt calls this, so it keeps Qt's name.
         """
-        self._timer.stop()
+        self.poll_timer.stop()
         self.controller.close()
         event.accept()
 
@@ -392,10 +397,12 @@ class MainWindow(QMainWindow):
 
     def _tick(self) -> None:
         """Every 50 ms: draw what happened, then show the readings."""
+        recorded = False
         for message in self.controller.poll():
             match message:
                 case DriveStates(states) if states:
                     self._add_record(states)
+                    recorded = True
                 case TrialRow(values):
                     self._add_point(values)
                 case Progress(done, total, _, unit):
@@ -416,7 +423,9 @@ class MainWindow(QMainWindow):
                     self._asking = False
                     self._show_status(f"Stopped: {reason}", error=True)
                     self._folder = folder
-        self._show_reading()
+        previewed = self._show_reading()
+        if recorded or previewed:
+            self._draw_trace()  # once a tick, however many blocks came
         self._update_controls()
 
     def _add_point(self, values: dict[str, float]) -> None:
@@ -430,7 +439,7 @@ class MainWindow(QMainWindow):
         self.points_item.setData(xs, ys)
 
     def _add_record(self, states: tuple[DriveState, ...]) -> None:
-        """Add recorded readings to the time plot.
+        """Add recorded readings to the time plot; the tick draws them.
 
         The record has every reading the test took, so the plot keeps
         them all, at any simulation speed. The latest readings it
@@ -444,24 +453,25 @@ class MainWindow(QMainWindow):
         preview_s, preview = self._preview
         newer = bisect.bisect_right(preview_s, times_s[-1])
         self._preview = (preview_s[newer:], preview[newer:])
-        self._draw_trace()
 
-    def _show_reading(self) -> None:
-        """Show the latest reading, and preview it on the time plot.
+    def _show_reading(self) -> bool:
+        """Show the latest reading, and add it to the plot's preview.
 
         A test sends its record out in blocks, such as one per trial,
-        so the latest reading shows what happens in between.
+        so the latest reading shows what happens in between. Returns
+        whether the preview gained a reading for the tick to draw.
         """
         state = self.controller.latest_reading()
         if state is None:
-            return
+            return False
         for name, text in readout(state).items():
             self.readout_values[name].setText(text)
         shown_s = self._preview[0] or self._recorded[0]
-        if not shown_s or state.t_s > shown_s[-1]:
-            self._preview[0].append(state.t_s)
-            self._preview[1].append(display_value(state, self._trace_reading))
-            self._draw_trace()
+        if shown_s and state.t_s <= shown_s[-1]:
+            return False
+        self._preview[0].append(state.t_s)
+        self._preview[1].append(display_value(state, self._trace_reading))
+        return True
 
     def _draw_trace(self) -> None:
         """Draw the record, then the preview after it."""
