@@ -17,9 +17,8 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -36,18 +35,15 @@ from motorbench.events import (
 from motorbench.interfaces import CurrentSeries, DriveState, TorqueSeries
 from motorbench.intervals import mean_ci
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     LivePlot,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 from motorbench.rounding import with_interval
 from motorbench.sweep import drive
@@ -287,7 +283,9 @@ def mean_or_nan(values: list[float]) -> tuple[float, float]:
 
 
 class CurrentStepTest(
-    TestProcedure[tuple[StepRecord, ...], CurrentStepResult]
+    TestWithSettings[
+        tuple[StepRecord, ...], CurrentStepResult, CurrentStepSettings
+    ]
 ):
     """Time the current loop's steps with a fast probe."""
 
@@ -309,29 +307,10 @@ class CurrentStepTest(
     needs_current_probe = True
     calibrated_cradle = True
 
-    def __init__(
-        self, settings: CurrentStepSettings = DEFAULT_SETTINGS
-    ) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 023's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 023's values."""
-        return param_fields(DEFAULT_SETTINGS)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_SETTINGS, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> CurrentStepSettings:
+        """Return the settings of decision 023's protocol."""
+        return DEFAULT_SETTINGS
 
     def execute(self, rig: Rig, events: EventSink) -> tuple[StepRecord, ...]:
         """Tare, then step each level in each trial, resting between.

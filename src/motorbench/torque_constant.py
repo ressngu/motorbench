@@ -17,7 +17,6 @@ AI usage: drafted with Claude; reviewed and edited by me.
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -33,18 +32,15 @@ from motorbench.events import (
 )
 from motorbench.intervals import t95
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     LivePlot,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 from motorbench.rounding import with_interval
 
@@ -107,9 +103,12 @@ class TorqueConstantSettings:
         """
         check_params(self)
         if len(set(self.levels_a)) < 3:
-            raise ValueError("need at least three different currents")
+            raise ValueError("Choose at least three different currents.")
         if max(abs(i) for i in self.levels_a) > self.current_limit_a:
-            raise ValueError("a current is over current_limit_a")
+            raise ValueError(
+                "Keep every current at or below the current limit,"
+                f" {self.current_limit_a:g} A."
+            )
 
 
 DEFAULT_SETTINGS = TorqueConstantSettings()
@@ -149,7 +148,9 @@ class TorqueConstantResult:
     trials: tuple[Trial, ...]
 
 
-class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
+class TorqueConstantTest(
+    TestWithSettings[list[Trial], TorqueConstantResult, TorqueConstantSettings]
+):
     """Measure Kt with the rotor locked (Lee et al., 2019)."""
 
     name = "torque_constant"
@@ -167,25 +168,10 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
     configuration = Configuration.LOCKED
     calibrated_cradle = True
 
-    def __init__(
-        self, settings: TorqueConstantSettings = DEFAULT_SETTINGS
-    ) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; Lee et al.'s protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at Lee et al.'s values."""
-        return param_fields(DEFAULT_SETTINGS)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values; the rest as Lee's."""
-        return cls(with_params(DEFAULT_SETTINGS, values))
+    def defaults(cls) -> TorqueConstantSettings:
+        """Return the settings of Lee et al.'s protocol."""
+        return DEFAULT_SETTINGS
 
     def plan(self) -> list[float]:
         """Return every trial's current, in a seeded random order."""
@@ -193,10 +179,6 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
         rng = np.random.default_rng(s.seed)
         order = rng.permutation(np.repeat(s.levels_a, s.trials))
         return [float(i) for i in order]
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
 
     def execute(self, rig: Rig, events: EventSink) -> list[Trial]:
         """Tare with no current, then run every trial.

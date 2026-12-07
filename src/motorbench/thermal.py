@@ -18,7 +18,6 @@ import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -29,18 +28,15 @@ from motorbench.events import DriveStates, EventSink, Progress, TrialRow
 from motorbench.interfaces import DriveState
 from motorbench.intervals import t95
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     LivePlot,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 from motorbench.rounding import with_interval
 from motorbench.winding import COPPER_COEFF_PER_K, REFERENCE_C
@@ -306,7 +302,7 @@ class ThermalResult:
     steps: list[tuple[float, float]]
 
 
-class ThermalTest(TestProcedure[HeatRun, ThermalResult]):
+class ThermalTest(TestWithSettings[HeatRun, ThermalResult, ThermalSettings]):
     """Fit a two-node thermal model to a heat run (Lee et al., 2019)."""
 
     name = "thermal"
@@ -325,27 +321,10 @@ class ThermalTest(TestProcedure[HeatRun, ThermalResult]):
     configuration = Configuration.LOCKED
     trace = "temp_c"
 
-    def __init__(self, settings: ThermalSettings = DEFAULT_SETTINGS) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 011's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 011's values."""
-        return param_fields(DEFAULT_SETTINGS)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_SETTINGS, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> ThermalSettings:
+        """Return the settings of decision 011's protocol."""
+        return DEFAULT_SETTINGS
 
     def execute(self, rig: Rig, events: EventSink) -> HeatRun:
         """Read a baseline, heat, then cool, sending out every reading.
@@ -587,7 +566,11 @@ def fit_thermal(
         if fit.success and (best is None or fit.cost < best.cost):
             best = fit
     if best is None:
-        raise RuntimeError("The thermal model did not fit the readings.")
+        raise RuntimeError(
+            "The thermal model did not fit the readings: check that the"
+            " motor started at room temperature and that the temperature"
+            " readings are steady, then run the test again."
+        )
 
     n, p = len(run.t_s), len(best.x)
     variance = 2.0 * best.cost / (n - p)

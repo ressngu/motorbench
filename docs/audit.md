@@ -143,6 +143,14 @@ The tests are grouped under a heading for each setup, in rig-day order (decision
 
 `docs/decisions/README.md` lists every decision with its date and how many dated notes it has; a documentation test fails if a new record is left out.
 
+### DES-3: settings declared once
+
+Every test wrote out the same four members: a constructor taking its settings, the window's form, the test made from the form, and the settings for the run's record, about 17 lines in each of the 17 test classes. `TestWithSettings` in `procedure.py` now holds them, and each test only names the settings of its protocol in `defaults()`. The loop tests' shared base is generic in its settings. The change removes about 270 lines; every run folder, and the settings each `run.json` records, are byte-identical. Two unit tests check the base on a test double.
+
+### DES-6: what each error says
+
+There are 95 `raise` statements. The ones an operator can meet were read against decision 004's rule that bad input is refused with a plain message: settings checks, rig checks, errors that stop a run, the datasheet command and motor files. Thirteen said what was wrong but not what to do, and now say both, such as "Keep every current at or below the current limit, 5 A." and "The drive returned a measurement that isn't positive: check the motor's leads, then run the test again." The manual's messages table follows. The rest guard the program's own assumptions, in the simulator, the interfaces and the controller, and are written for a developer.
+
 ### COM-1: the goals, traced
 
 | Goal (README) | Code | Decisions | Tests | Shown in |
@@ -204,7 +212,7 @@ The 18 run folders were copied to an empty folder and the datasheet written ther
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 387 in 28 files | Each module alone, with test doubles |
+| Unit | 389 in 28 files | Each module alone, with test doubles |
 | Window | 18 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 9 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table |
 | Architecture | 6 in `test_architecture.py` | The dependency rules (DES-1) |
@@ -234,5 +242,6 @@ Each step updates the drives before the shaft, so their coupling lags one step. 
 - 2026-12-07: baseline; F1 to F11 triaged; COM-2, RES-1 (part), RES-2, RES-3 and SIM-1 done; F12 to F22 found; F3 and F20 fixed.
 - 2026-12-07, PR 2: DES-1, SAF-6, GUI-1 and DOC-1 done; F9 fixed; F23 found.
 - 2026-12-07, PR 3: COM-1, COM-3, COM-4, DOC-3 to DOC-5, DAT-3, UNC-1, UNC-2, RT-8, SAF-1 and TST-1 (without coverage) done; thermal intervals added to RES-3; F24 to F26 found; F26 fixed.
+- 2026-12-07, PR 4: DES-3 and DES-6 done.
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

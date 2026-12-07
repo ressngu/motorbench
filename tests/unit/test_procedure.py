@@ -6,7 +6,7 @@ check what ``run()`` does without any physics.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -20,12 +20,14 @@ from motorbench.interfaces import (
     TorqueSensor,
     VoltageSensor,
 )
+from motorbench.params import check_params, param
 from motorbench.procedure import (
     LOCKED_SPEED_RAD_S,
     TARE_WAIT_S,
     Configuration,
     Rig,
     TestProcedure,
+    TestWithSettings,
 )
 from motorbench.safety import BOTWHEEL_LIMITS
 
@@ -235,3 +237,53 @@ def test_the_rig_tares_after_a_second_of_samples() -> None:
     torque.tare.side_effect = lambda: calls.append("tare")
     Rig(drive=Mock(), torque=torque, clock=clock).tare()
     assert calls == [f"wait {TARE_WAIT_S:g} s", "tare"]
+
+
+# Tests with settings (audit item DES-3)
+
+
+@dataclass(frozen=True)
+class CountSettings:
+    trials: int = param(3, label="Trials", low=1, high=9)
+    seed: int = 1  # not in the window
+
+    def __post_init__(self) -> None:
+        check_params(self)  # as every test's settings do
+
+
+class Counting(TestWithSettings[int, str, CountSettings]):
+    name = "counting"
+    title = "Counting"
+
+    @classmethod
+    def defaults(cls) -> CountSettings:
+        return CountSettings()
+
+    def execute(self, rig: Rig, events: EventSink) -> int:
+        return self.settings.trials
+
+    def analyze(self, data: int) -> str:
+        return str(data)
+
+    def summary(self, result: str) -> dict[str, float]:
+        return {}
+
+    def plot(self, result: str, path: Path) -> None:
+        pass
+
+
+def test_a_test_with_settings_starts_from_its_protocol() -> None:
+    assert Counting().settings == CountSettings()
+    assert Counting(CountSettings(trials=5)).settings.trials == 5
+
+
+def test_its_form_record_and_construction_follow_from_its_settings() -> None:
+    # Declared once, in defaults(): the window's form shows the param()
+    # fields, the run records every field, and the form's values make
+    # the test, the rest at their defaults.
+    assert [row.name for row in Counting.params()] == ["trials"]
+    assert Counting().settings_dict() == {"trials": 3, "seed": 1}
+    made = Counting.from_params({"trials": 7})
+    assert made.settings == CountSettings(trials=7, seed=1)
+    with pytest.raises(ValueError, match="Trials must be from 1 to 9"):
+        Counting.from_params({"trials": 12})

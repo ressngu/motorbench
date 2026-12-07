@@ -16,9 +16,9 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import math
 from abc import abstractmethod
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -28,18 +28,15 @@ from motorbench.driven import ABSORBER_KT_NM_A, MAX_LOAD_NM, rpm
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.intervals import mean_ci, mean_half_widths
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     LivePlot,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 from motorbench.rounding import with_interval
 from motorbench.sweep import (
@@ -55,6 +52,9 @@ from motorbench.sweep import (
     response,
     sine,
 )
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 SETTLE_S = 1.0
 """Time held at the sine's centre before the first frequency."""
@@ -504,7 +504,9 @@ class LoopResult:
         return np.degrees(np.unwrap(np.angle(self.response), axis=1))
 
 
-class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
+class LoopResponseTest[SettingsT: DataclassInstance](
+    TestWithSettings[LoopRun, LoopResult, SettingsT]
+):
     """A loop's step and frequency response (decision 012).
 
     The speed and position tests differ only in the command they send,
@@ -738,7 +740,7 @@ class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
         plot_loop(result, path, self)
 
 
-class SpeedLoopTest(LoopResponseTest):
+class SpeedLoopTest(LoopResponseTest[SpeedLoopSettings]):
     """The speed loop's step and frequency response."""
 
     name = "speed_loop"
@@ -754,27 +756,10 @@ class SpeedLoopTest(LoopResponseTest):
     scale = 1.0 / rpm(1.0)
     si_unit = "rad_s"
 
-    def __init__(self, settings: SpeedLoopSettings = DEFAULT_SPEED) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 012's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 012's values."""
-        return param_fields(DEFAULT_SPEED)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_SPEED, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> SpeedLoopSettings:
+        """Return the settings of decision 012's protocol."""
+        return DEFAULT_SPEED
 
     def plan(self) -> LoopPlan:
         """Return the protocol, in rad/s."""
@@ -799,7 +784,7 @@ class SpeedLoopTest(LoopResponseTest):
         return 0.0
 
 
-class PositionLoopTest(LoopResponseTest):
+class PositionLoopTest(LoopResponseTest[PositionLoopSettings]):
     """The position loop's step and frequency response."""
 
     name = "position_loop"
@@ -815,29 +800,10 @@ class PositionLoopTest(LoopResponseTest):
     scale = 180.0 / math.pi
     si_unit = "rad"
 
-    def __init__(
-        self, settings: PositionLoopSettings = DEFAULT_POSITION
-    ) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 012's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 012's values."""
-        return param_fields(DEFAULT_POSITION)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_POSITION, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> PositionLoopSettings:
+        """Return the settings of decision 012's protocol."""
+        return DEFAULT_POSITION
 
     def plan(self) -> LoopPlan:
         """Return the protocol, in radians."""
@@ -862,7 +828,7 @@ class PositionLoopTest(LoopResponseTest):
         return rig.drive.read_state().angle_rad
 
 
-class LoadedSpeedLoopTest(LoopResponseTest):
+class LoadedSpeedLoopTest(LoopResponseTest[LoadedSpeedLoopSettings]):
     """The speed loop's step, load step and response under load."""
 
     name = "speed_loop_load"
@@ -878,29 +844,10 @@ class LoadedSpeedLoopTest(LoopResponseTest):
     scale = 1.0 / rpm(1.0)
     si_unit = "rad_s"
 
-    def __init__(
-        self, settings: LoadedSpeedLoopSettings = DEFAULT_LOADED_SPEED
-    ) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 014's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 014's values."""
-        return param_fields(DEFAULT_LOADED_SPEED)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_LOADED_SPEED, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> LoadedSpeedLoopSettings:
+        """Return the settings of decision 014's protocol."""
+        return DEFAULT_LOADED_SPEED
 
     def plan(self) -> LoopPlan:
         """Return the protocol, in rad/s.
@@ -932,7 +879,7 @@ class LoadedSpeedLoopTest(LoopResponseTest):
         return 0.0
 
 
-class LoadedPositionLoopTest(LoopResponseTest):
+class LoadedPositionLoopTest(LoopResponseTest[LoadedPositionLoopSettings]):
     """The position loop's step and response under load."""
 
     name = "position_loop_load"
@@ -948,29 +895,10 @@ class LoadedPositionLoopTest(LoopResponseTest):
     scale = 180.0 / math.pi
     si_unit = "rad"
 
-    def __init__(
-        self, settings: LoadedPositionLoopSettings = DEFAULT_LOADED_POSITION
-    ) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 014's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 014's values."""
-        return param_fields(DEFAULT_LOADED_POSITION)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_LOADED_POSITION, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> LoadedPositionLoopSettings:
+        """Return the settings of decision 014's protocol."""
+        return DEFAULT_LOADED_POSITION
 
     def plan(self) -> LoopPlan:
         """Return the protocol, in radians.
@@ -1200,7 +1128,9 @@ def _first_time(
     return float(t_s[i - 1] + part * (t_s[i] - t_s[i - 1]))
 
 
-def plot_loop(result: LoopResult, path: Path, test: LoopResponseTest) -> None:
+def plot_loop(
+    result: LoopResult, path: Path, test: LoopResponseTest[Any]
+) -> None:
     """Save the Bode plot, the Nyquist plot and the step responses."""
     f = result.frequencies_hz[result.kept]
     gain = result.gain_db[:, result.kept]

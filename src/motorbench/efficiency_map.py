@@ -20,7 +20,6 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -36,18 +35,15 @@ from motorbench.events import (
 )
 from motorbench.interfaces import DriveState, TorqueSeries
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     LivePlot,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 
 STATE_PERIOD_S = 0.01
@@ -274,7 +270,11 @@ class EfficiencyMapResult:
     temp_range_c: float
 
 
-class EfficiencyMapTest(TestProcedure[EfficiencyMapRun, EfficiencyMapResult]):
+class EfficiencyMapTest(
+    TestWithSettings[
+        EfficiencyMapRun, EfficiencyMapResult, EfficiencyMapSettings
+    ]
+):
     """Map the efficiency, the envelope and the nominal speed."""
 
     name = "efficiency_map"
@@ -296,29 +296,10 @@ class EfficiencyMapTest(TestProcedure[EfficiencyMapRun, EfficiencyMapResult]):
     configuration = Configuration.LOADED
     calibrated_cradle = True
 
-    def __init__(
-        self, settings: EfficiencyMapSettings = DEFAULT_SETTINGS
-    ) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 020's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 020's values."""
-        return param_fields(DEFAULT_SETTINGS)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_SETTINGS, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> EfficiencyMapSettings:
+        """Return the settings of decision 020's protocol."""
+        return DEFAULT_SETTINGS
 
     def execute(self, rig: Rig, events: EventSink) -> EfficiencyMapRun:
         """Hold each speed, and ramp the current to each level there.

@@ -396,9 +396,13 @@ The file is checked before anything runs, and a mistake, such as a misspelt limi
 | `Stopped: STOP pressed` | Start a new run when ready. |
 | `Stopped:` and a limit, such as `temperature 100.20 °C is above 100 °C` | Find out why the limit was crossed before running again. `run.json` keeps the reason. A reason that starts with `absorber:` came from the absorber's drive. |
 | `Stopped: error:` and a description | Something unexpected happened. The run folder keeps the data up to the error. |
-| `Stopped: error: RuntimeError('The thermal model did not fit the readings.')` | Check that the motor started at room temperature and that the temperature readings are steady, then run the test again. |
+| `Stopped: error: RuntimeError('The thermal model did not fit the readings: ...')` | Check that the motor started at room temperature and that the temperature readings are steady, then run the test again. |
+| `Stopped: error: ValueError('No frequency fitted with R² of 0.85 or more: ...')` | The inertia test found no clean sine. Check that the shaft turns freely and the speed readings are steady. |
+| `Stopped: error: ValueError('The drive returned a measurement that isn't positive: ...')` | The phase test got a bad value from the drive. Check the motor's leads, then run it again. |
+| `Stopped: error: ValueError('The voltage is sampled too slowly for its second harmonic: ...')` | Record the back-EMF at least four times faster than the electrical frequency, or run slower. |
+| `A cradle sensitivity must be positive, ...` | The latest calibration reads torque backwards. Check the load cells' wiring and which arm the masses hang on, then calibrate again. |
 | `Stopped: error: RuntimeError('The shaft turned ...; check the coupling.')` | The cogging test found the shaft falling behind the absorber. Check the coupling. |
-| `There is no runs folder at runs.` or `There are no completed runs in runs.` | Complete at least one run before making the datasheet. |
+| `There is no runs folder at runs: ...` or `There are no completed runs in runs: ...` | Complete at least one run before making the datasheet, or give the folder the runs are in. |
 | `motor.toml:` and what is wrong with it | Correct the motor file; the message names the value. |
 | `The simulator models the ODrive BotWheel only, ...` | Use the BotWheel's file on the simulator, or connect the rig. |
 | `The latest runs are of the ..., but the published values are the ...'s.` | Make the datasheet with that motor's file: `--motor` and its file. |

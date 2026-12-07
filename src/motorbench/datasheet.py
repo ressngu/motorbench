@@ -48,7 +48,9 @@ def latest_runs(root: Path) -> list[SavedRun]:
     """
     runs = completed_runs(root)
     if not runs:
-        raise ValueError(f"There are no completed runs in {root}.")
+        raise ValueError(
+            f"There are no completed runs in {root}: complete a run first."
+        )
     motor = runs[-1].motor
     latest = {run.test: run for run in runs if run.motor == motor}
     return [latest[test.name] for test in TESTS if test.name in latest]

@@ -23,7 +23,6 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -41,18 +40,15 @@ from motorbench.events import (
 from motorbench.interfaces import DriveState, ShortPhases, TorqueSeries
 from motorbench.intervals import t95
 from motorbench.params import (
-    ParamField,
     check_params,
     param,
-    param_fields,
-    with_params,
 )
 from motorbench.procedure import (
     Configuration,
     DatasheetRow,
     LivePlot,
     Rig,
-    TestProcedure,
+    TestWithSettings,
 )
 from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
@@ -250,7 +246,9 @@ def drag_model(
     return result
 
 
-class ShortedDragTest(TestProcedure[ShortedDragRun, ShortedDragResult]):
+class ShortedDragTest(
+    TestWithSettings[ShortedDragRun, ShortedDragResult, ShortedDragSettings]
+):
     """Measure the drag of shorted phases, and Km and L/R from it."""
 
     name = "shorted_drag"
@@ -273,29 +271,10 @@ class ShortedDragTest(TestProcedure[ShortedDragRun, ShortedDragResult]):
     calibrated_cradle = True
     trace = "speed_rad_s"  # the motor's drive is off
 
-    def __init__(
-        self, settings: ShortedDragSettings = DEFAULT_SETTINGS
-    ) -> None:
-        """Create the test.
-
-        Args:
-            settings: Test settings; decision 021's protocol by default.
-        """
-        self.settings = settings
-
     @classmethod
-    def params(cls) -> list[ParamField]:
-        """Return the window's settings, at decision 021's values."""
-        return param_fields(DEFAULT_SETTINGS)
-
-    @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
-        """Make the test from the window's values."""
-        return cls(with_params(DEFAULT_SETTINGS, values))
-
-    def settings_dict(self) -> dict[str, object]:
-        """Return the settings, for the run's record."""
-        return asdict(self.settings)
+    def defaults(cls) -> ShortedDragSettings:
+        """Return the settings of decision 021's protocol."""
+        return DEFAULT_SETTINGS
 
     def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
         """Cap the shaft's speed, which caps the shorted current.

@@ -18,10 +18,10 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar, Self
+from typing import TYPE_CHECKING, ClassVar, Self
 
 from motorbench.events import NULL_SINK, EventSink
 from motorbench.interfaces import (
@@ -33,8 +33,11 @@ from motorbench.interfaces import (
     TorqueSensor,
     VoltageSensor,
 )
-from motorbench.params import ParamField
+from motorbench.params import ParamField, param_fields, with_params
 from motorbench.safety import SafetyLimits
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 
 class Configuration(StrEnum):
@@ -401,3 +404,48 @@ class TestProcedure[DataT, ResultT](ABC):
     @abstractmethod
     def plot(self, result: ResultT, path: Path) -> None:
         """Save a plot of a result to ``path``."""
+
+
+class TestWithSettings[DataT, ResultT, SettingsT: DataclassInstance](
+    TestProcedure[DataT, ResultT]
+):
+    """A test whose settings are one dataclass of ``param()`` fields.
+
+    Every test in the window is one. It declares its settings once, in
+    ``defaults()``; the window's form, the run's record and the test's
+    construction all follow from them (audit item DES-3).
+    """
+
+    def __init__(self, settings: SettingsT | None = None) -> None:
+        """Create the test.
+
+        Args:
+            settings: Test settings; its protocol's, ``defaults()``,
+                if not given.
+        """
+        self.settings: SettingsT = (
+            self.defaults() if settings is None else settings
+        )
+
+    @classmethod
+    @abstractmethod
+    def defaults(cls) -> SettingsT:
+        """Return the settings of the test's protocol."""
+
+    @classmethod
+    def params(cls) -> list[ParamField]:
+        """Return the window's settings, at the protocol's values."""
+        return param_fields(cls.defaults())
+
+    @classmethod
+    def from_params(cls, values: Mapping[str, float]) -> Self:
+        """Make the test from the window's values; the rest default.
+
+        Raises:
+            ValueError: If a value is refused, saying why.
+        """
+        return cls(with_params(cls.defaults(), values))
+
+    def settings_dict(self) -> dict[str, object]:
+        """Return the settings, for the run's record."""
+        return asdict(self.settings)
