@@ -36,6 +36,7 @@ from motorbench.events import (
     VoltageSamples,
 )
 from motorbench.interfaces import DriveState, VoltageSeries
+from motorbench.intervals import t95
 from motorbench.params import (
     ParamField,
     check_params,
@@ -452,7 +453,7 @@ def fit_back_emf(trials: Sequence[Trial]) -> BackEmfResult:
         ]
     )
     fit = stats.linregress(speed_rad_s, amplitude_v)
-    t_95 = float(stats.t.ppf(0.975, len(commands) - 2))
+    t_95 = t95(len(commands) - 2)
     forward = np.array(commands) > 0.0
     ke = float(fit.slope)
     ke_ci95 = t_95 * float(fit.stderr)

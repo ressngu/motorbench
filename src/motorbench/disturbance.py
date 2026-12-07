@@ -21,11 +21,10 @@ from typing import Self
 import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
-from scipy import stats
 
-from motorbench.driven import ABSORBER_KT_NM_A
+from motorbench.driven import ABSORBER_KT_NM_A, MAX_LOAD_NM
 from motorbench.events import EventSink, Progress, TrialRow
-from motorbench.loop_response import MAX_LOAD_NM, REST_S, mean_ci
+from motorbench.intervals import mean_ci, mean_half_widths
 from motorbench.params import (
     ParamField,
     check_params,
@@ -45,6 +44,7 @@ from motorbench.sweep import (
     MIN_FIT_R2,
     PERIOD_S,
     PERIODS,
+    REST_S,
     SETTLE_PERIODS,
     Record,
     constant,
@@ -409,14 +409,12 @@ def plot_disturbance(result: DisturbanceResult, path: Path) -> None:
     """Save the stiffness against frequency and the angle error."""
     f = result.frequencies_hz[result.kept]
     magnitude = np.abs(result.stiffness[:, result.kept])
-    n = magnitude.shape[0]
-    t_95 = float(stats.t.ppf(0.975, n - 1))
     fig = Figure(figsize=(6.4, 7.2), layout="constrained")
     top, bottom = fig.subplots(2, 1)
     top.errorbar(
         f,
         magnitude.mean(axis=0),
-        yerr=t_95 * magnitude.std(axis=0, ddof=1) / math.sqrt(n),
+        yerr=mean_half_widths(magnitude),
         color="C0",
         marker="o",
         ms=3,

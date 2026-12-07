@@ -10,7 +10,7 @@ The rig plan's B4 measures the drag of the motor with its phases shorted. Decisi
     0 = R i_d − ω_e L i_q
     0 = R i_q + ω_e L i_d + ω_e ψ
 
-Here ψ = Kt / (1.5 p) is the magnet's flux linkage and ω_e = p ω is the electrical speed. These give i_q = −ω_e ψ R / (R² + (ω_e L)²), the current Roboteq gives for a three-phase short. The drag is Kt |i_q|:
+(Added 2026-12-07: the q-axis equation with the ω_e L i_d term is App. D's Eq. 103, with L_d = L_q = L; Eq. 39 is its reduced form for i_d = 0, which doesn't hold with the phases shorted. The d-axis equation is Eq. 105 as cited.) Here ψ = Kt / (1.5 p) is the magnet's flux linkage and ω_e = p ω is the electrical speed. These give i_q = −ω_e ψ R / (R² + (ω_e L)²), the current Roboteq gives for a three-phase short. The drag is Kt |i_q|:
 
     drag = 1.5 p ψ² ω_e R / (R² + (ω_e L)²)
 
@@ -98,7 +98,7 @@ Three things limit the test:
 
 ## References
 
-- Lee, U. H., Shepherd, T., Kim, S., De, A., Su, H., Gregg, R., Mooney, L., & Rouse, E. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080. Sec. II-D (Eqs. 35, 39), App. D (Eq. 105). https://arxiv.org/abs/2310.00080
+- Lee, U. H., Shepherd, T., Kim, S., De, A., Su, H., Gregg, R., Mooney, L., & Rouse, E. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080. Sec. II-D (Eqs. 35, 39), App. D (Eq. 105; Eq. 103 added 2026-12-07). https://arxiv.org/abs/2310.00080
 - Roboteq. Calculating the motor dynamic braking 3-phase short current. https://roboteq.freshdesk.com/support/solutions/articles/70000681905-calculating-the-motor-dynamic-braking-3-phase-short-current
 - Lee, U. H., Pan, C.-W., & Rouse, E. J. (2019). Empirical characterization of a high-performance exterior-rotor type brushless DC motor and drive. *IEEE/RSJ IROS*, 8018–8025. Sec. IV-E (Km). https://par.nsf.gov/servlets/purl/10297861
 - ISO 13528:2015. *Statistical methods for use in proficiency testing by interlaboratory comparison*. §9.7 (E_n numbers).

@@ -9,7 +9,7 @@ Each run already saves its results, its plot and how it was run (decision 005), 
 
 Three things shape it:
 
-- **Published values come with conventions and no uncertainty.** ODrive publishes the BotWheel's speed constant (8.7 rpm/V) in line-to-line amplitude and its torque constant (0.951 N·m/A) per amp of phase amplitude, the same conventions the tests use. It calls all its figures approximate. Lee et al. (2023) note that measured constants commonly differ from datasheets by 5 to 10%.
+- **Published values come with conventions and no uncertainty.** ODrive publishes the BotWheel's speed constant (8.7 rpm/V) in line-to-line amplitude and its torque constant (0.951 N·m/A) per amp of phase amplitude, the same conventions the tests use. It calls all its figures approximate. Lee et al. (2023) note that measured constants commonly differ from datasheets by 5 to 10%. (Added 2026-12-07: their figure, in Sec. III-A2, is for the line-to-line back-EMF, about 5 to 10% above what the datasheet's constant implies; the datasheet's note now says so.)
 - **Two tests now measure the same constant.** The torque-constant test gets Kt from the cradle, and the back-EMF test gets it from the voltage, with no sensor in common (decision 007). The datasheet is where the two meet, so it needs a way to say whether they agree.
 - **Each test reports a 95% interval from its trials.** These cover random scatter only, until the rig's calibrations are added.
 

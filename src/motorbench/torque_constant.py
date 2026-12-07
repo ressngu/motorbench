@@ -15,7 +15,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Self
 
@@ -31,6 +31,7 @@ from motorbench.events import (
     TorqueSamples,
     TrialRow,
 )
+from motorbench.intervals import t95
 from motorbench.params import (
     ParamField,
     check_params,
@@ -46,10 +47,6 @@ from motorbench.procedure import (
     TestProcedure,
 )
 from motorbench.rounding import with_interval
-from motorbench.safety import SafetyLimits
-
-TARE_WAIT_S = 1.0
-"""Time to collect torque samples before taring."""
 
 EDGE_SLACK_S = 1e-6
 """Slack when comparing timestamps to the averaging window's edges.
@@ -57,13 +54,6 @@ EDGE_SLACK_S = 1e-6
 Sample times like 2.000 can come out as 1.9999999999999998, which
 would move a boundary sample in or out of the window. 1 us of slack
 stops that without changing which samples count.
-"""
-
-LOCKED_SPEED_RAD_S = 2.0
-"""Fastest a locked rotor may turn before the lock counts as slipping.
-
-Far above lock wind-up and encoder noise, and far below what a free
-wheel reaches within one reading (decision 006).
 """
 
 
@@ -204,10 +194,6 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
         order = rng.permutation(np.repeat(s.levels_a, s.trials))
         return [float(i) for i in order]
 
-    def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
-        """Tighten the speed limit: the rotor must stay locked."""
-        return replace(limits, max_speed_rad_s=LOCKED_SPEED_RAD_S)
-
     def settings_dict(self) -> dict[str, object]:
         """Return the settings, for the run's record."""
         return asdict(self.settings)
@@ -221,8 +207,7 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
         """
         s = self.settings
         trial_s = s.settle_s + s.record_s + s.drop_s
-        rig.clock.wait(TARE_WAIT_S)
-        rig.torque.tare()
+        rig.tare()
         rig.drive.enable()
         plan = self.plan()
         trials = []
@@ -332,7 +317,7 @@ def fit_torque_constant(trials: Sequence[Trial]) -> TorqueConstantResult:
         ]
     )
     fit = stats.linregress(current_a, torque_nm)
-    t_95 = float(stats.t.ppf(0.975, len(levels_a) - 2))
+    t_95 = t95(len(levels_a) - 2)
     return TorqueConstantResult(
         kt_nm_a=float(fit.slope),
         kt_ci95_nm_a=t_95 * float(fit.stderr),

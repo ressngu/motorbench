@@ -16,10 +16,9 @@ from motorbench.phase import (
     PhaseTrial,
     analyze_phase,
 )
-from motorbench.procedure import Configuration
+from motorbench.procedure import LOCKED_SPEED_RAD_S, Configuration
 from motorbench.safety import BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
-from motorbench.torque_constant import LOCKED_SPEED_RAD_S
 
 
 def test_the_resistance_is_corrected_to_25_c() -> None:

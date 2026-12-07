@@ -13,7 +13,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Self
 
@@ -21,7 +21,7 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from motorbench.events import DriveStates, EventSink, Progress, TrialRow
-from motorbench.loop_response import mean_ci
+from motorbench.intervals import mean_ci
 from motorbench.params import (
     ParamField,
     check_params,
@@ -37,12 +37,7 @@ from motorbench.procedure import (
     TestProcedure,
 )
 from motorbench.rounding import with_interval
-from motorbench.safety import SafetyLimits
-from motorbench.thermal import COPPER_COEFF_PER_K
-from motorbench.torque_constant import LOCKED_SPEED_RAD_S
-
-REFERENCE_C = 25.0
-"""Temperature the resistance is given at."""
+from motorbench.winding import COPPER_COEFF_PER_K, REFERENCE_C
 
 
 @dataclass(frozen=True)
@@ -151,10 +146,6 @@ class PhaseTest(TestProcedure[tuple[PhaseTrial, ...], PhaseResult]):
     def from_params(cls, values: Mapping[str, float]) -> Self:
         """Make the test from the window's values."""
         return cls(with_params(DEFAULT_SETTINGS, values))
-
-    def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
-        """Tighten the speed limit: the rotor must stay locked."""
-        return replace(limits, max_speed_rad_s=LOCKED_SPEED_RAD_S)
 
     def settings_dict(self) -> dict[str, object]:
         """Return the settings, for the run's record."""

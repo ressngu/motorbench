@@ -28,6 +28,9 @@ PERIODS = 5
 SETTLE_PERIODS = 2
 """Periods left out first, while the loop settles."""
 
+REST_S = 1.0
+"""Time held at rest at the start of a trial, and at its end."""
+
 PERIOD_S = 0.001
 """Time between commands and between readings for a sine.
 

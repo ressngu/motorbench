@@ -28,7 +28,7 @@ from typing import Self
 import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
-from scipy import optimize, stats
+from scipy import optimize
 
 from motorbench.driven import AbsorberSpeed, rpm
 from motorbench.events import (
@@ -39,6 +39,7 @@ from motorbench.events import (
     TrialRow,
 )
 from motorbench.interfaces import DriveState, ShortPhases, TorqueSeries
+from motorbench.intervals import t95
 from motorbench.params import (
     ParamField,
     check_params,
@@ -55,13 +56,10 @@ from motorbench.procedure import (
 )
 from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
-from motorbench.thermal import COPPER_COEFF_PER_K
+from motorbench.winding import COPPER_COEFF_PER_K, REFERENCE_C
 
 STATE_PERIOD_S = 0.01
 """Time between speed commands and readings of both drives."""
-
-TARE_WAIT_S = 1.0
-"""Time to collect torque samples, both drives off, before taring."""
 
 SPEED_CAP_RAD_S = 7.0
 """The absorber's speed limit: 67 rpm, just above the highest speed.
@@ -326,8 +324,7 @@ class ShortedDragTest(TestProcedure[ShortedDragRun, ShortedDragResult]):
         s = self.settings
         plan = [(v, sign) for v in s.speeds_rad_s() for sign in (1.0, -1.0)]
         total = 2 * len(plan)
-        rig.clock.wait(TARE_WAIT_S)
-        rig.torque.tare()
+        rig.tare()
         absorber = AbsorberSpeed(rig.absorber, rig, STATE_PERIOD_S, events)
         points: list[DragPoint] = []
         for shorted in (False, True):
@@ -452,7 +449,7 @@ def analyze_drag(run: ShortedDragRun) -> ShortedDragResult:
         open_drag.append(opened)
         temp.append(0.5 * (s_fwd.temp_c + s_rev.temp_c))
     w, d, t = np.array(speed), np.array(drag), np.array(temp)
-    ratio = 1.0 + COPPER_COEFF_PER_K * (t - 25.0)
+    ratio = 1.0 + COPPER_COEFF_PER_K * (t - REFERENCE_C)
     p = run.pole_pairs
 
     def model(_: object, damping: float, tau: float) -> NDArray[np.float64]:
@@ -463,7 +460,7 @@ def analyze_drag(run: ShortedDragRun) -> ShortedDragResult:
     damping, tau = float(params[0]), abs(float(params[1]))
     residual = d - drag_model(w, ratio, damping, tau, p)
     spread = d - d.mean()
-    t_95 = float(stats.t.ppf(0.975, w.size - 2))
+    t_95 = t95(w.size - 2)
     sd = np.sqrt(np.diag(cov))
     return ShortedDragResult(
         speed_rad_s=w,

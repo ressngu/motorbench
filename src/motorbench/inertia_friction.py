@@ -22,11 +22,10 @@ from typing import Self
 import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
-from scipy import stats
 
 from motorbench.driven import RAMP_RAD_S2, rpm
 from motorbench.events import EventSink, Progress, TrialRow
-from motorbench.loop_response import mean_ci
+from motorbench.intervals import mean_ci, t95
 from motorbench.params import (
     ParamField,
     check_params,
@@ -381,7 +380,7 @@ def fit_friction(
     n = speed_rad_s.size
     variance = float(residual @ residual) / (n - 2)
     cov = np.linalg.inv(basis.T @ basis) * variance
-    t_95 = float(stats.t.ppf(0.975, n - 2))
+    t_95 = t95(n - 2)
     r_squared = 1.0 - float(residual @ residual) / float(
         ((torque_nm - torque_nm.mean()) ** 2).sum()
     )

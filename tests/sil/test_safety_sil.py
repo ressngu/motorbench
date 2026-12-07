@@ -12,10 +12,11 @@ from pathlib import Path
 
 import pytest
 
+from motorbench.procedure import TARE_WAIT_S
 from motorbench.run_folder import record_run
 from motorbench.safety import BOTWHEEL_LIMITS, SafetyStopError
 from motorbench.sim import SimBench
-from motorbench.torque_constant import TARE_WAIT_S, TorqueConstantTest
+from motorbench.torque_constant import TorqueConstantTest
 
 
 def outcome_of_stopped_run(bench: SimBench, root: Path) -> str:

@@ -419,12 +419,16 @@ sequenceDiagram
 
 ## Modules
 
+Each test's module builds on the shared modules below and never imports another test's, so a test can change or go without touching the rest; what two tests share lives in a shared module. `tests/unit/test_architecture.py` checks this.
+
 | Module | What it holds |
 | --- | --- |
 | `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`, `CurrentSeries`), `state_values()`, which lists a reading's values, and the operator's steps (`HangMasses`, `ShortPhases`) |
 | `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). Shorted, the motor's phases carry the current their back-EMF drives (decision 021). The cradle can be given a mode of its own (decision 022). The locked bench has a fast probe on phase A (decision 023). |
-| `procedure.py` | `TestProcedure`, `Rig`, `LivePlot` and `DatasheetRow` |
+| `procedure.py` | `TestProcedure`, `Rig` (with `tare()`, the start of every cradle test), `LivePlot` and `DatasheetRow`; the lock-slip speed limit every locked test gets |
 | `params.py` | `param()`, which declares a setting's label, unit, limits and decimals once |
+| `intervals.py` | Student's t intervals for every test: `t95()`, `mean_ci()` and `mean_half_widths()` for error bars |
+| `winding.py` | Copper's temperature coefficient and the 25 °C reference, as the analyses assume them; the simulator keeps its own copy |
 | `rounding.py` | `with_interval()`, which rounds a result with its interval the same way for every headline and the datasheet |
 | `torque_constant.py`, `phase.py`, `back_emf.py`, `cogging.py`, `thermal.py` | One test each: its settings, protocol, analysis and plot |
 | `loop_response.py` | The speed-loop and position-loop tests, free and under load: their settings, protocol, analysis and plot |
@@ -435,8 +439,8 @@ sequenceDiagram
 | `shorted_drag.py` | The drag with the phases shorted: its settings, protocol, analysis and plot (decision 021) |
 | `cradle_resonance.py` | The cradle's resonance: its settings, protocol, analysis and plot (decision 022) |
 | `current_step.py` | The current-loop step, Torres et al.'s LR-1: its settings, protocol, analysis and plot (decision 023) |
-| `sweep.py` | Commands sent every period (held, ramped or sine), the sine fit and the frequency response, for the tests that read every 1 ms |
-| `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share, and the motor's current ramps the efficiency map adds |
+| `sweep.py` | Commands sent every period (held, ramped or sine), the rest at each end of a trial, the sine fit and the frequency response, for the tests that read every 1 ms |
+| `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share, the motor's current ramps the efficiency map adds, and the absorber's torque constant and rated load |
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder; `completed_runs()`, which reads run folders back, and `latest_calibration()`, which finds the cradle calibration a run applies |
 | `motors.py` | Motor files: `load_motor()`, which reads and checks one, `MotorFile`, `PublishedSpec` and `SafetyLimits`; the BotWheel's file is `motor_files/botwheel.toml` (decision 024) |
 | `safety.py` | `SafeDrive`, `SafetyLatch`, and the limits for the BotWheel (from its motor file) and the absorber |

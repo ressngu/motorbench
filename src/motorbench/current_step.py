@@ -17,14 +17,14 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Self
 
 import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
-from scipy import ndimage, stats
+from scipy import ndimage
 
 from motorbench.events import (
     CurrentSamples,
@@ -34,6 +34,7 @@ from motorbench.events import (
     TrialRow,
 )
 from motorbench.interfaces import CurrentSeries, DriveState, TorqueSeries
+from motorbench.intervals import mean_ci
 from motorbench.params import (
     ParamField,
     check_params,
@@ -49,9 +50,7 @@ from motorbench.procedure import (
     TestProcedure,
 )
 from motorbench.rounding import with_interval
-from motorbench.safety import SafetyLimits
 from motorbench.sweep import drive
-from motorbench.torque_constant import LOCKED_SPEED_RAD_S, TARE_WAIT_S
 
 STATE_PERIOD_S = 0.01
 """Time between the drive's readings during rests and holds."""
@@ -282,12 +281,9 @@ def constant(value: float) -> Callable[[float], float]:
     return lambda _: value
 
 
-def mean_ci95(values: list[float]) -> tuple[float, float]:
-    """Return the mean and its 95% half-width from Student's t."""
-    data = np.array(values, dtype=float)
-    t_95 = float(stats.t.ppf(0.975, data.size - 1))
-    half = t_95 * float(data.std(ddof=1)) / math.sqrt(data.size)
-    return float(data.mean()), half
+def mean_or_nan(values: list[float]) -> tuple[float, float]:
+    """Return the mean and 95% half-width, or NaNs if one is missing."""
+    return mean_ci(values) or (math.nan, math.nan)
 
 
 class CurrentStepTest(
@@ -333,10 +329,6 @@ class CurrentStepTest(
         """Make the test from the window's values."""
         return cls(with_params(DEFAULT_SETTINGS, values))
 
-    def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
-        """Tighten the speed limit: the rotor must stay locked."""
-        return replace(limits, max_speed_rad_s=LOCKED_SPEED_RAD_S)
-
     def settings_dict(self) -> dict[str, object]:
         """Return the settings, for the run's record."""
         return asdict(self.settings)
@@ -359,8 +351,7 @@ class CurrentStepTest(
         s = self.settings
         levels = s.levels_a()
         total = s.trials * len(levels)
-        rig.clock.wait(TARE_WAIT_S)
-        rig.torque.tare()
+        rig.tare()
         rig.drive.enable()
         send = rig.drive.set_current
         records: list[StepRecord] = []
@@ -427,7 +418,7 @@ class CurrentStepTest(
         summary: dict[str, float] = {}
         for level in r.levels_a:
             steps = r.at(level)
-            rise, rise_ci = mean_ci95([1e3 * s.rise_s for s in steps])
+            rise, rise_ci = mean_or_nan([1e3 * s.rise_s for s in steps])
             summary[f"rise_time_ms_{level:g}a"] = rise
             summary[f"rise_time_ci95_ms_{level:g}a"] = rise_ci
             summary[f"overshoot_pct_{level:g}a"] = float(
@@ -437,8 +428,10 @@ class CurrentStepTest(
                 np.mean([1e3 * s.settling_s for s in steps])
             )
         smallest = r.at(r.levels_a[0])
-        bandwidth, bandwidth_ci = mean_ci95([s.bandwidth_hz for s in smallest])
-        per_amp, per_amp_ci = mean_ci95(
+        bandwidth, bandwidth_ci = mean_or_nan(
+            [s.bandwidth_hz for s in smallest]
+        )
+        per_amp, per_amp_ci = mean_or_nan(
             [s.torque_per_amp_nm_a for s in r.steps]
         )
         summary |= {

@@ -18,7 +18,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar, Self
@@ -62,6 +62,17 @@ class Configuration(StrEnum):
 
 COUPLED = frozenset({Configuration.DRIVEN, Configuration.LOADED})
 """The configurations with the absorber coupled to the motor."""
+
+LOCKED_SPEED_RAD_S = 2.0
+"""Fastest a locked rotor may turn before the lock counts as slipping.
+
+Far above lock wind-up and encoder noise, and far below what a free
+wheel reaches within one reading (decision 006). Every locked test is
+held to it.
+"""
+
+TARE_WAIT_S = 1.0
+"""Time to collect torque samples before taring."""
 
 
 @dataclass(frozen=True)
@@ -108,6 +119,15 @@ class Rig:
                 "Only a driven or loaded rig has the absorber coupled;"
                 f" this one is {self.configuration}."
             )
+
+    def tare(self) -> None:
+        """Zero the torque sensor, once it has a second of samples.
+
+        Call at the start of a test, with the drives off and nothing
+        hung on the cradle.
+        """
+        self.clock.wait(TARE_WAIT_S)
+        self.torque.tare()
 
 
 @dataclass(frozen=True)
@@ -318,13 +338,23 @@ class TestProcedure[DataT, ResultT](ABC):
     def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
         """Return this test's safety limits: the motor's, or stricter.
 
-        A hook with a default: most tests keep the motor's limits.
-        ``record_run()`` keeps the stricter of each, so a test can
-        tighten limits but never loosen them (decision 006).
+        A hook with a default: the motor's limits, with the speed held
+        to ``LOCKED_SPEED_RAD_S`` in a locked test, so a slipping lock
+        stops the run (decision 006). ``record_run()`` keeps the
+        stricter of each, so a test can tighten limits but never loosen
+        them; an override in a locked test should start from
+        ``super().safety_limits(limits)``.
 
         Args:
             limits: The motor's limits.
         """
+        if self.configuration is Configuration.LOCKED:
+            return replace(
+                limits,
+                max_speed_rad_s=min(
+                    limits.max_speed_rad_s, LOCKED_SPEED_RAD_S
+                ),
+            )
         return limits
 
     def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:

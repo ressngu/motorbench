@@ -26,7 +26,6 @@ from typing import Any, Self
 import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
-from scipy import stats
 
 from motorbench.events import (
     DriveStates,
@@ -36,6 +35,7 @@ from motorbench.events import (
     TrialRow,
 )
 from motorbench.interfaces import HangMasses, TorqueSensor, TorqueSeries
+from motorbench.intervals import t95
 from motorbench.params import (
     ParamField,
     check_params,
@@ -486,7 +486,7 @@ def analyze_side(side: Side, reference_rel_u: float) -> SideResult:
     residual = x - sensitivity * m
     dof = x.size - 1
     se = math.sqrt(float(np.sum(residual**2)) / dof / float(np.sum(m * m)))
-    ci95 = float(stats.t.ppf(0.975, dof)) * se
+    ci95 = t95(dof) * se
     mean = rising.mean(axis=0)
     size = np.abs(mean)
     repeatability = np.abs(rising[0] - rising[1]) / size

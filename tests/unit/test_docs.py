@@ -17,9 +17,8 @@ from typing import Any
 import pytest
 
 from motorbench.controller import TESTS
-from motorbench.procedure import TestProcedure
+from motorbench.procedure import LOCKED_SPEED_RAD_S, TestProcedure
 from motorbench.safety import BOTWHEEL_LIMITS
-from motorbench.torque_constant import LOCKED_SPEED_RAD_S
 
 ROOT = Path(__file__).parents[2]
 SOURCE = ROOT / "src" / "motorbench"
