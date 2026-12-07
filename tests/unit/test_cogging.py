@@ -298,7 +298,8 @@ def test_headline_gives_cogging_its_order_and_drag() -> None:
     result = analyze_cogging(both_ways(drag_nm=0.06), DEFAULT_SETTINGS)
     headline = CoggingTest().headline(result)
     assert headline.startswith("Cogging = 0.0499 N·m peak to peak")
-    assert "(order 270: 0.0250 ± 0.0000 N·m, 95%)" in headline
+    # Noiseless trials agree past the sixth digit (decision 009 note).
+    assert "(order 270: 0.0249557 ± < 0.00000005 N·m, 95%)" in headline
     assert headline.endswith("drag = 0.0600 N·m")
 
 

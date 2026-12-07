@@ -41,6 +41,7 @@ from motorbench.procedure import (
     Rig,
     TestProcedure,
 )
+from motorbench.rounding import with_interval
 from motorbench.sweep import (
     MIN_FIT_R2,
     PERIOD_S,
@@ -724,8 +725,9 @@ class LoopResponseTest(TestProcedure[LoopRun, LoopResult]):
         s = self.summary(result)
         if "bandwidth_hz" in s:
             parts = [
-                f"Bandwidth {s['bandwidth_hz']:.2f}"
-                f" ± {s['bandwidth_ci95_hz']:.2f} Hz (95%)"
+                "Bandwidth"
+                f" {with_interval(s['bandwidth_hz'], s['bandwidth_ci95_hz'])}"
+                " Hz (95%)"
             ]
         elif result.kept.any():
             top_hz = result.frequencies_hz[result.kept].max()

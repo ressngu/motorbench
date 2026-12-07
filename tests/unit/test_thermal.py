@@ -274,7 +274,7 @@ def test_its_datasheet_lines_and_headline() -> None:
     assert rows["peak_current_20s_a"].value == pytest.approx(19.67, rel=0.01)
     assert rows["tau_motor_s"].u95 is None
     assert re.fullmatch(
-        r"Continuous current 4\.5\d\d ± 0\.0\d\d A \(95%\) at 100 °C;"
+        r"Continuous current 4\.53\d\d ± 0\.00\d\d A \(95%\) at 100 °C;"
         r" time constants 4\d s and 3\d\.\d min",
         ThermalTest().headline(result),
     )

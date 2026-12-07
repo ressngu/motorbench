@@ -36,6 +36,7 @@ from motorbench.procedure import (
     Rig,
     TestProcedure,
 )
+from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
 from motorbench.thermal import COPPER_COEFF_PER_K
 from motorbench.torque_constant import LOCKED_SPEED_RAD_S
@@ -235,10 +236,8 @@ class PhaseTest(TestProcedure[tuple[PhaseTrial, ...], PhaseResult]):
     def headline(self, result: PhaseResult) -> str:
         """Return both values with their intervals."""
         return (
-            f"R = {result.resistance_ohm:.4f}"
-            f" ± {result.resistance_ci95_ohm:.4f} Ω at 25 °C;"
-            f" L = {result.inductance_h * 1e3:.3f}"
-            f" ± {result.inductance_ci95_h * 1e3:.3f} mH (95%)"
+            f"R = {resistance_text(result)} Ω at 25 °C;"
+            f" L = {inductance_text(result)} mH (95%)"
         )
 
     def plot(self, result: PhaseResult, path: Path) -> None:
@@ -272,6 +271,18 @@ def analyze_phase(trials: tuple[PhaseTrial, ...]) -> PhaseResult:
     )
 
 
+def resistance_text(result: PhaseResult) -> str:
+    """Write R at 25 °C with its interval, in ohms."""
+    return with_interval(result.resistance_ohm, result.resistance_ci95_ohm)
+
+
+def inductance_text(result: PhaseResult) -> str:
+    """Write L with its interval, in millihenries."""
+    return with_interval(
+        1e3 * result.inductance_h, 1e3 * result.inductance_ci95_h
+    )
+
+
 def plot_phase(result: PhaseResult, path: Path) -> None:
     """Save the resistance against temperature, and the inductance."""
     temps = np.array([t.temp_c for t in result.trials])
@@ -290,10 +301,7 @@ def plot_phase(result: PhaseResult, path: Path) -> None:
     )
     top.set_xlabel("Winding temperature [°C]")
     top.set_ylabel("Phase resistance [Ω]")
-    top.set_title(
-        f"R = {result.resistance_ohm:.4f} Ω at 25 °C"
-        f" (± {result.resistance_ci95_ohm:.4f}, 95%)"
-    )
+    top.set_title(f"R = {resistance_text(result)} Ω at 25 °C (95%)")
     top.legend()
     top.grid(alpha=0.3)
     numbers = np.arange(1, len(result.trials) + 1)
@@ -307,9 +315,6 @@ def plot_phase(result: PhaseResult, path: Path) -> None:
     bottom.set_xlabel("Trial")
     bottom.set_ylabel("Phase inductance [mH]")
     bottom.set_xticks(numbers)
-    bottom.set_title(
-        f"L = {result.inductance_h * 1e3:.3f} mH"
-        f" (± {result.inductance_ci95_h * 1e3:.3f}, 95%)"
-    )
+    bottom.set_title(f"L = {inductance_text(result)} mH (95%)")
     bottom.grid(alpha=0.3)
     fig.savefig(path, dpi=150)

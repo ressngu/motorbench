@@ -424,7 +424,8 @@ sequenceDiagram
 | `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`, `CurrentSeries`), and the operator's steps (`HangMasses`, `ShortPhases`) |
 | `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). Shorted, the motor's phases carry the current their back-EMF drives (decision 021). The cradle can be given a mode of its own (decision 022). The locked bench has a fast probe on phase A (decision 023). |
 | `procedure.py` | `TestProcedure`, `Rig`, `LivePlot` and `DatasheetRow` |
-| `params.py` | `param()`, which declares a setting's label, unit and limits once |
+| `params.py` | `param()`, which declares a setting's label, unit, limits and decimals once |
+| `rounding.py` | `with_interval()`, which rounds a result with its interval the same way for every headline and the datasheet |
 | `torque_constant.py`, `phase.py`, `back_emf.py`, `cogging.py`, `thermal.py` | One test each: its settings, protocol, analysis and plot |
 | `loop_response.py` | The speed-loop and position-loop tests, free and under load: their settings, protocol, analysis and plot |
 | `inertia_friction.py` | The inertia and friction test: its settings, protocol, analysis and plot |

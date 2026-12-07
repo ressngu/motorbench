@@ -41,6 +41,7 @@ from motorbench.procedure import (
     Rig,
     TestProcedure,
 )
+from motorbench.rounding import with_interval
 from motorbench.sweep import (
     MIN_FIT_R2,
     PERIOD_S,
@@ -91,7 +92,12 @@ class InertiaFrictionSettings:
 
     # ODrive's published BotWheel value (decision 009).
     kt_nm_a: float = param(
-        0.951, label="Torque constant", unit="N·m/A", low=0.01, high=10.0
+        0.951,
+        label="Torque constant",
+        unit="N·m/A",
+        low=0.01,
+        high=10.0,
+        decimals=4,
     )
     trials: int = param(3, label="Trials", low=2, high=10)
     seed: int = param(0, label="Trial order seed", low=0, high=999_999)
@@ -337,10 +343,11 @@ class InertiaFrictionTest(
         """Return the inertia and the friction line."""
         r = result
         return (
-            f"J = {r.inertia_kg_m2:.6f} ± {r.inertia_ci95_kg_m2:.6f} kg·m²"
-            f" (95%); Coulomb friction {r.coulomb_nm:.4f}"
-            f" ± {r.coulomb_ci95_nm:.4f} N·m; viscous friction"
-            f" {r.viscous_nm_s_rad:.5f} ± {r.viscous_ci95_nm_s_rad:.5f}"
+            f"J = {with_interval(r.inertia_kg_m2, r.inertia_ci95_kg_m2)}"
+            " kg·m² (95%); Coulomb friction"
+            f" {with_interval(r.coulomb_nm, r.coulomb_ci95_nm)} N·m;"
+            " viscous friction"
+            f" {with_interval(r.viscous_nm_s_rad, r.viscous_ci95_nm_s_rad)}"
             " N·m·s/rad"
         )
 

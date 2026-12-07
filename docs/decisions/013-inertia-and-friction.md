@@ -61,7 +61,7 @@ Their two estimates of b differ sixteenfold. Torres et al. (2026) have no inerti
 ## Consequences
 
 - One pull request: this decision, `inertia_friction.py`, the helpers moved to `sweep.py`, the documents and the tests. It adds a feature, so the version becomes 0.6.0.
-- On the simulated BotWheel (seed 1), J = 0.003994 ± 0.000004 kg·m², Tc = 0.0599 ± 0.0008 N·m and b = 0.00251 ± 0.00006 N·m·s/rad, against 0.004, 0.060 and 0.0025 built in. J reads 0.15% low because the simulator's shaft takes 1 ms steps: its torque over speed has an imaginary part over ω of J(1 − (ωT)²/6) − bT, not J. A continuous rotor on the rig has no such error.
+- On the simulated BotWheel (seed 1), J = 0.003994 ± 0.000004 kg·m², Tc = 0.0599 ± 0.0008 N·m and b = 0.00251 ± 0.00006 N·m·s/rad, against 0.004, 0.060 and 0.0025 built in. (Added 2026-12-07: J's interval is 0.0000045 kg·m², which rounds to 0.000005, not 0.000004; with two significant digits, as the datasheet writes it, J = 0.0039942 ± 0.0000045 kg·m².) J reads 0.15% low because the simulator's shaft takes 1 ms steps: its torque over speed has an imaginary part over ω of J(1 − (ωT)²/6) − bT, not J. A continuous rotor on the rig has no such error.
 - The test takes about 6 minutes at 1×.
 - The datasheet lists the inertia and both friction terms. The cogging test's drag at 1 rpm (decision 008) should match Tc within b × 0.1 rad/s, which checks the two tests against each other.
 - On the rig, J is the rotor's with whatever is fixed to the shaft. Any error in Kt carries into J, Tc and b in proportion. The drive's current comes in the CAN `Get_Iq` message, which is off by default and must be set to 1 ms with `iq_msg_rate_ms` (ODrive Robotics, CAN protocol).

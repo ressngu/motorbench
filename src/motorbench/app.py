@@ -331,7 +331,9 @@ class MainWindow(QMainWindow):
         self.param_boxes = {}
         for row in test_type.params():
             box = make_box(row)
-            self.form.addRow(row_label(row), box)
+            label = QLabel(row_label(row))
+            label.setWordWrap(True)  # a long label takes two lines
+            self.form.addRow(label, box)
             self.param_boxes[row.name] = box
         plot = test_type.live_plot
         self.live_plot.setLabel("bottom", plot.x_label if plot else "")
@@ -524,8 +526,8 @@ def make_box(row: ParamField) -> QSpinBox | QDoubleSpinBox:
         box.setValue(int(row.value))
     else:
         box = QDoubleSpinBox()
-        box.setDecimals(2)
-        box.setSingleStep(0.1)
+        box.setDecimals(p.decimals)  # the box rounds to these
+        box.setSingleStep(10.0 ** -max(p.decimals - 1, 0))
         box.setRange(p.low, p.high)
         box.setValue(row.value)
     if p.unit:

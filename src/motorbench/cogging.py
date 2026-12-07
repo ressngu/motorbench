@@ -56,6 +56,7 @@ from motorbench.procedure import (
     Rig,
     TestProcedure,
 )
+from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
 
 ANGLE_BINS = 8192
@@ -444,11 +445,12 @@ class CoggingTest(TestProcedure[list[Pass], CoggingResult]):
 
         Says so if a larger order lies above the cradle's band.
         """
+        amplitude = with_interval(
+            result.dominant_amplitude_nm, result.dominant_ci95_nm
+        )
         text = (
             f"Cogging = {result.peak_to_peak_nm:.4f} N·m peak to peak"
-            f" (order {result.dominant_order}:"
-            f" {result.dominant_amplitude_nm:.4f} ±"
-            f" {result.dominant_ci95_nm:.4f} N·m, 95%),"
+            f" (order {result.dominant_order}: {amplitude} N·m, 95%),"
             f" drag = {result.drag_nm:.4f} N·m"
         )
         if result.above_band_nm > result.dominant_amplitude_nm:

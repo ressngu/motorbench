@@ -90,7 +90,9 @@ def test_locked_rotor_tightens_only_the_speed_limit() -> None:
 def test_headline_gives_kt_with_its_interval() -> None:
     result = fit_torque_constant(line_trials(0.9, 0.02))
     headline = TorqueConstantTest().headline(result)
-    assert headline == "Kt = 0.9000 ± 0.0000 N·m/A (95%), R² = 1.00000"
+    assert headline == (
+        "Kt = 0.900000 ± < 0.0000005 N·m/A (95%), R² = 1.00000"
+    )
 
 
 def test_fit_recovers_a_known_line() -> None:
