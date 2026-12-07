@@ -50,6 +50,7 @@ from motorbench.procedure import (
     Rig,
     TestProcedure,
 )
+from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
 
 SPEED_CAP_RAD_S = 23.0
@@ -358,9 +359,9 @@ class BackEmfTest(TestProcedure[list[Trial], BackEmfResult]):
 
     def headline(self, result: BackEmfResult) -> str:
         """Return ke_ll with its 95% interval, and Kt and Kv from it."""
+        ke = with_interval(result.ke_ll_v_s_rad, result.ke_ci95_v_s_rad)
         return (
-            f"ke = {result.ke_ll_v_s_rad:.4f} ± {result.ke_ci95_v_s_rad:.4f}"
-            f" V·s/rad (95%), so Kt = {result.kt_nm_a:.4f} N·m/A,"
+            f"ke = {ke} V·s/rad (95%), so Kt = {result.kt_nm_a:.4f} N·m/A,"
             f" Kv = {result.kv_rpm_v:.2f} rpm/V"
         )
 
@@ -506,15 +507,12 @@ def plot_back_emf(result: BackEmfResult, path: Path) -> None:
             label=label,
         )
     ends = np.array([0.0, result.speed_rad_s.max()])
+    ke = with_interval(result.ke_ll_v_s_rad, result.ke_ci95_v_s_rad)
     ax.plot(
         ends,
         result.ke_ll_v_s_rad * ends + result.intercept_v,
         color="C1",
-        label=(
-            f"ke = {result.ke_ll_v_s_rad:.4f} ±"
-            f" {result.ke_ci95_v_s_rad:.4f} V·s/rad (95%),"
-            f" R² = {result.r_squared:.5f}"
-        ),
+        label=f"ke = {ke} V·s/rad (95%), R² = {result.r_squared:.5f}",
     )
     ax.set_xlabel("Speed [rad/s]")
     ax.set_ylabel("Back-EMF peak, line to line [V]")

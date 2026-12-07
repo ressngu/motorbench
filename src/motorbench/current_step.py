@@ -48,6 +48,7 @@ from motorbench.procedure import (
     Rig,
     TestProcedure,
 )
+from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
 from motorbench.sweep import drive
 from motorbench.torque_constant import LOCKED_SPEED_RAD_S, TARE_WAIT_S
@@ -502,8 +503,9 @@ class CurrentStepTest(
             for level in result.levels_a
         )
         return (
-            f"Current loop {s['bandwidth_hz']:.1f} ±"
-            f" {s['bandwidth_ci95_hz']:.1f} Hz; rise {rises};"
+            "Current loop"
+            f" {with_interval(s['bandwidth_hz'], s['bandwidth_ci95_hz'])} Hz;"
+            f" rise {rises};"
             f" {s['torque_per_amp_nm_a']:.4f} N·m/A"
         )
 

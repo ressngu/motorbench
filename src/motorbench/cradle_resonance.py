@@ -41,6 +41,7 @@ from motorbench.procedure import (
     Rig,
     TestProcedure,
 )
+from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
 from motorbench.sweep import PERIOD_S, Record, drive
 from motorbench.torque_constant import LOCKED_SPEED_RAD_S, TARE_WAIT_S
@@ -387,9 +388,10 @@ class CradleResonanceTest(
         mode = ""
         if math.isfinite(r.natural_hz):
             mode = (
-                f"Resonance {r.natural_hz:.2f} ± {r.natural_ci95_hz:.2f} Hz,"
-                f" damping ratio {r.damping_ratio:.4f} ±"
-                f" {r.damping_ci95:.4f}; "
+                "Resonance"
+                f" {with_interval(r.natural_hz, r.natural_ci95_hz)} Hz,"
+                " damping ratio"
+                f" {with_interval(r.damping_ratio, r.damping_ci95)}; "
             )
         return f"{mode}flat within 5% to {r.flat_hz:.1f} Hz; {gain}"
 

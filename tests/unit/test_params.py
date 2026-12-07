@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from motorbench.controller import TESTS
 from motorbench.params import (
     Param,
     ParamField,
@@ -59,3 +60,19 @@ def test_bad_values_are_refused_in_the_operators_terms(
     # Lecture 19, slide 20: the model decides, the GUI explains.
     with pytest.raises(ValueError, match=re.escape(message)):
         with_params(Example(), values)
+
+
+def test_every_setting_fits_its_box() -> None:
+    # The window's box rounds what it holds to the setting's decimals
+    # (decision 004, note of 2026-12-07), so a default or limit that
+    # needed more would change before the test saw it.
+    for test_type in TESTS:
+        for row in test_type.params():
+            p = row.param
+            if row.whole:
+                continue
+            for value in (row.value, p.low, p.high):
+                assert round(value, p.decimals) == value, (
+                    test_type.name,
+                    row.name,
+                )

@@ -267,7 +267,7 @@ def test_its_datasheet_lines_carry_the_tests_name() -> None:
 def test_the_headline() -> None:
     text = SpeedLoopTest().headline(fake_result(None))
     assert text == (
-        "Bandwidth 8.10 ± 1.27 Hz (95%); phase margin 60°;"
+        "Bandwidth 8.1 ± 1.3 Hz (95%); phase margin 60°;"
         " step rise time 20 ms, overshoot 5%"
     )
     no_band = replace(fake_result(None), bandwidths_hz=(None, 8.0))

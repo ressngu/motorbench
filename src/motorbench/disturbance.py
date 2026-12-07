@@ -40,6 +40,7 @@ from motorbench.procedure import (
     Rig,
     TestProcedure,
 )
+from motorbench.rounding import with_interval
 from motorbench.sweep import (
     MIN_FIT_R2,
     PERIOD_S,
@@ -331,9 +332,11 @@ class DisturbanceTest(TestProcedure[DisturbanceRun, DisturbanceResult]):
             return (
                 f"No frequency fitted with R² of {MIN_FIT_R2} or more; {vri}"
             )
+        lowest = with_interval(
+            s["min_stiffness_nm_rad"], s["min_stiffness_ci95_nm_rad"]
+        )
         return (
-            f"Lowest dynamic stiffness {s['min_stiffness_nm_rad']:.1f}"
-            f" ± {s['min_stiffness_ci95_nm_rad']:.1f} N·m/rad (95%) at"
+            f"Lowest dynamic stiffness {lowest} N·m/rad (95%) at"
             f" {s['min_stiffness_freq_hz']:.2f} Hz; {vri}"
         )
 

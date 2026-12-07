@@ -41,6 +41,7 @@ from motorbench.procedure import (
     Rig,
     TestProcedure,
 )
+from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
 from motorbench.torque_constant import LOCKED_SPEED_RAD_S
 
@@ -96,10 +97,20 @@ class ThermalSettings:
     )
     # Below the 100 °C safety limit, so heating ends before a trip.
     ceiling_c: float = param(
-        90.0, label="Highest temperature", unit="°C", low=40.0, high=95.0
+        90.0,
+        label="Highest temperature",
+        unit="°C",
+        low=40.0,
+        high=95.0,
+        decimals=0,
     )
     resistance_ohm: float = param(
-        0.8, label="Phase resistance at 25 °C", unit="Ω", low=0.01, high=10.0
+        0.8,
+        label="Phase resistance at 25 °C",
+        unit="Ω",
+        low=0.01,
+        high=10.0,
+        decimals=4,
     )
     # The bench's own temperature limit (decision 006).
     rated_c: float = param(
@@ -108,6 +119,7 @@ class ThermalSettings:
         unit="°C",
         low=60.0,
         high=155.0,
+        decimals=0,
     )
     # SafeDrive needs a drive call at least every 0.5 s.
     state_period_s: float = 0.25
@@ -500,9 +512,11 @@ class ThermalTest(TestProcedure[HeatRun, ThermalResult]):
     def headline(self, result: ThermalResult) -> str:
         """Return the continuous current and the time constants."""
         fast_s, slow_s = result.model.time_constants_s()
+        current = with_interval(
+            result.continuous_current_a, result.continuous_ci95_a
+        )
         return (
-            f"Continuous current {result.continuous_current_a:.3f}"
-            f" ± {result.continuous_ci95_a:.3f} A (95%) at"
+            f"Continuous current {current} A (95%) at"
             f" {result.rated_c:g} °C; time constants {fast_s:.0f} s and"
             f" {slow_s / 60.0:.1f} min"
         )

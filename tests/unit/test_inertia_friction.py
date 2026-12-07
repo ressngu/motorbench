@@ -201,5 +201,6 @@ def test_its_datasheet_lines_and_headline() -> None:
     assert rows["inertia_kg_m2"].unit == "kg·m²"
     assert summary["frequencies_used"] == 2.0
     assert test.headline(result).startswith(
-        "J = 0.004000 ± 0.000000 kg·m² (95%); Coulomb friction 0.060"
+        "J = 0.00400000 ± < 0.000000005 kg·m² (95%); Coulomb friction"
+        " 0.06044 ± 0.00047 N·m"
     )

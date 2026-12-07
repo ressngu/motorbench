@@ -45,6 +45,7 @@ from motorbench.procedure import (
     Rig,
     TestProcedure,
 )
+from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
 
 TARE_WAIT_S = 1.0
@@ -285,8 +286,8 @@ class TorqueConstantTest(TestProcedure[list[Trial], TorqueConstantResult]):
     def headline(self, result: TorqueConstantResult) -> str:
         """Return Kt with its 95% interval, and R²."""
         return (
-            f"Kt = {result.kt_nm_a:.4f} ± {result.kt_ci95_nm_a:.4f} N·m/A"
-            f" (95%), R² = {result.r_squared:.5f}"
+            f"Kt = {with_interval(result.kt_nm_a, result.kt_ci95_nm_a)}"
+            f" N·m/A (95%), R² = {result.r_squared:.5f}"
         )
 
     def plot(self, result: TorqueConstantResult, path: Path) -> None:
@@ -368,8 +369,8 @@ def plot_torque_constant(result: TorqueConstantResult, path: Path) -> None:
         result.kt_nm_a * ends_a + result.intercept_nm,
         color="C1",
         label=(
-            f"Kt = {result.kt_nm_a:.4f} ± {result.kt_ci95_nm_a:.4f} N·m/A"
-            f" (95%), R² = {result.r_squared:.5f}"
+            f"Kt = {with_interval(result.kt_nm_a, result.kt_ci95_nm_a)}"
+            f" N·m/A (95%), R² = {result.r_squared:.5f}"
         ),
     )
     ax.set_xlabel("Measured current [A]")

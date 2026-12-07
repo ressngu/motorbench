@@ -226,7 +226,7 @@ def test_fit_gives_each_direction_its_own_slope() -> None:
 def test_headline_gives_ke_with_its_interval_then_kt() -> None:
     result = fit_back_emf(line_trials(KE, KE))
     headline = BackEmfTest().headline(result)
-    assert headline.startswith("ke = 1.0981 ± ")
+    assert headline.startswith("ke = 1.09812 ± ")
     assert "Kt = 0.9510 N·m/A" in headline
 
 

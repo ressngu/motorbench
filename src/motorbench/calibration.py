@@ -98,10 +98,20 @@ class CalibrationSettings:
         5.0, label="Recording time", unit="s", low=1.0, high=30.0
     )
     gravity_m_s2: float = param(
-        9.81, label="Local gravity", unit="m/s²", low=9.7, high=9.9
+        9.81,
+        label="Local gravity",
+        unit="m/s²",
+        low=9.7,
+        high=9.9,
+        decimals=4,
     )
     mass_tolerance_pct: float = param(
-        0.005, label="Mass tolerance", unit="%", low=0.0, high=1.0
+        0.005,
+        label="Mass tolerance",
+        unit="%",
+        low=0.0,
+        high=1.0,
+        decimals=5,
     )
     arm_tolerance_mm: float = param(
         0.1, label="Arm tolerance", unit="mm", low=0.0, high=5.0

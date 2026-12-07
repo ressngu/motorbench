@@ -111,6 +111,19 @@ def test_form_is_built_from_the_tests_parameters(window: MainWindow) -> None:
         assert box.value() == row.value
 
 
+def test_every_form_shows_its_defaults_unrounded(window: MainWindow) -> None:
+    # A QDoubleSpinBox rounds what it holds to its decimals (Qt,
+    # QDoubleSpinBox), so with two for every box the form had turned a
+    # torque constant of 0.951 into 0.95 before the test saw it.
+    for index, test_type in enumerate(TESTS):
+        window.test_box.setCurrentIndex(index)
+        for row in test_type.params():
+            box = window.param_boxes[row.name]
+            assert box.value() == row.value, (test_type.name, row.name)
+            assert box.minimum() == row.param.low, (test_type.name, row.name)
+            assert box.maximum() == row.param.high, (test_type.name, row.name)
+
+
 def test_start_runs_a_test_and_shows_its_result(
     qtbot: QtBot, window: MainWindow
 ) -> None:

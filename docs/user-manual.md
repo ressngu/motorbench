@@ -56,7 +56,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 2. Change any settings. Each one is limited to the range beside its name, and the defaults follow the test's method.
 3. Choose the simulation speed. 1x runs in real time, like the rig will. 10x and "As fast as possible" give the same results sooner, because the simulator's clock only counts steps.
 4. Press Start. The settings are locked until the test ends.
-5. Watch the readings, the plots and the progress bar. When the test ends, the status bar shows the result, such as `Kt = 0.9508 ± 0.0002 N·m/A (95%), R² = 1.00000` from the simulator.
+5. Watch the readings, the plots and the progress bar. When the test ends, the status bar shows the result, such as `Kt = 0.95082 ± 0.00016 N·m/A (95%), R² = 1.00000` from the simulator. Results are rounded as on the datasheet: the interval to two significant digits and the value to match. `± < 0.000005` means the trials agreed to better than the last digit shown, which happens only on the simulator.
 6. Press "Open results folder" to see everything the run saved.
 
 Some tests need you to do something at the rig, such as hang masses for the cradle calibration or short the motor's phases for the drag test. The test then waits: the status bar says what to do, and Continue lights up. Do it, then press Continue. STOP works while the test waits. On the simulated bench, the simulator does the step once you press Continue.

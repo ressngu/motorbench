@@ -25,16 +25,26 @@ class Param:
         unit: Unit shown after the value; empty for a count.
         low: Smallest allowed value.
         high: Largest allowed value.
+        decimals: Decimals the window's box shows. The box rounds what
+            it holds to them, so the default and limits must need no
+            more.
     """
 
     label: str
     unit: str
     low: float
     high: float
+    decimals: int = 2
 
 
 def param[T](
-    default: T, *, label: str, unit: str = "", low: float, high: float
+    default: T,
+    *,
+    label: str,
+    unit: str = "",
+    low: float,
+    high: float,
+    decimals: int = 2,
 ) -> T:
     """Declare a settings field as a parameter the window shows.
 
@@ -42,7 +52,8 @@ def param[T](
     ``check_params()`` from the dataclass's ``__post_init__``.
     """
     return field(
-        default=default, metadata={"param": Param(label, unit, low, high)}
+        default=default,
+        metadata={"param": Param(label, unit, low, high, decimals)},
     )
 
 

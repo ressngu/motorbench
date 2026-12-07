@@ -53,6 +53,7 @@ from motorbench.procedure import (
     Rig,
     TestProcedure,
 )
+from motorbench.rounding import with_interval
 from motorbench.safety import SafetyLimits
 from motorbench.thermal import COPPER_COEFF_PER_K
 
@@ -405,12 +406,13 @@ class ShortedDragTest(TestProcedure[ShortedDragRun, ShortedDragResult]):
     def headline(self, result: ShortedDragResult) -> str:
         """Return the damping, Km and L/R."""
         r = result
+        damping = with_interval(r.damping_nm_s_rad, r.damping_ci95_nm_s_rad)
+        tau = with_interval(
+            1e3 * r.time_constant_s, 1e3 * r.time_constant_ci95_s
+        )
         return (
-            f"Shorted damping {r.damping_nm_s_rad:.4f} ±"
-            f" {r.damping_ci95_nm_s_rad:.4f} N·m·s/rad, so Km"
-            f" {r.km_nm_sqrt_w:.4f} N·m/√W; L/R"
-            f" {1e3 * r.time_constant_s:.3f} ±"
-            f" {1e3 * r.time_constant_ci95_s:.3f} ms (25 °C, 95%)"
+            f"Shorted damping {damping} N·m·s/rad, so Km"
+            f" {r.km_nm_sqrt_w:.4f} N·m/√W; L/R {tau} ms (25 °C, 95%)"
         )
 
     def plot(self, result: ShortedDragResult, path: Path) -> None:
