@@ -38,6 +38,7 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy import linalg
 
 from motorbench.interfaces import (
     AngleSeries,
@@ -192,6 +193,11 @@ class MeasurementParams:
     # so the other tests' results don't change.
     torque_gain: float = 1.0
     cradle_hysteresis_nm: float = 0.0
+    # The cradle's own mode (decision 022): a second-order low-pass at
+    # this natural frequency and damping ratio. 0 Hz leaves the cradle
+    # rigid, so the other tests' results don't change.
+    cradle_natural_hz: float = 0.0
+    cradle_damping_ratio: float = 0.05
 
 
 DEFAULT_MEASUREMENT = MeasurementParams()
@@ -918,6 +924,29 @@ class SampleBuffer:
         return self._t_s[index], self._values[index]
 
 
+def cradle_mode(
+    natural_hz: float, damping_ratio: float, dt_s: float
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the cradle mode's exact step, for a torque held over it.
+
+    The reading y follows the torque u as y'' + 2 zeta w_n y' + w_n^2 y
+    = w_n^2 u: a mass on a spring. With the state (y, y'), one step of
+    dt_s with u held is x <- A x + B u, the zero-order hold's exact
+    solution, taken from the exponential of the augmented matrix.
+
+    Returns:
+        A and B.
+    """
+    w_n = 2.0 * math.pi * natural_hz
+    augmented = np.zeros((3, 3))
+    augmented[0, 1] = 1.0
+    augmented[1, 0] = -(w_n**2)
+    augmented[1, 1] = -2.0 * damping_ratio * w_n
+    augmented[1, 2] = w_n**2
+    exact = linalg.expm(augmented * dt_s)
+    return exact[:2, :2], exact[:2, 2]
+
+
 class SimTorqueSensor(TorqueSensor):
     """Simulated cradle: buffers torque samples, like the hub."""
 
@@ -939,16 +968,30 @@ class SimTorqueSensor(TorqueSensor):
         self._buffer = SampleBuffer(measurement.buffer_s, dt_s)
         self._zero_nm = 0.0
         self._held_nm = 0.0
+        self._mode: tuple[NDArray[np.float64], NDArray[np.float64]] | None
+        self._mode = None
+        if measurement.cradle_natural_hz > 0.0:
+            self._mode = cradle_mode(
+                measurement.cradle_natural_hz,
+                measurement.cradle_damping_ratio,
+                dt_s,
+            )
+        self._mode_state = np.zeros(2)
 
     def record(self, t_s: float, torque_nm: float) -> None:
         """Take one sample of the true torque, as the cradle reads it.
 
-        The cradle's friction holds its reading within the hysteresis
-        of the torque, as backlash does, so a rising torque reads low
-        and a falling one high. Then the gain, the offset and the
-        noise.
+        A cradle with a mode first rings: its reading follows the
+        torque through the mode's second-order low-pass. The cradle's
+        friction then holds its reading within the hysteresis of the
+        torque, as backlash does, so a rising torque reads low and a
+        falling one high. Then the gain, the offset and the noise.
         """
         m = self._measurement
+        if self._mode is not None:
+            step, gain = self._mode
+            self._mode_state = step @ self._mode_state + gain * torque_nm
+            torque_nm = float(self._mode_state[0])
         band_nm = m.cradle_hysteresis_nm
         self._held_nm = min(
             max(self._held_nm, torque_nm - band_nm), torque_nm + band_nm

@@ -29,6 +29,7 @@ from motorbench.controller import (
     reading_for,
     readout,
 )
+from motorbench.cradle_resonance import CradleResonanceTest
 from motorbench.disturbance import DisturbanceTest
 from motorbench.driven import rpm
 from motorbench.efficiency_map import EfficiencyMapTest
@@ -268,6 +269,7 @@ def test_each_test_plots_the_reading_that_moves() -> None:
         DisturbanceTest: "Shaft speed",
         EfficiencyMapTest: "Drive current",
         CalibrationTest: "Motor temperature",
+        CradleResonanceTest: "Drive current",
     }
     with pytest.raises(ValueError, match="no reading called 'torque_nm'"):
         reading_for("torque_nm")

@@ -27,6 +27,7 @@ from motorbench.sim import (
     SimMotor,
     SimMotorDrive,
     SimShaft,
+    cradle_mode,
 )
 
 NO_NOISE = MeasurementParams(
@@ -813,3 +814,24 @@ def test_a_loaded_bench_is_built_as_driven() -> None:
     assert bench.shaft.inertia_kg_m2 == pytest.approx(
         BOTWHEEL.inertia_kg_m2 + ABSORBER.inertia_kg_m2
     )
+
+
+# The cradle's mode (decision 022)
+
+
+def test_a_cradle_with_a_mode_settles_on_the_torque_and_rings() -> None:
+    a, b = cradle_mode(40.0, 0.05, 1e-3)
+    state = np.zeros(2)
+    for _ in range(3000):
+        state = a @ state + b * 1.0
+    assert state[0] == pytest.approx(1.0, abs=1e-6)  # unit gain at rest
+    measurement = dataclasses.replace(
+        NO_NOISE, cradle_natural_hz=40.0, cradle_damping_ratio=0.05
+    )
+    bench = SimBench(measurement=measurement)
+    bench.drive.enable()
+    bench.drive.set_current(2.0)
+    bench.clock.wait(0.02)  # a quarter of a period at 40 Hz
+    reading = bench.torque_sensor.read_block(0.02).torque_nm
+    rigid = 2.0 * BOTWHEEL.kt_nm_a
+    assert reading.max() > 1.5 * rigid  # it overshoots, as a spring does

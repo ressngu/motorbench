@@ -47,7 +47,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 | Run | The simulation speed, Start, Continue, STOP, the last run's folder and the datasheet |
 | Live readings | The motor drive's latest current, speed, bus voltage and temperature |
 | Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale |
-| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test and the efficiency map, motor temperature for the thermal, phase and calibration tests, and shaft speed for the others |
+| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, the efficiency map and the cradle resonance, motor temperature for the thermal, phase and calibration tests, and shaft speed for the others |
 | Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows how far the test is, in trials, minutes or points (a step or a frequency), and the time left |
 
 ## Run a test
@@ -132,7 +132,7 @@ The absorber turns the motor slowly with its phases open, one revolution each wa
 | Revolutions each way | 1 to 5 | 1 | Whole revolutions recorded in each pass |
 | Trials | 2 to 10 | 3 | Trials, each a forward and then a reverse pass |
 | Settling time | 0.5 to 10 s | 2 s | Time at speed before recording |
-| Cradle bandwidth | 1 to 100 Hz | 10 Hz | The highest frequency the torque cradle follows faithfully. Cogging orders above it at the test speed are left out, and the status bar says if a larger one was found. |
+| Cradle bandwidth | 1 to 100 Hz | 10 Hz | The highest frequency the torque cradle follows faithfully: set it to the cradle resonance test's flat band. Cogging orders above it at the test speed are left out, and the status bar says if a larger one was found. |
 
 ### Drag with the phases shorted
 
@@ -286,6 +286,17 @@ Nothing is attached to the shaft, and both drives stay off. Fix the calibration 
 
 Once a calibration has completed, the torque-constant and cogging tests read the cradle through it: each reading is divided by the sensitivity for its sign. A calibration applies to later runs on the same bench with the same motor, so run those tests again after calibrating, and calibrate again whenever the cradle or the motor's mounting changes. `run.json` names the calibration a run used, and the datasheet adds its W to the torque results' intervals (decision 019). W was found from the lowest step to the top, 1.5 to 7.4 N·m with the defaults; cogging's much smaller torques lie below that range.
 
+### Cradle resonance
+
+The rotor is locked, and the drive follows a random current, white noise filtered to a band, while the cradle reads the torque it makes. The cradle's response is the cross-spectrum of current and torque over the current's spectrum, kept where their coherence is at least 0.85. It is fitted as a mass on a spring: a gain, which is Kt at low frequency, a natural frequency and a damping ratio. The cradle is flat while the fitted gain stays within 5% of the low-frequency gain, about a fifth of the natural frequency for a lightly damped cradle. Set the cogging test's cradle bandwidth to that flat band. If no resonance shows within the band, the cradle is flat at least that far. Methods: Lee et al. (2019), Sec. II-B-2; Bendat and Piersol (2010), Ch. 6; decision 022. It takes about a minute with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| RMS current | 0.1 to 3 A | 1 A | The random current's size |
+| Band | 10 to 450 Hz | 200 Hz | The white noise is filtered to it, so the response is found up to it |
+| Recording time | 10 to 600 s | 60 s | Longer averages more, for a smoother response |
+| Random seed | 0 to 999999 | 0 | Picks the random current, so a run can be repeated |
+
 ## Results
 
 Each run is saved in its own folder in `runs/`, named by its start time and test, such as `runs/2026-12-03_101500_torque_constant/`. Files are written as the data arrives, so a crash keeps every finished trial.
@@ -342,6 +353,7 @@ uv run python scripts/kt_demo.py
 - Lee, U. H., et al. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080.
 - Torres Rodríguez, I. J., et al. (2026). Toward reproducible actuator characterization: a comprehensive framework for robotics applications. *Actuators*, 15(6), 301.
 - Roboteq. Calculating the motor dynamic braking 3-phase short current.
+- Bendat, J. S., & Piersol, A. G. (2010). *Random Data: Analysis and Measurement Procedures* (4th ed.). Wiley. Ch. 6.
 - Hsieh, T.-H., Yeon, S. H., & Herr, H. (2023). Energy efficiency and performance evaluation of an exterior-rotor brushless DC motor and drive system across the full operating range. *Actuators*, 12(8), 318. Sec. 2.2, Eqs. 2–3.
 - maxon motor (2009). *maxon DC motor and maxon EC motor: key information*. "Rated working point", p. 37.
 - Ellis, G., & Lorenz, R. D. (1999). Comparison of motion control loops for industrial applications. *Conference Record of the 1999 IEEE Industry Applications Conference*, vol. 4, 2599–2605. Sec. V-F (dynamic stiffness).
