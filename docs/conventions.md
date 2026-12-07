@@ -31,7 +31,7 @@ Every result motorbench reports depends on a few conventions: which current, whi
 | Friction | Torque = Tc · sign(ω) + b · ω, opposing motion | 013 |
 | Cogging | The mean of the two directions' angle profiles; hysteresis is half their difference | 008 |
 
-The physical direction of positive rotation, which way the shaft turns seen from its end, is set when the drive is calibrated on the rig. Record it in the rig description when the rig is built (audit finding F27).
+The physical direction of positive rotation, which way the shaft turns seen from its end, is set when the drive is calibrated on the rig. Record it in the rig description when the rig is built (audit finding F19).
 
 ## Units
 
@@ -45,6 +45,6 @@ Inside the code every quantity is in SI units: rad, rad/s, N·m, A, V, Ω, H and
 | Combining | Relative uncertainties of a product of powers add in quadrature, weighted by the powers (GUM 5.1.6) | 017, 018 |
 | Rounding | The interval to two significant figures, the value to the interval's last digit (NIST GLP 9) | 009 |
 | Agreement with a published value | E_n = (measured − published) / √(U_m² + U_p²), agreeing when \|E_n\| ≤ 1 (ISO 13528 §9.7, as summarized by NIST) | 009, 019 |
-| What an interval covers | Trial-to-trial scatter and fit residuals. Method biases are not in it; the audit lists the ones found (F12, F13) | audit |
+| What an interval covers | Trial-to-trial scatter and fit residuals. Method biases are not in it; the audit lists the ones found (F12, F13) and what each interval holds (`uncertainty.md`) | audit |
 
 AI usage: drafted with Claude; reviewed and edited by me.

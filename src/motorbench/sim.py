@@ -27,7 +27,7 @@ Model:
       voltage sensors and the shaft encoder sample once per step (1 kHz
       by default) into fixed-length buffers, like the hub and the AD3.
 
-AI usage: drafted with Claude (Anthropic); reviewed and edited by me.
+AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 import math

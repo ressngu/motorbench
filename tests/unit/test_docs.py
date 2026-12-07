@@ -245,3 +245,18 @@ def test_the_decisions_index_lists_every_record() -> None:
     index = (decisions / "README.md").read_text(encoding="utf-8")
     for path in sorted(decisions.glob("0*.md")):
         assert f"]({path.name})" in index, f"add {path.name} to the index"
+
+
+def test_the_failure_modes_name_tests_that_exist() -> None:
+    # docs/failure-modes.md names the test that shows each reaction
+    # (audit item SAF-1); a renamed or deleted test fails here.
+    text = (ROOT / "docs" / "failure-modes.md").read_text(encoding="utf-8")
+    named = set(re.findall(r"`(test_\w+)`", text))
+    defined = {
+        node.name
+        for path in (ROOT / "tests").rglob("test_*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.FunctionDef)
+    }
+    assert named
+    assert named <= defined, f"no such test: {sorted(named - defined)}"
