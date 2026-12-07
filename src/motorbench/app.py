@@ -16,9 +16,10 @@ Run it with ``uv run motorbench``.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import argparse
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -64,16 +65,13 @@ from motorbench.controller import (
     reading_for,
     readout,
 )
-from motorbench.datasheet import (
-    BOTWHEEL_PUBLISHED,
-    PublishedSpec,
-    write_datasheet,
-)
+from motorbench.datasheet import write_datasheet
 from motorbench.events import DriveStates, Progress, TrialRow
 from motorbench.interfaces import DriveState
+from motorbench.motors import BOTWHEEL, MotorFile, PublishedSpec, load_motor
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration
-from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
+from motorbench.safety import ABSORBER_LIMITS
 from motorbench.sim import SimBench
 
 POLL_MS = 50
@@ -603,18 +601,53 @@ def row_label(row: ParamField) -> str:
     return f"{p.label} ({p.low:g} to {p.high:g}{unit})"
 
 
-def main() -> int:
-    """Open the window on the simulated bench."""
-    app = QApplication(sys.argv)
+def simulated_motor(path: Path | None) -> MotorFile:
+    """Return the motor file to run the simulator with.
+
+    The BotWheel's unless a file is given. The simulator models the
+    BotWheel only, so a file for another motor is refused; a BotWheel
+    file with other limits is fine (decision 024).
+
+    Raises:
+        ValueError: If the file can't be used, saying why.
+    """
+    motor = BOTWHEEL if path is None else load_motor(path)
+    if motor.name != BOTWHEEL.name:
+        raise ValueError(
+            f"The simulator models the {BOTWHEEL.name} only, so it can't"
+            f" stand in for the {motor.name}."
+        )
+    return motor
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Open the window on the simulated bench.
+
+    ``--motor`` gives a motor file for the published values and the
+    limits (decision 024). Options this doesn't know go to Qt.
+    """
+    parser = argparse.ArgumentParser(
+        prog="motorbench", description="Open the motorbench window."
+    )
+    parser.add_argument(
+        "--motor", type=Path, help="motor file (default: the BotWheel's)"
+    )
+    args, qt_args = parser.parse_known_args(argv)
+    try:
+        motor = simulated_motor(args.motor)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+    app = QApplication([sys.argv[0], *qt_args])
     controller = RunController(
-        Path("runs"), BOTWHEEL_LIMITS, absorber_limits=ABSORBER_LIMITS
+        Path("runs"), motor.limits, absorber_limits=ABSORBER_LIMITS
     )
     window = MainWindow(
         controller,
         lambda speed, configuration: SimBench(
             configuration=configuration, speed=speed
         ),
-        BOTWHEEL_PUBLISHED,
+        motor.published,
     )
     window.show()
     return app.exec()

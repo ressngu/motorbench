@@ -12,16 +12,18 @@ Run it from the window, or with ``uv run motorbench-datasheet``.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import argparse
 import math
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from motorbench import __version__
 from motorbench.controller import TESTS
+from motorbench.motors import BOTWHEEL, PublishedSpec, load_motor
 from motorbench.procedure import DatasheetRow, TestProcedure
 from motorbench.rounding import with_interval
 from motorbench.run_folder import SavedRun, completed_runs
@@ -30,85 +32,8 @@ DATASHEET_NAME = "datasheet.md"
 """File name of the datasheet, written in the runs folder."""
 
 
-@dataclass(frozen=True)
-class SpecValue:
-    """One value a manufacturer publishes.
-
-    Attributes:
-        key: The datasheet row it is compared with, such as
-            ``"kt_nm_a"``.
-        label: Name shown, such as ``"Torque constant"``.
-        value: The published value.
-        unit: Its unit.
-        note: How it is defined, such as ``"phase to neutral"``.
-    """
-
-    key: str
-    label: str
-    value: float
-    unit: str
-    note: str = ""
-
-
-@dataclass(frozen=True)
-class PublishedSpec:
-    """A motor's published values, to compare measurements with.
-
-    Attributes:
-        motor: The motor's name.
-        source: Where the values come from.
-        values: The values, in the order to list them.
-    """
-
-    motor: str
-    source: str
-    values: tuple[SpecValue, ...]
-
-    def get(self, key: str) -> SpecValue | None:
-        """Return the published value with this key, if there is one."""
-        return next((v for v in self.values if v.key == key), None)
-
-
-BOTWHEEL_PUBLISHED = PublishedSpec(
-    motor="ODrive BotWheel",
-    source=(
-        "ODrive Robotics, ODrive Motors, BotWheel table"
-        " (https://docs.odriverobotics.com/v/latest/hardware/"
-        "odrive-motors.html), which calls its figures approximate"
-    ),
-    values=(
-        SpecValue(
-            "kt_nm_a", "Torque constant", 0.951, "N·m/A", "phase amplitude"
-        ),
-        SpecValue(
-            "kv_rpm_v",
-            "Speed constant",
-            8.7,
-            "rpm/V",
-            "line-to-line amplitude",
-        ),
-        SpecValue(
-            "phase_resistance_ohm",
-            "Phase resistance",
-            0.8,
-            "Ω",
-            "phase to neutral",
-        ),
-        SpecValue(
-            "phase_inductance_mh",
-            "Phase inductance",
-            1.7,
-            "mH",
-            "phase to neutral",
-        ),
-        SpecValue("pole_pairs", "Pole pairs", 15, ""),
-        SpecValue(
-            "continuous_current_a", "Continuous current", 5.0, "A", "free air"
-        ),
-        SpecValue("peak_current_a", "Peak current", 15.0, "A", "for 3 s"),
-    ),
-)
-"""What ODrive publishes for the BotWheel."""
+BOTWHEEL_PUBLISHED = BOTWHEEL.published
+"""What ODrive publishes for the BotWheel, from its motor file."""
 
 
 def latest_runs(root: Path) -> list[SavedRun]:
@@ -625,10 +550,21 @@ def write_datasheet(
 ) -> Path:
     """Write ``datasheet.md`` in the runs folder and return its path.
 
+    A rig that names its motor in ``run.json`` must name the one the
+    published values are for (decision 024). The simulator describes
+    its motor by its parameters instead, so it isn't checked.
+
     Raises:
-        ValueError: If there is no completed run to report.
+        ValueError: If there is no completed run to report, or the runs
+            are of another motor than the published values.
     """
     runs = latest_runs(root)
+    named = runs[-1].motor
+    if published and isinstance(named, str) and named != published.motor:
+        raise ValueError(
+            f"The latest runs are of the {named}, but the published values"
+            f" are the {published.motor}'s. Give its motor file."
+        )
     text = build_datasheet(runs, published, made or datetime.now())
     path = root / DATASHEET_NAME
     path.write_text(text, encoding="utf-8")
@@ -636,11 +572,26 @@ def write_datasheet(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Write the datasheet for ``runs`` (or the folder given)."""
-    args = sys.argv[1:] if argv is None else list(argv)
-    root = Path(args[0]) if args else Path("runs")
+    """Write the datasheet for ``runs`` (or the folder given).
+
+    ``--motor`` gives the motor file whose published values the
+    measurements are compared with (decision 024); the BotWheel's
+    by default.
+    """
+    parser = argparse.ArgumentParser(
+        prog="motorbench-datasheet",
+        description="Write the datasheet from the latest completed runs.",
+    )
+    parser.add_argument(
+        "runs", nargs="?", type=Path, default=Path("runs"), help="runs folder"
+    )
+    parser.add_argument(
+        "--motor", type=Path, help="motor file (default: the BotWheel's)"
+    )
+    args = parser.parse_args(argv)
     try:
-        path = write_datasheet(root, BOTWHEEL_PUBLISHED)
+        motor = BOTWHEEL if args.motor is None else load_motor(args.motor)
+        path = write_datasheet(args.runs, motor.published)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1

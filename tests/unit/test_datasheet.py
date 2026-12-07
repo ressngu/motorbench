@@ -447,3 +447,26 @@ def test_the_command_writes_it_or_says_why_not(
     all_three(tmp_path)
     assert main([str(tmp_path)]) == 0
     assert DATASHEET_NAME in capsys.readouterr().out
+
+
+def test_another_motors_runs_need_its_motor_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Decision 024: a rig that names its motor must name the motor
+    # file's, so one motor's runs aren't compared with another's values.
+    save_run(tmp_path, "torque_constant", KT, minute=1, motor="Example motor")
+    with pytest.raises(ValueError, match="are of the Example motor"):
+        write_datasheet(tmp_path, BOTWHEEL_PUBLISHED)
+    assert main([str(tmp_path)]) == 1
+    assert "Give its motor file" in capsys.readouterr().err
+    motor_file = tmp_path / "example.toml"
+    motor_file.write_text(
+        'name = "Example motor"\nsource = "Example datasheet"\n'
+        "[limits]\npeak_current_a = 20.0\ncontinuous_current_a = 8.0\n"
+        "peak_time_s = 2.0\nmax_temp_c = 90.0\nmax_speed_rad_s = 300.0\n"
+        "min_bus_v = 44.0\nmax_bus_v = 49.0\nmax_call_gap_s = 0.5\n",
+        encoding="utf-8",
+    )
+    assert main([str(tmp_path), "--motor", str(motor_file)]) == 0
+    sheet = (tmp_path / DATASHEET_NAME).read_text(encoding="utf-8")
+    assert sheet.startswith("# Datasheet: Example motor")

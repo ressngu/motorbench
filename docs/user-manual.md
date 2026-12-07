@@ -71,7 +71,7 @@ The safety layer stops a test the same way if a command or a reading crosses a l
 
 ### Safety limits
 
-These are the BotWheel's limits. A test may only tighten them: the torque-constant test caps the speed at 2 rad/s, so a rotor that isn't locked stops the test at once.
+These are the BotWheel's limits, from its motor file (see [Another motor](#another-motor)). A test may only tighten them: the torque-constant test caps the speed at 2 rad/s, so a rotor that isn't locked stops the test at once.
 
 | Limit | Value | Why |
 | --- | --- | --- |
@@ -340,6 +340,17 @@ uv run motorbench-datasheet
 
 It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). The drag test gives Km too, and when both are there the section compares them with E_n (decision 021). When the inertia and friction, the efficiency map and a loop test have run, a "Bandwidth against the ideal" section gives Torres et al.'s BWPI and UBUL: each loop's bandwidth, free and under load, over an ideal one from the inertia, the friction, the peak torque and the nominal speed (Sec. 5.1.1, Eqs. 2–5, 7 and 11; decision 020). A "Cradle correction" section gives the calibration each torque-constant and cogging run was corrected by, or says it had none; the intervals of their results include the calibration's W (decision 019). Decision 009 explains each choice.
 
+## Another motor
+
+A motor file holds a motor's published values and its safety limits, in TOML (decision 024). The BotWheel's is `src/motorbench/motor_files/botwheel.toml`; copy it as a start for another motor, and give each limit a reason in a comment, as decision 006 does. Give the file with `--motor`:
+
+```
+uv run motorbench --motor my_motor.toml
+uv run motorbench-datasheet --motor my_motor.toml
+```
+
+The file is checked before anything runs, and a mistake, such as a misspelt limit or a continuous current above the peak, is named with the file. The simulator models the BotWheel only, so the window takes another motor's file only once the rig is connected; a BotWheel file with other limits, such as a 44 to 49 V bus window for a 48 V supply, works on the simulator too. Each test's settings still start at the BotWheel's values, so set them for the new motor in the form.
+
 ## Messages
 
 | Message | What to do |
@@ -350,6 +361,9 @@ It takes the latest completed run of each test on the motor tested last and writ
 | `Stopped: error: RuntimeError('The thermal model did not fit the readings.')` | Check that the motor started at room temperature and that the temperature readings are steady, then run the test again. |
 | `Stopped: error: RuntimeError('The shaft turned ...; check the coupling.')` | The cogging test found the shaft falling behind the absorber. Check the coupling. |
 | `There is no runs folder at runs.` or `There are no completed runs in runs.` | Complete at least one run before making the datasheet. |
+| `motor.toml:` and what is wrong with it | Correct the motor file; the message names the value. |
+| `The simulator models the ODrive BotWheel only, ...` | Use the BotWheel's file on the simulator, or connect the rig. |
+| `The latest runs are of the ..., but the published values are the ...'s.` | Make the datasheet with that motor's file: `--motor` and its file. |
 
 ## Without the window
 
