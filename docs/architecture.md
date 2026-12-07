@@ -438,7 +438,8 @@ sequenceDiagram
 | `sweep.py` | Commands sent every period (held, ramped or sine), the sine fit and the frequency response, for the tests that read every 1 ms |
 | `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share, and the motor's current ramps the efficiency map adds |
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder; `completed_runs()`, which reads run folders back, and `latest_calibration()`, which finds the cradle calibration a run applies |
-| `safety.py` | `SafeDrive`, `SafetyLatch`, `SafetyLimits` and the limits for the BotWheel and the absorber |
+| `motors.py` | Motor files: `load_motor()`, which reads and checks one, `MotorFile`, `PublishedSpec` and `SafetyLimits`; the BotWheel's file is `motor_files/botwheel.toml` (decision 024) |
+| `safety.py` | `SafeDrive`, `SafetyLatch`, and the limits for the BotWheel (from its motor file) and the absorber |
 | `controller.py` | `RunController`, the list of tests the window offers, and the readings in display units |
 | `app.py` | The window, and `TracePoints`, the time plot's points in arrays that grow |
 | `datasheet.py` | The datasheet summary, the comparisons between tests, Km, BWPI and UBUL, the cradle calibration each run used, and its command |

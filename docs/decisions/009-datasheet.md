@@ -86,7 +86,7 @@ Three things shape it:
 
   The two Kts differ by 0.009%, an E_n of −0.30, so they agree.
 - On the rig, the intervals must also include calibration: the cradle's (test A1) and the voltage probe's. With scatter alone, E_n is too strict, and a small calibration error shows up as a disagreement. That is useful in itself, since a disagreement points to a calibration to check. (Added 2026-12-04: decision 019 adds the cradle's calibration to the intervals of results from the cradle, and lists the calibration each run used; the voltage probe's is still to come.)
-- The BotWheel's published values are written in the code. The hardware phase needs a motor file (the rig plan's "DUT file") that keeps a motor's published values and its safety limits together. The rig's description in `run.json` must then name the motor, so its runs can be told apart.
+- The BotWheel's published values are written in the code. The hardware phase needs a motor file (the rig plan's "DUT file") that keeps a motor's published values and its safety limits together. The rig's description in `run.json` must then name the motor, so its runs can be told apart. (Added 2026-12-07: decision 024 adds motor files, and the datasheet now refuses published values for another motor than the one a rig names.)
 - `runs/` isn't committed, so the datasheet is made again whenever it is needed. The report takes its tables from one.
 
 ## References

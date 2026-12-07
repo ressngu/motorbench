@@ -1,0 +1,76 @@
+# Motor file (decision 024): the ODrive BotWheel on the rig's 36 V bus.
+# AI usage: drafted with Claude; reviewed and edited by me.
+
+name = "ODrive BotWheel"
+source = "ODrive Robotics, ODrive Motors, BotWheel table (https://docs.odriverobotics.com/v/latest/hardware/odrive-motors.html), which calls its figures approximate"
+
+# What the maker publishes, in the order the datasheet lists it. Each
+# key is the datasheet row the value is compared with (decision 009).
+
+[[published]]
+key = "kt_nm_a"
+label = "Torque constant"
+value = 0.951
+unit = "N·m/A"
+note = "phase amplitude"
+
+[[published]]
+key = "kv_rpm_v"
+label = "Speed constant"
+value = 8.7
+unit = "rpm/V"
+note = "line-to-line amplitude"
+
+[[published]]
+key = "phase_resistance_ohm"
+label = "Phase resistance"
+value = 0.8
+unit = "Ω"
+note = "phase to neutral"
+
+[[published]]
+key = "phase_inductance_mh"
+label = "Phase inductance"
+value = 1.7
+unit = "mH"
+note = "phase to neutral"
+
+[[published]]
+key = "pole_pairs"
+label = "Pole pairs"
+value = 15
+unit = ""
+
+[[published]]
+key = "continuous_current_a"
+label = "Continuous current"
+value = 5.0
+unit = "A"
+note = "free air"
+
+[[published]]
+key = "peak_current_a"
+label = "Peak current"
+value = 15.0
+unit = "A"
+note = "for 3 s"
+
+# What the safety layer holds the motor to (decision 006, which gives
+# the evidence for each). Currents are peak phase current (ODrive's
+# convention). A test may only tighten these.
+
+[limits]
+# ODrive Motors page: 15 A peak for 3 s, 5 A continuous.
+peak_current_a = 15.0
+continuous_current_a = 5.0
+peak_time_s = 3.0
+# 25 K under the 125 °C winding limit Lee et al. (2019) assume.
+max_temp_c = 100.0
+# Above the S1's no-load speed at 36 V (244 rpm), below the speed where
+# the back-EMF reaches the bus voltage (313 rpm).
+max_speed_rad_s = 30.0
+# 36 V supply; the brake resistor works from 38 V to 42 V.
+min_bus_v = 32.0
+max_bus_v = 40.0
+# Procedures read every 0.1 s; like the ODrive's watchdog.
+max_call_gap_s = 0.5

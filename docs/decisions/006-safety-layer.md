@@ -68,7 +68,7 @@ The simulator also needs a motor temperature. It reports a fixed 25 °C, so temp
 
 - **`SafeDrive` wraps the rig's drive.** It is a `MotorDrive` (inheritance, so procedures use it like any drive) and has a `MotorDrive` (composition; Lecture 18, slide 10), which is the decorator pattern. It checks every command before sending it and every reading after receiving it.
 - **A limit crossed disables the drive, raises `SafetyStopError` with the reason, and latches,** like an E-stop: until the run ends, only `disable()` and reads go through. Resetting means starting a new run. A stopped run is never resumed, because the motor's temperature and the trial order would no longer match a clean run. The reason reaches `run.json` through `record_run` (decision 005). Disabling removes torque and lets the motor coast (stop category 0 in IEC 60204-1), which suits a bench wheel with little inertia.
-- **Limits come from the motor, and a test may tighten them but never loosen them.** The limits used are saved in `run.json`.
+- **Limits come from the motor, and a test may tighten them but never loosen them.** The limits used are saved in `run.json`. (Added 2026-12-07: the motor's limits now come from its motor file, decision 024; the BotWheel's file holds the values below.)
 - **Each software limit sits inside the matching firmware limit,** so the clean, recorded stop happens first and the firmware is the backstop.
 - **A missing reading (NaN) counts as a trip.** NaN fails every comparison, so without this rule a dead thermistor would pass silently; ODrive users report thermistor readings stuck at NaN.
 

@@ -17,7 +17,6 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import math
 import threading
-from dataclasses import dataclass
 
 from motorbench.interfaces import (
     Clock,
@@ -26,77 +25,19 @@ from motorbench.interfaces import (
     PhaseMeasurement,
     state_values,
 )
+from motorbench.motors import BOTWHEEL
+from motorbench.motors import SafetyLimits as SafetyLimits
 
 
 class SafetyStopError(Exception):
     """A limit was crossed or STOP was pressed; the drive is now off."""
 
 
-@dataclass(frozen=True)
-class SafetyLimits:
-    """Limits that ``SafeDrive`` enforces. Units are in the names.
+BOTWHEEL_LIMITS = BOTWHEEL.limits
+"""BotWheel on a 36 V bus, from its motor file (decision 024).
 
-    Currents use ODrive's convention: phase amplitude (peak).
-    """
-
-    peak_current_a: float
-    continuous_current_a: float
-    peak_time_s: float
-    max_temp_c: float
-    max_speed_rad_s: float
-    min_bus_v: float
-    max_bus_v: float
-    max_call_gap_s: float
-
-    @property
-    def i2t_budget_a2s(self) -> float:
-        """Heat allowed above the continuous current, in A^2 * s.
-
-        Copley Controls' I^2*t method: the peak current may flow for
-        the peak time, so (peak^2 - continuous^2) * peak time.
-        """
-        return (
-            self.peak_current_a**2 - self.continuous_current_a**2
-        ) * self.peak_time_s
-
-    def strictest(self, other: SafetyLimits) -> SafetyLimits:
-        """Return the stricter of each limit in ``self`` and ``other``.
-
-        A smaller continuous current is stricter for I^2*t too: heat
-        counts from a lower current, so every current between the
-        two ratings is allowed for less time.
-        """
-        return SafetyLimits(
-            peak_current_a=min(self.peak_current_a, other.peak_current_a),
-            continuous_current_a=min(
-                self.continuous_current_a, other.continuous_current_a
-            ),
-            peak_time_s=min(self.peak_time_s, other.peak_time_s),
-            max_temp_c=min(self.max_temp_c, other.max_temp_c),
-            max_speed_rad_s=min(self.max_speed_rad_s, other.max_speed_rad_s),
-            min_bus_v=max(self.min_bus_v, other.min_bus_v),
-            max_bus_v=min(self.max_bus_v, other.max_bus_v),
-            max_call_gap_s=min(self.max_call_gap_s, other.max_call_gap_s),
-        )
-
-
-BOTWHEEL_LIMITS = SafetyLimits(
-    # ODrive Motors page: 15 A peak for 3 s, 5 A continuous.
-    peak_current_a=15.0,
-    continuous_current_a=5.0,
-    peak_time_s=3.0,
-    # 25 K under the 125 °C winding limit Lee et al. (2019) assume.
-    max_temp_c=100.0,
-    # Above the S1's no-load speed at 36 V (244 rpm), below the speed
-    # where the back-EMF reaches the bus voltage (313 rpm).
-    max_speed_rad_s=30.0,
-    # 36 V supply; the brake resistor works from 38 V to 42 V.
-    min_bus_v=32.0,
-    max_bus_v=40.0,
-    # Procedures read every 0.1 s; like the ODrive's watchdog.
-    max_call_gap_s=0.5,
-)
-"""BotWheel on a 36 V bus. Decision 006 gives the evidence for each."""
+Decision 006 gives the evidence for each limit.
+"""
 
 ABSORBER_LIMITS = SafetyLimits(
     # The 750 W servo's datasheet (DSY80-750L2B2M17S): 18.5 A rms
