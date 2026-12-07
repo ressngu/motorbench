@@ -59,7 +59,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 5. Watch the readings, the plots and the progress bar. When the test ends, the status bar shows the result, such as `Kt = 0.9508 ± 0.0002 N·m/A (95%), R² = 1.00000` from the simulator.
 6. Press "Open results folder" to see everything the run saved.
 
-Some tests need you to do something at the rig, such as hang masses for the cradle calibration. The test then waits: the status bar says what to do, and Continue lights up. Do it, then press Continue. STOP works while the test waits. On the simulated bench, the simulator does the step once you press Continue.
+Some tests need you to do something at the rig, such as hang masses for the cradle calibration or short the motor's phases for the drag test. The test then waits: the status bar says what to do, and Continue lights up. Do it, then press Continue. STOP works while the test waits. On the simulated bench, the simulator does the step once you press Continue.
 
 If a setting is refused, the status bar says why in red, and nothing starts.
 
@@ -133,6 +133,22 @@ The absorber turns the motor slowly with its phases open, one revolution each wa
 | Trials | 2 to 10 | 3 | Trials, each a forward and then a reverse pass |
 | Settling time | 0.5 to 10 s | 2 s | Time at speed before recording |
 | Cradle bandwidth | 1 to 100 Hz | 10 Hz | The highest frequency the torque cradle follows faithfully. Cogging orders above it at the test speed are left out, and the status bar says if a larger one was found. |
+
+### Drag with the phases shorted
+
+The absorber is coupled to the motor, whose drive stays off, and turns it at each speed, both ways: first with the phases open, then shorted. When the status bar asks, disconnect the motor's three phase leads from its drive and join them together, then press Continue; at the end, separate them and connect the drive again. The absorber is stopped and off while you do. Shorted, the back-EMF drives a current through the winding that brakes the rotor. The shorted drag less the open drag is fitted with that current's torque. At low speed it is the motor constant squared times the speed, so the test gives Km a second way, from the cradle alone, and the electrical time constant L/R from how the drag bends. The datasheet sets this Km beside the one from Kt and R. Methods: Lee et al. (2023), Sec. II-D; Roboteq; decision 021. It takes about 4 minutes with the defaults, plus the two steps.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Lowest speed | 1 to 60 rpm | 5 rpm | First speed, held both ways |
+| Highest speed | 5 to 60 rpm | 60 rpm | Last speed. At 60 rpm the BotWheel's shorted current reaches its continuous 5 A, and the drag 4.5 N·m. |
+| Speed step | 1 to 30 rpm | 5 rpm | Between speeds |
+| Settling time | 0.2 to 10 s | 1 s | Time at each speed before recording |
+| Recording time | 0.2 to 10 s | 1 s | Time averaged at each speed |
+| Rest after each point | 0 to 60 s | 6 s | Time at rest after each shorted point, so the absorber's I²t and the winding recover |
+| Pole pairs | 1 to 50 | 15 | The motor's, to turn speed into electrical speed |
+
+The safety layer can't see the shorted current: it flows in the short, not the drive. The test caps the absorber at 67 rpm instead. If the test stops while the phases are shorted, separate them and connect the drive again before the next test.
 
 ### Thermal model
 
@@ -296,7 +312,7 @@ Press "Make datasheet", or run:
 uv run motorbench-datasheet
 ```
 
-It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). When the inertia and friction, the efficiency map and a loop test have run, a "Bandwidth against the ideal" section gives Torres et al.'s BWPI and UBUL: each loop's bandwidth, free and under load, over an ideal one from the inertia, the friction, the peak torque and the nominal speed (Sec. 5.1.1, Eqs. 2–5, 7 and 11; decision 020). A "Cradle correction" section gives the calibration each torque-constant and cogging run was corrected by, or says it had none; the intervals of their results include the calibration's W (decision 019). Decision 009 explains each choice.
+It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). The drag test gives Km too, and when both are there the section compares them with E_n (decision 021). When the inertia and friction, the efficiency map and a loop test have run, a "Bandwidth against the ideal" section gives Torres et al.'s BWPI and UBUL: each loop's bandwidth, free and under load, over an ideal one from the inertia, the friction, the peak torque and the nominal speed (Sec. 5.1.1, Eqs. 2–5, 7 and 11; decision 020). A "Cradle correction" section gives the calibration each torque-constant and cogging run was corrected by, or says it had none; the intervals of their results include the calibration's W (decision 019). Decision 009 explains each choice.
 
 ## Messages
 
@@ -325,6 +341,7 @@ uv run python scripts/kt_demo.py
 - ODrive Robotics. Motor calibration parameters. https://docs.odriverobotics.com/v/latest/articles/motor-parameters.html
 - Lee, U. H., et al. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080.
 - Torres Rodríguez, I. J., et al. (2026). Toward reproducible actuator characterization: a comprehensive framework for robotics applications. *Actuators*, 15(6), 301.
+- Roboteq. Calculating the motor dynamic braking 3-phase short current.
 - Hsieh, T.-H., Yeon, S. H., & Herr, H. (2023). Energy efficiency and performance evaluation of an exterior-rotor brushless DC motor and drive system across the full operating range. *Actuators*, 12(8), 318. Sec. 2.2, Eqs. 2–3.
 - maxon motor (2009). *maxon DC motor and maxon EC motor: key information*. "Rated working point", p. 37.
 - Ellis, G., & Lorenz, R. D. (1999). Comparison of motion control loops for industrial applications. *Conference Record of the 1999 IEEE Industry Applications Conference*, vol. 4, 2599–2605. Sec. V-F (dynamic stiffness).

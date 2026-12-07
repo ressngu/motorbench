@@ -53,6 +53,7 @@ Each device gets its own interface (option 3), defined as an abstract base class
 - (Added 2026-12-03: decision 012 adds `set_position(angle_rad)` to `MotorDrive`, for the position-loop test. On the ODrive it sends the CAN `Set_Input_Pos` message.)
 - (Added 2026-12-04: decision 017 adds `measure_phase(current_a)` to `MotorDrive`, returning a `PhaseMeasurement` of phase resistance and inductance. On the ODrive it runs the motor calibration and reads the results over CAN.)
 - (Added 2026-12-04: decision 018 adds an interface, `Operator`, for steps only a person can do. Its `carry_out(step)` returns once the step is done, such as `HangMasses` for the cradle calibration. `Rig` gains an optional `operator`.)
+- (Added 2026-12-04: decision 021 adds a second operator step, `ShortPhases`, so `OperatorStep` is `HangMasses | ShortPhases`.)
 
 ### Naming
 

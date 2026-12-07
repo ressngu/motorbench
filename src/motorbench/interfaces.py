@@ -274,7 +274,32 @@ class HangMasses:
         )
 
 
-type OperatorStep = HangMasses
+@dataclass(frozen=True)
+class ShortPhases:
+    """Short the motor's phases together, or undo it (decision 021).
+
+    Attributes:
+        shorted: True to short them, with the leads off the drive;
+            False to separate them and connect the drive again.
+    """
+
+    shorted: bool
+
+    @property
+    def instruction(self) -> str:
+        """The step in the operator's words."""
+        if self.shorted:
+            return (
+                "Disconnect the motor's three phase leads from its drive"
+                " and join them together, then press Continue."
+            )
+        return (
+            "Separate the motor's phase leads and connect them to its"
+            " drive again, then press Continue."
+        )
+
+
+type OperatorStep = HangMasses | ShortPhases
 """Every step a test can ask the operator for."""
 
 

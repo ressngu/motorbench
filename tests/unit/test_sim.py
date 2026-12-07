@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from motorbench.interfaces import HangMasses, RunStoppedError
+from motorbench.interfaces import HangMasses, RunStoppedError, ShortPhases
 from motorbench.procedure import Configuration
 from motorbench.sim import (
     ABSORBER,
@@ -474,6 +474,62 @@ def test_the_cradle_can_read_with_a_gain_and_hysteresis() -> None:
     torque_nm = GRAVITY_M_S2 * 0.15
     assert rising_nm == pytest.approx(1.02 * (torque_nm - 0.01))
     assert falling_nm == pytest.approx(1.02 * (torque_nm + 0.01))
+
+
+def shorted_at(speed_rad_s: float) -> SimBench:
+    """A driven bench, its motor's phases shorted, held at a speed."""
+    bench = SimBench(measurement=NO_NOISE, configuration=DRIVEN)
+    operator = bench.rig().operator
+    absorber = bench.absorber_drive
+    assert operator is not None
+    assert absorber is not None
+    operator.carry_out(ShortPhases(shorted=True))
+    absorber.enable()
+    absorber.set_velocity(speed_rad_s)
+    bench.clock.wait(1.0)
+    return bench
+
+
+def test_shorted_phases_carry_the_back_emfs_current() -> None:
+    # Decision 021: i_q = -w_e psi R / (R^2 + (w_e L)^2), and its
+    # torque, Kt i_q, brakes the rotor.
+    bench = shorted_at(5.0)
+    motor, p = bench.motor, BOTWHEEL
+    w_e = p.pole_pairs * motor.speed_rad_s
+    r, x = motor.resistance_ohm(), w_e * p.phase_inductance_h
+    psi = p.kt_nm_a / (1.5 * p.pole_pairs)
+    assert motor.short_iq_a == pytest.approx(
+        -w_e * psi * r / (r * r + x * x), rel=1e-3
+    )
+    assert motor.short_id_a == pytest.approx(
+        -w_e * psi * x / (r * r + x * x), rel=1e-3
+    )
+    assert motor.line_voltage_v() == 0.0  # across a short
+    assert motor.driving_nm(0.0) - motor.cogging_nm() == pytest.approx(
+        p.kt_nm_a * motor.short_iq_a
+    )
+
+
+def test_shorted_phases_heat_the_winding_and_open_ones_dont() -> None:
+    bench = shorted_at(5.0)
+    assert bench.motor.winding_c > 25.0
+    operator = bench.rig().operator
+    assert operator is not None
+    operator.carry_out(ShortPhases(shorted=False))
+    bench.clock.wait(0.01)
+    assert bench.motor.short_current_a == 0.0
+
+
+def test_the_drive_stays_off_while_the_phases_are_shorted() -> None:
+    bench = shorted_at(0.0)
+    with pytest.raises(RuntimeError, match="shorted"):
+        bench.drive.enable()
+    other = SimBench(configuration=DRIVEN)
+    other.drive.enable()
+    operator = other.rig().operator
+    assert operator is not None
+    with pytest.raises(RuntimeError, match="drive off"):
+        operator.carry_out(ShortPhases(shorted=True))
 
 
 # Heat (decision 006)

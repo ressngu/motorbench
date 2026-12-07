@@ -401,14 +401,18 @@ def load_robustness(
 def motor_constant(
     rows: Sequence[tuple[SavedRun, DatasheetRow]],
 ) -> list[str]:
-    """Return Km, from the torque-constant test and the phase test.
+    """Return Km, from Kt and R, and from the shorted drag.
 
     Km = Kt / sqrt(1.5 R): torque over the square root of the copper
     loss, which is 1.5 * i^2 * R for a peak phase current i (decision
     006), so Km is the same whatever the current convention. Its
     interval adds the relative intervals in quadrature, R's at half
-    weight, as for any product of powers (GUM, Sec. 5.1.6). Shown only
-    when both runs are here (decision 017).
+    weight, as for any product of powers (GUM, Sec. 5.1.6); shown when
+    the torque-constant and phase runs are both here (decision 017).
+    With the phases shorted, the drag at low speed is Km^2 times the
+    speed, so the shorted-drag test gives Km with half its damping's
+    relative interval; when both are here, E_n compares them
+    (decision 021).
     """
     kt = next(
         (
@@ -426,24 +430,56 @@ def motor_constant(
         ),
         None,
     )
-    if kt is None or r is None:
+    damping = next(
+        (
+            (row.value, row.u95 or 0.0)
+            for _, row in rows
+            if row.key == "shorted_damping_nm_s_rad"
+        ),
+        None,
+    )
+    found: list[tuple[str, float, float]] = []
+    if kt is not None and r is not None:
+        km = kt[0] / math.sqrt(1.5 * r[0])
+        relative = math.hypot(kt[1] / kt[0], 0.5 * r[1] / r[0])
+        found.append(("Motor constant Km", km, km * relative))
+    if damping is not None and damping[0] > 0.0:
+        km = math.sqrt(damping[0])
+        relative = 0.5 * damping[1] / damping[0]
+        found.append(
+            ("Motor constant Km, from the shorted drag", km, km * relative)
+        )
+    if not found:
         return []
-    km = kt[0] / math.sqrt(1.5 * r[0])
-    relative = math.hypot(kt[1] / kt[0], 0.5 * r[1] / r[0])
-    return [
+    lines = [
         "## Motor constant",
         "",
         "Km is the torque over the square root of the copper loss,"
         " Kt / √(1.5 R), with Kt from the torque-constant test and R, at"
         " 25 °C, from the phase test. Lee et al. (2019, Sec. IV-E) use"
         " it to compare motors' thermal loss for a torque. Its interval"
-        " combines the two tests' intervals (GUM, Sec. 5.1.6).",
+        " combines the two tests' intervals (GUM, Sec. 5.1.6). With the"
+        " phases shorted, the drag at low speed is Km² times the speed,"
+        " so the shorted-drag test measures Km again, at 25 °C, with the"
+        " cradle alone (decision 021).",
         "",
         "| Quantity | Value (± 95%) | Unit |",
         "| --- | --- | --- |",
-        f"| Motor constant Km | {with_interval(km, km * relative)} | N·m/√W |",
+        *(
+            f"| {label} | {with_interval(km, u95)} | N·m/√W |"
+            for label, km, u95 in found
+        ),
         "",
     ]
+    if len(found) == 2 and found[0][2] + found[1][2] > 0.0:
+        (_, a, u_a), (_, b, u_b) = found
+        en = en_number(a, u_a, b, u_b)
+        verdict = "agree" if abs(en) <= 1.0 else "disagree"
+        lines += [
+            f"The two {verdict} within their intervals: E_n = {en:.2f}.",
+            "",
+        ]
+    return lines
 
 
 def ideal_bandwidth(

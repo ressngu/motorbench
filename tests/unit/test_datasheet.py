@@ -315,6 +315,41 @@ def test_the_motor_constant_comes_from_kt_and_the_resistance(
     assert "Phase resistance" not in published_only.split("## Methods")[0]
 
 
+def test_the_shorted_drag_gives_km_again_and_is_checked_against_it(
+    tmp_path: Path,
+) -> None:
+    # Km = sqrt(0.7536) = 0.86810, with half the damping's relative
+    # interval; Kt and R give 0.8680 +- 0.0050 (the test above).
+    drag = {
+        "damping_nm_s_rad": 0.7536,
+        "damping_ci95_nm_s_rad": 0.0008,
+        "time_constant_ms": 2.12,
+        "time_constant_ci95_ms": 0.01,
+    }
+    save_run(tmp_path, "shorted_drag", drag, minute=1)
+    sheet = made_from(tmp_path)
+    km, u = math.sqrt(0.7536), 0.5 * 0.0008 / 0.7536 * math.sqrt(0.7536)
+    assert (
+        f"| Motor constant Km, from the shorted drag | {km:.5f} ± {u:.5f}"
+        " | N·m/√W |"
+    ) in sheet
+    assert "E_n" not in sheet.split("## Motor constant")[1].split("##")[0]
+    save_run(tmp_path, "torque_constant", KT, minute=2)
+    phase = {
+        "phase_resistance_ohm": 0.8,
+        "phase_resistance_ci95_ohm": 0.008,
+        "phase_inductance_mh": 1.7,
+        "phase_inductance_ci95_mh": 0.02,
+    }
+    save_run(tmp_path, "phase", phase, minute=3)
+    kt_km = 0.9509 / math.sqrt(1.2)
+    kt_u = kt_km * math.hypot(0.0027 / 0.9509, 0.5 * 0.01)
+    en = (kt_km - km) / math.hypot(kt_u, u)
+    assert f"The two agree within their intervals: E_n = {en:.2f}." in (
+        made_from(tmp_path)
+    )
+
+
 def test_each_loops_bandwidth_is_set_against_torres_ideal(
     tmp_path: Path,
 ) -> None:
