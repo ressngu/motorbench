@@ -20,7 +20,7 @@ import json
 import platform
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, astuple, dataclass, fields, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, TextIO
@@ -44,14 +44,14 @@ from motorbench.events import (
     TrialRow,
     VoltageSamples,
 )
-from motorbench.interfaces import DriveState
+from motorbench.interfaces import STATE_FIELDS, state_values
 from motorbench.procedure import Rig, TestProcedure
 from motorbench.safety import SafeDrive, SafetyLatch, SafetyLimits
 
 CURRENT_CONVENTION = "ODrive: q-axis current equals the peak phase current"
 """Recorded in every run, since Kt depends on the current convention."""
 
-STATE_COLUMNS = tuple(field.name for field in fields(DriveState))
+STATE_COLUMNS = STATE_FIELDS
 
 
 class RunFolder(EventSink):
@@ -116,13 +116,13 @@ class RunFolder(EventSink):
                 self._append(
                     "drive_states.csv",
                     STATE_COLUMNS,
-                    (astuple(state) for state in states),
+                    map(state_values, states),
                 )
             case AbsorberStates(states):
                 self._append(
                     "absorber_states.csv",
                     STATE_COLUMNS,
-                    (astuple(state) for state in states),
+                    map(state_values, states),
                 )
             case TrialRow(values):
                 self._append("trials.csv", tuple(values), [values.values()])

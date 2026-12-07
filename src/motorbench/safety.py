@@ -17,13 +17,14 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import math
 import threading
-from dataclasses import astuple, dataclass
+from dataclasses import dataclass
 
 from motorbench.interfaces import (
     Clock,
     DriveState,
     MotorDrive,
     PhaseMeasurement,
+    state_values,
 )
 
 
@@ -393,7 +394,7 @@ class SafeDrive(MotorDrive):
     def _check_reading(self, state: DriveState) -> None:
         """Trip if a reading is missing or out of limits."""
         lim = self.limits
-        if any(math.isnan(value) for value in astuple(state)):
+        if any(map(math.isnan, state_values(state))):
             self._trip(f"missing reading (NaN) in {state}")
         if state.temp_c > lim.max_temp_c:
             self._trip(

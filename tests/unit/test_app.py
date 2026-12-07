@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QGroupBox
 from pytestqt.qtbot import QtBot
 
 from motorbench import app
-from motorbench.app import NO_READING, SPEEDS, MainWindow
+from motorbench.app import NO_READING, SPEEDS, MainWindow, TracePoints
 from motorbench.back_emf import BackEmfTest
 from motorbench.calibration import CalibrationTest
 from motorbench.controller import TESTS, RunController
@@ -100,6 +100,24 @@ def test_the_window_polls_on_a_precise_timer(window: MainWindow) -> None:
     # window can stop polling; a precise one is a posted event (Qt,
     # qeventdispatcher_win.cpp). Decision 004, note of 2026-12-06.
     assert window.poll_timer.timerType() == Qt.TimerType.PreciseTimer
+
+
+def test_the_time_plot_keeps_the_record_then_newer_readings() -> None:
+    trace = TracePoints()
+    assert trace.add_preview(0.5, 5.0)
+    # The record replaces the preview it covers.
+    trace.add_record(np.array([0.1, 0.2, 0.6]), np.array([1.0, 2.0, 6.0]))
+    assert not trace.add_preview(0.6, 0.0)  # not newer than the record
+    assert trace.add_preview(0.7, 7.0)
+    times_s, values = trace.arrays()
+    assert times_s.tolist() == [0.1, 0.2, 0.6, 0.7]
+    assert values.tolist() == [1.0, 2.0, 6.0, 7.0]
+    # Past its first 1,024 points it grows and keeps everything.
+    more = np.arange(1.0, 5001.0)
+    trace.add_record(more, 2.0 * more)
+    times_s, values = trace.arrays()
+    assert times_s.tolist() == [0.1, 0.2, 0.6, *more.tolist()]
+    assert values[3:].tolist() == (2.0 * more).tolist()
 
 
 def test_form_is_built_from_the_tests_parameters(window: MainWindow) -> None:

@@ -16,13 +16,14 @@ Run it with ``uv run motorbench``.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
-import bisect
 import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import pyqtgraph as pg
+from numpy.typing import NDArray
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QCloseEvent,
@@ -120,6 +121,75 @@ Given the simulation speed and the configuration the test needs
 """
 
 
+class TracePoints:
+    """The time plot's points: the run's record, then a preview.
+
+    The record holds every reading the test sent out, and the preview
+    the latest readings newer than it (decision 004). Both live in one
+    pair of arrays that grow by doubling, so a draw hands the plot a
+    view instead of copying every point: a loaded speed-loop run
+    records over 600,000 readings, and copying them into new lists
+    took most of a 50 ms tick (decision 004, note of 2026-12-07).
+    """
+
+    def __init__(self) -> None:
+        """Start empty."""
+        self._t_s: NDArray[np.float64] = np.empty(1024)
+        self._values: NDArray[np.float64] = np.empty(1024)
+        self._recorded = 0
+        self._preview: list[tuple[float, float]] = []
+
+    def add_record(
+        self, times_s: NDArray[np.float64], values: NDArray[np.float64]
+    ) -> None:
+        """Add recorded readings, dropping the preview they replace."""
+        if not len(times_s):
+            return
+        end = self._recorded + len(times_s)
+        self._reserve(end)
+        self._t_s[self._recorded : end] = times_s
+        self._values[self._recorded : end] = values
+        self._recorded = end
+        last_s = times_s[-1]
+        self._preview = [p for p in self._preview if p[0] > last_s]
+
+    def add_preview(self, t_s: float, value: float) -> bool:
+        """Add the latest reading if it's newer than every point.
+
+        Returns whether it was added.
+        """
+        if self._preview:
+            last_s = self._preview[-1][0]
+        elif self._recorded:
+            last_s = float(self._t_s[self._recorded - 1])
+        else:
+            last_s = -np.inf
+        if t_s <= last_s:
+            return False
+        self._preview.append((t_s, value))
+        return True
+
+    def arrays(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return the record and then the preview, as views."""
+        end = self._recorded + len(self._preview)
+        self._reserve(end)
+        for index, (t_s, value) in enumerate(self._preview, self._recorded):
+            self._t_s[index] = t_s
+            self._values[index] = value
+        return self._t_s[:end], self._values[:end]
+
+    def _reserve(self, size: int) -> None:
+        """Make room for ``size`` points, keeping the record."""
+        if size <= len(self._t_s):
+            return
+        capacity = max(size, 2 * len(self._t_s))
+        kept = self._recorded
+        t_s, values = np.empty(capacity), np.empty(capacity)
+        t_s[:kept] = self._t_s[:kept]
+        values[:kept] = self._values[:kept]
+        self._t_s, self._values = t_s, values
+
+
 class MainWindow(QMainWindow):
     """The motorbench window.
 
@@ -153,8 +223,7 @@ class MainWindow(QMainWindow):
         self.live_points: tuple[list[float], list[float]] = ([], [])
         # The time plot: the run's recorded readings, then the latest
         # readings that are newer than the record.
-        self._recorded: tuple[list[float], list[float]] = ([], [])
-        self._preview: tuple[list[float], list[float]] = ([], [])
+        self._trace = TracePoints()
         self._trace_reading = READINGS[0]  # set for each test
         self.setWindowTitle("motorbench")
         self.resize(1200, 750)
@@ -447,14 +516,13 @@ class MainWindow(QMainWindow):
         them all, at any simulation speed. The latest readings it
         replaces were only a preview.
         """
-        times_s, values = self._recorded
-        times_s.extend(state.t_s for state in states)
-        values.extend(
-            display_value(state, self._trace_reading) for state in states
+        reading = self._trace_reading
+        self._trace.add_record(
+            np.fromiter((s.t_s for s in states), float, len(states)),
+            np.fromiter(
+                (display_value(s, reading) for s in states), float, len(states)
+            ),
         )
-        preview_s, preview = self._preview
-        newer = bisect.bisect_right(preview_s, times_s[-1])
-        self._preview = (preview_s[newer:], preview[newer:])
 
     def _show_reading(self) -> bool:
         """Show the latest reading, and add it to the plot's preview.
@@ -468,19 +536,13 @@ class MainWindow(QMainWindow):
             return False
         for name, text in readout(state).items():
             self.readout_values[name].setText(text)
-        shown_s = self._preview[0] or self._recorded[0]
-        if shown_s and state.t_s <= shown_s[-1]:
-            return False
-        self._preview[0].append(state.t_s)
-        self._preview[1].append(display_value(state, self._trace_reading))
-        return True
+        return self._trace.add_preview(
+            state.t_s, display_value(state, self._trace_reading)
+        )
 
     def _draw_trace(self) -> None:
         """Draw the record, then the preview after it."""
-        self.trace_item.setData(
-            self._recorded[0] + self._preview[0],
-            self._recorded[1] + self._preview[1],
-        )
+        self.trace_item.setData(*self._trace.arrays())
 
     def _update_controls(self) -> None:
         """Allow changes only while no test is running."""
@@ -496,8 +558,7 @@ class MainWindow(QMainWindow):
 
     def _clear_plots(self) -> None:
         self.live_points = ([], [])
-        self._recorded = ([], [])
-        self._preview = ([], [])
+        self._trace = TracePoints()
         self.points_item.setData([], [])
         self.trace_item.setData([], [])
 

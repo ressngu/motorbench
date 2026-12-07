@@ -9,7 +9,8 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import threading
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from operator import attrgetter
 
 import numpy as np
 from numpy.typing import NDArray
@@ -43,6 +44,23 @@ class DriveState:
     vbus_v: float
     temp_c: float
     ibus_a: float
+
+
+STATE_FIELDS = tuple(f.name for f in fields(DriveState))
+"""A reading's fields, in order: the columns of ``drive_states.csv``."""
+
+_state_values = attrgetter(*STATE_FIELDS)
+
+
+def state_values(state: DriveState) -> tuple[float, ...]:
+    """Return a reading's values, in the order of ``STATE_FIELDS``.
+
+    Every reading of every run goes through this, twice: the safety
+    check and the run folder. ``dataclasses.astuple`` copies each value
+    as it goes, and took a third of a loaded test's time.
+    """
+    values: tuple[float, ...] = _state_values(state)
+    return values
 
 
 @dataclass(frozen=True)
