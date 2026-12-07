@@ -66,6 +66,9 @@ The run folders and datasheet of this baseline are the reference for every later
 | F21 | DOC | S4 | P2 | Open | Citation form: Lee et al. (2023) appears in two forms; Taran et al. (2019) lacks pages; Leitner et al.'s volume and pages were not confirmed (the DOI was). `references.md` gives the checked forms |
 | F22 | RES | S4 | P1 | Open | 15 of the 40 source rows in `references.md` were not re-checked in this audit |
 | F23 | DES | S3 | P1 | Open | `run_folder.py`, a shared module, imports the calibration test's module for `CradleCalibration` and `CalibratedTorqueSensor`. Move both to a shared module when F1 is fixed, since both concern the cradle; the architecture test allows this one import until then |
+| F24 | UNC | S3 | P1 | Open | The efficiency map's points, nominal speed and peak efficiency carry no interval, nor do BWPI and UBUL, which use the nominal speed. BWPI moves 1% for each 1% of nominal speed (`uncertainty.md`) |
+| F25 | RIG, RT | S3 | P1 | Open | The cradle resonance test samples at 1 kHz with no anti-aliasing filter; a cradle mode above 500 Hz would alias into the band it reads. The hub's load-cell ADC must low-pass below 500 Hz, or the hub must sample faster (`timing.md`) |
+| F26 | DOC | S4 | P0 | Fixed (PR 3) | `conventions.md` called the positive-direction finding F27; it is F19 |
 
 ## Results by item
 
@@ -98,13 +101,13 @@ The run folders and datasheet of this baseline are the reference for every later
 
 ### RES-3: each simulated result against the model's truth
 
-The simulator's parameters are the truth; each result should come back within its interval. Baseline run, default settings:
+The simulator's parameters are the truth; each result should come back within its interval. Default settings, on v0.18.0 (only the THD differs from v0.17.0):
 
 | Quantity | Truth | Result | Bias | 95% interval | Bias / interval | SIL tolerance |
 | --- | --- | --- | --- | --- | --- | --- |
 | Kt (N·m/A) | 0.951 | 0.950898 | −0.011% | ±0.028% | 0.4 | 2% |
 | ke_ll (V·s/rad) | 1.09812 | 1.09810 | −0.002% | ±0.011% | 0.2 | 1% |
-| THD | 0.04472 | 0.04483 | +0.25% | none | – | ±0.003 |
+| THD | 0.04472 | 0.04478 | +0.12% | none | – | ±0.003 |
 | R (Ω) | 0.8 | 0.7984 | −0.20% | ±0.54% | 0.4 | 1% |
 | L (mH) | 1.7 | 1.6998 | −0.013% | ±1.19% | 0.0 | 2% |
 | Cogging amplitude (N·m) | 0.025 | 0.024782 | −0.87% | ±0.23% | **3.8** | 2% |
@@ -113,16 +116,16 @@ The simulator's parameters are the truth; each result should come back within it
 | Inertia (kg·m²) | 0.004 | 0.0039942 | −0.15% | ±0.11% | 1.3 | 0.3% |
 | Coulomb friction (N·m) | 0.06 | 0.05990 | −0.17% | ±1.3% | 0.1 | 2% |
 | Viscous friction (N·m·s/rad) | 0.0025 | 0.0025108 | +0.43% | ±2.4% | 0.2 | 3% |
-| R winding–housing (K/W) | 0.45 | 0.4490 | −0.22% | none | – | 3% |
-| R housing–air (K/W) | 1.9 | 1.9008 | +0.04% | none | – | 2% |
-| C winding (J/K) | 120 | 119.34 | −0.55% | none | – | 5% |
-| C housing (J/K) | 900 | 899.99 | −0.001% | none | – | 3% |
+| R winding–housing (K/W) | 0.45 | 0.4490 | −0.22% | ±0.16% | 1.3 | 3% |
+| R housing–air (K/W) | 1.9 | 1.9008 | +0.04% | ±0.04% | 1.0 | 2% |
+| C winding (J/K) | 120 | 119.34 | −0.55% | ±0.36% | 1.5 | 5% |
+| C housing (J/K) | 900 | 899.99 | −0.001% | ±0.07% | 0.0 | 3% |
 | Speed bandwidth (Hz) | 12.754 | 12.674 | −0.63% | ±0.001% | **845** | 1% |
 | Current bandwidth (Hz) | 159.15 | 159.29 | +0.08% | ±0.96% | 0.1 | 1% |
 | Torque per amp, current step (N·m/A) | 0.951 | 0.95076 | −0.025% | none | – | 0.2% |
 | Cradle resonance gain (N·m/A) | 0.951 | 0.95082 | −0.019% | ±0.028% | 0.7 | 0.1% |
 
-Two results lie well outside their intervals, and both are explained: the cogging amplitude (F12) and the speed loop's bandwidth (F13). The position loop's 4.0 Hz against the frictionless model's 5.0 Hz is friction, as its own test expects (F18). The shorted damping and the inertia sit just outside their intervals, about as often as a 95% interval allows across 19 results. The thermal fit reports no intervals.
+Every bias is inside its SIL tolerance. Two results lie well outside their intervals, and both are explained: the cogging amplitude (F12) and the speed loop's bandwidth (F13). The position loop's 4.0 Hz against the frictionless model's 5.0 Hz is friction, as its own test expects (F18). Four more sit just outside, 1.3 to 1.5 times their intervals: the shorted damping, the inertia, and two of the thermal fit's values. That is more than a 95% interval allows by chance across 19 results, so the simulator's 1 ms steps leave small biases of 0.02 to 0.6%, as decision 013 found for the inertia, 0.15% low from the shaft's 1 ms steps. They are far inside the tolerances and matter only on the simulator; they are not chased further.
 
 ### DES-1: dependencies between modules
 
@@ -139,6 +142,76 @@ The tests are grouped under a heading for each setup, in rig-day order (decision
 ### DOC-1: the decisions index
 
 `docs/decisions/README.md` lists every decision with its date and how many dated notes it has; a documentation test fails if a new record is left out.
+
+### COM-1: the goals, traced
+
+| Goal (README) | Code | Decisions | Tests | Shown in |
+| --- | --- | --- | --- | --- |
+| Common interfaces for drives and sensors, and a simulated motor | `interfaces.py`, `sim.py` | 001, 007, 008, 016, 023 | `test_interfaces.py`, `test_sim.py`, and every SIL test | Every run folder |
+| Torque constant | `torque_constant.py` | 001 (worked example), 019 | `test_torque_constant.py`, `test_torque_constant_sil.py` | Each test's run folder, made by `scripts/run_every_test.py` |
+| Back-EMF | `back_emf.py` | 007 | `test_back_emf.py`, `test_back_emf_sil.py` | As above |
+| Cogging | `cogging.py` | 008 | `test_cogging.py`, `test_cogging_sil.py` | As above |
+| Frequency response, with Bode and Nyquist plots | `loop_response.py`, `sweep.py` | 012, 014 | `test_loop_response.py`, `test_loop_response_sil.py`, `test_loaded_sil.py` | As above; each run's `plot.png` |
+| Each test logged with its conditions | `run_folder.py` | 005 | `test_run_folder.py` | `run.json`: settings, rig, limits, version, commit |
+| FFTs | `back_emf.fundamental()`, `cogging.order_amplitudes()`, `cradle_resonance.py` | 007, 008, 022 | Their unit and SIL tests | As above |
+| Each parameter with its uncertainty | `intervals.py`, `rounding.py`, `datasheet.py` | 009, 019 | `test_intervals.py`, `test_datasheet.py`, `test_datasheet_sil.py` | `datasheet.md`; `uncertainty.md` says what each interval holds |
+
+Every goal has code, a decision, tests and a sample run. `scripts/run_every_test.py` now makes the sample runs and their datasheet in one command, so the baseline above and the report's numbers can be made again.
+
+### COM-3: the course's conditions
+
+- Every change since the repository was made went through a pull request: `main` holds 48 commits, GitHub's initial commit and squash merges #1 to #47, numbered without a gap.
+- Every version on `main` has its tag at the commit that set it, v0.1.0 (lightweight) to v0.17.0. v0.17.1 and v0.18.0 still need theirs.
+- Both CI checks are required by the ruleset on `main` (decision 003). On Dec 7, GitHub stopped starting pull-request workflows for about an hour; the checks ran once it recovered, and nothing merged without them.
+
+### COM-4: deliverables for Dec 20
+
+| Deliverable | Owner | When |
+| --- | --- | --- |
+| The report, about 10 pages | Ress | From Dec 9 |
+| `docs/sprints.md` | Done in PR 3 | Dec 7 |
+| Screenshots or a recording of the window | Ress, on Windows | Before the report's draft |
+| Tags v0.17.1 and v0.18.0 | Ress | Now |
+| v1.0.0, with release notes | Ress tags; Claude drafts the notes | Dec 20 |
+
+### DOC-3 and DOC-5: form, AI usage and releases
+
+- Every file in the repository carries an AI usage line, except `py.typed`, which must stay empty. Two early decisions word theirs differently, and accurately, so they stay as written. No file names the startup.
+- `sim.py`'s line said "Claude (Anthropic)"; it now matches the other code files.
+- Releases: see COM-3. A changelog file isn't needed: each release's pull request and GitHub release say what changed.
+
+### DOC-4: sprints
+
+`docs/sprints.md` compares the plan of Nov 11 with the merge dates: Sprint 0 started 14 days late, the four planned procedures were in by Dec 4 as the plan required, and the documents were merged 8 days early.
+
+### DAT-3: the datasheet from run folders alone
+
+The 18 run folders were copied to an empty folder and the datasheet written there by `motorbench-datasheet` in a new process. It is identical to the one written in the same process as the runs, apart from the time it was made.
+
+### UNC-1 and UNC-2: what each interval holds
+
+`uncertainty.md` gives each result's Type A part with its degrees of freedom, its Type B part, and what it leaves out. A Monte Carlo check agrees with the datasheet's propagated intervals for Km within 0.3%, and shows that |E_n| > 1 flags 4.9 to 5.0% of agreeing pairs, as a 95% criterion should. BWPI, UBUL and the efficiency map have no interval (F24).
+
+### RT-8: sample rates
+
+`timing.md` gives each test's rate against the highest frequency it measures. All are enough on the simulator. On the rig, the back-EMF THD needs the AD3 at 4 kHz or more at 200 rpm (F3), the drives' CAN messages must be set to 1 ms for the 1 ms tests, and the hub must filter the load cells below 500 Hz (F25).
+
+### SAF-1: failure modes
+
+`failure-modes.md` lists 16 failures, each with its detection, its reaction and the test that shows it; a documentation test fails if a named test disappears. Four more wait for the rig: the cradle's overload, the interlocks, a silent stream and the heartbeat (F8, SAF-2 to SAF-4, RT-10).
+
+### TST-1: tests by level
+
+| Level | Test functions | What they check |
+| --- | --- | --- |
+| Unit | 387 in 28 files | Each module alone, with test doubles |
+| Window | 18 in `test_app.py` | The window, on real Qt in CI |
+| Documents | 9 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table |
+| Architecture | 6 in `test_architecture.py` | The dependency rules (DES-1) |
+| Scripts | 2 in `test_scripts.py` | The scripts run as documented |
+| Software in the loop | 67 in 18 files | Each test's analysis on the simulator against the model |
+
+With parameters, pytest collects about 650. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them. Branch coverage by module waits for the next CI run's table.
 
 ### SIM-1: how the simulator integrates
 
@@ -160,5 +233,6 @@ Each step updates the drives before the shaft, so their coupling lags one step. 
 
 - 2026-12-07: baseline; F1 to F11 triaged; COM-2, RES-1 (part), RES-2, RES-3 and SIM-1 done; F12 to F22 found; F3 and F20 fixed.
 - 2026-12-07, PR 2: DES-1, SAF-6, GUI-1 and DOC-1 done; F9 fixed; F23 found.
+- 2026-12-07, PR 3: COM-1, COM-3, COM-4, DOC-3 to DOC-5, DAT-3, UNC-1, UNC-2, RT-8, SAF-1 and TST-1 (without coverage) done; thermal intervals added to RES-3; F24 to F26 found; F26 fixed.
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

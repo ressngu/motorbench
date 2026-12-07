@@ -1,0 +1,41 @@
+"""The scripts in scripts/ run as the README says.
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import runpy
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).parents[2] / "scripts"
+
+
+def main_of(name: str) -> Callable[[list[str]], int]:
+    """Return a script's ``main``, without running it."""
+    found: Callable[[list[str]], int] = runpy.run_path(
+        str(SCRIPTS / f"{name}.py")
+    )["main"]
+    return found
+
+
+def test_run_every_test_saves_each_run_and_the_datasheet(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main = main_of("run_every_test")
+    assert main([str(tmp_path), "--only", "rig_check_locked", "phase"]) == 0
+    folders = sorted(p.name for p in tmp_path.iterdir() if p.is_dir())
+    assert [name.split("_", 2)[2] for name in folders] == [
+        "phase",
+        "rig_check_locked",
+    ]
+    assert (tmp_path / "datasheet.md").is_file()
+    printed = capsys.readouterr().out
+    assert "Phase resistance and inductance, " in printed
+    assert "Datasheet: " in printed
+
+
+def test_run_every_test_refuses_an_unknown_test(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        main_of("run_every_test")([str(tmp_path), "--only", "no_such_test"])

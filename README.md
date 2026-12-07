@@ -34,6 +34,7 @@ uv run motorbench                   # open the window on the simulated bench
 uv run motorbench-datasheet         # datasheet from the runs in runs/
 uv run motorbench --motor FILE      # another motor file's limits (decision 024)
 uv run python scripts/kt_demo.py    # torque-constant test without the window
+uv run python scripts/run_every_test.py   # every test on the simulator, then the datasheet
 ```
 
 Each run is saved in `runs/` with its settings, raw data, results and plot. "Make datasheet" collects the latest run of each test into `runs/datasheet.md`, beside the motor's published values.
@@ -45,6 +46,10 @@ Each run is saved in `runs/` with its settings, raw data, results and plot. "Mak
 - [Decision records](docs/decisions): each design decision, the options considered and the evidence.
 - [Conventions](docs/conventions.md): which current, voltage, resistance, sign and units each result uses.
 - [References](docs/references.md): every cited source, what it is cited for, and when it was checked.
+- [Uncertainty](docs/uncertainty.md): what each result's interval holds and leaves out.
+- [Timing](docs/timing.md): how fast each test samples, and why that is enough.
+- [Failure modes](docs/failure-modes.md): what can go wrong in a run, how it is caught, and the test that shows it.
+- [Sprints](docs/sprints.md): the plan against what was merged.
 - [Audit](docs/audit.md): the audit before v1.0.0, its baseline and its findings.
 
 ## Development

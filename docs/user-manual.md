@@ -411,6 +411,12 @@ A script can run a test and save it the same way:
 uv run python scripts/kt_demo.py
 ```
 
+Another runs every test at its defaults on the simulator, as fast as the computer allows, then writes the datasheet. It takes a few minutes; `--only` and test names, such as `--only torque_constant back_emf`, run fewer:
+
+```
+uv run python scripts/run_every_test.py
+```
+
 ## References
 
 - Lee, U. H., Pan, C.-W., & Rouse, E. J. (2019). Empirical characterization of a high-performance exterior-rotor type brushless DC motor and drive. *IEEE/RSJ IROS*, 8018–8025.
