@@ -19,6 +19,7 @@ from motorbench.back_emf import BackEmfSettings, BackEmfTest
 from motorbench.calibration import CalibrationSettings, CalibrationTest
 from motorbench.cogging import CoggingSettings, CoggingTest
 from motorbench.controller import (
+    TEST_GROUPS,
     TESTS,
     AskOperator,
     Finished,
@@ -118,6 +119,28 @@ def test_stop_ends_a_running_test_at_once(controller: RunController) -> None:
     _, end = wait_for_end(controller)
     assert end == Stopped("STOP pressed", end.folder)
     assert outcome(end.folder) == "stopped: STOP pressed"
+
+
+@pytest.mark.parametrize("test_type", TESTS, ids=lambda t: t.name)
+def test_stop_disables_the_drives_and_ends_every_test(
+    tmp_path: Path, test_type: type[TestProcedure[Any, Any]]
+) -> None:
+    # Decision 006: STOP disables every drive before the test hears of
+    # it, whichever test runs, and the run folder says it was stopped.
+    controller = RunController(
+        tmp_path, BOTWHEEL_LIMITS, absorber_limits=ABSORBER_LIMITS
+    )
+    bench = SimBench(configuration=test_type.configuration, speed=1.0)
+    controller.start(test_type(), bench)
+    time.sleep(0.3)  # well into the run, which takes seconds at least
+    assert controller.running, "the test ended before it could be stopped"
+    controller.stop()
+    drives = [bench.drive, bench.absorber_drive]
+    assert not any(d is not None and d.enabled for d in drives)
+    _, end = wait_for_end(controller)
+    assert end == Stopped("STOP pressed", end.folder)
+    assert outcome(end.folder) == "stopped: STOP pressed"
+    assert controller.close()
 
 
 def test_only_one_test_runs_at_a_time(controller: RunController) -> None:
@@ -282,6 +305,34 @@ def test_each_test_plots_the_reading_that_moves() -> None:
 
 def test_the_window_offers_the_torque_constant_test() -> None:
     assert TorqueConstantTest in TESTS
+
+
+GROUPED = [test for _, tests in TEST_GROUPS for test in tests]
+
+
+def test_the_window_groups_every_test_once() -> None:
+    # Adding a test to TESTS without a group, or twice, fails here.
+    assert sorted(t.name for t in GROUPED) == sorted(t.name for t in TESTS)
+
+
+def test_after_the_first_group_each_group_is_one_setup() -> None:
+    # Decision 026: the operator sets the rig up once per group.
+    setups = [{t.configuration for t in tests} for _, tests in TEST_GROUPS]
+    assert all(len(s) == 1 for s in setups[1:])
+    assert len(set().union(*setups[1:])) == len(setups) - 1  # all differ
+
+
+def test_the_groups_follow_rig_day() -> None:
+    # Decision 025: the locked check, then the cradle's calibration,
+    # then the driven check before the other driven tests; and every
+    # test that uses the calibration comes after it (decision 019).
+    order = GROUPED.index
+    assert order(LockedRigCheck) < order(CalibrationTest)
+    for test in GROUPED:
+        if test.calibrated_cradle:
+            assert order(CalibrationTest) < order(test), test.name
+        if test.configuration is Configuration.DRIVEN:
+            assert order(DrivenRigCheck) <= order(test), test.name
 
 
 @pytest.mark.parametrize("test_type", TESTS, ids=lambda t: t.name)

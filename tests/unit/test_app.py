@@ -10,10 +10,12 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import csv
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, Qt, QUrl
+from PySide6.QtGui import QStandardItemModel
 from PySide6.QtWidgets import QGroupBox
 from pytestqt.qtbot import QtBot
 
@@ -21,7 +23,12 @@ from motorbench import app
 from motorbench.app import NO_READING, SPEEDS, MainWindow, TracePoints
 from motorbench.back_emf import BackEmfTest
 from motorbench.calibration import CalibrationTest
-from motorbench.controller import TESTS, RunController
+from motorbench.controller import (
+    DEFAULT_TEST,
+    TEST_GROUPS,
+    TESTS,
+    RunController,
+)
 from motorbench.datasheet import BOTWHEEL_PUBLISHED, DATASHEET_NAME
 from motorbench.loop_response import SpeedLoopTest
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
@@ -83,8 +90,8 @@ def test_stop_stays_put_whatever_the_test(
         return window.stop_button.mapTo(window, QPoint(0, 0))
 
     first = stop_at()
-    for index in range(1, len(TESTS)):
-        window.test_box.setCurrentIndex(index)
+    for test_type in TESTS:
+        window.select_test(test_type)
         assert stop_at() == first
     test_group = box_at(window, 0, 0)
     height = test_group.height()
@@ -133,8 +140,8 @@ def test_every_form_shows_its_defaults_unrounded(window: MainWindow) -> None:
     # A QDoubleSpinBox rounds what it holds to its decimals (Qt,
     # QDoubleSpinBox), so with two for every box the form had turned a
     # torque constant of 0.951 into 0.95 before the test saw it.
-    for index, test_type in enumerate(TESTS):
-        window.test_box.setCurrentIndex(index)
+    for test_type in TESTS:
+        window.select_test(test_type)
         for row in test_type.params():
             box = window.param_boxes[row.name]
             assert box.value() == row.value, (test_type.name, row.name)
@@ -207,13 +214,31 @@ def test_closing_the_window_stops_the_test(window: MainWindow) -> None:
     assert not window.controller.running
 
 
-def test_each_test_is_offered_with_its_own_form(window: MainWindow) -> None:
-    # Lecture 19, slide 18: adding a test is one line in TESTS.
+def test_each_test_is_offered_under_its_setup(window: MainWindow) -> None:
+    # Decision 026: a heading for each setup, which the operator can't
+    # choose, then its tests; the window opens on the torque constant.
     box = window.test_box
-    titles = [box.itemText(i) for i in range(box.count())]
-    assert titles == [test.title for test in TESTS]
-    box.setCurrentIndex(TESTS.index(BackEmfTest))
+    items = cast(QStandardItemModel, box.model())
+    rows = [
+        (box.itemText(i), items.item(i).isEnabled())
+        for i in range(box.count())
+    ]
+    expected = []
+    for heading, tests in TEST_GROUPS:
+        expected += [(heading, False), *((t.title, True) for t in tests)]
+    assert rows == expected
+    assert window.chosen_test() is DEFAULT_TEST is TorqueConstantTest
+    window.select_test(BackEmfTest)
+    assert window.chosen_test() is BackEmfTest
     assert set(window.param_boxes) == {r.name for r in BackEmfTest.params()}
+
+
+def test_a_heading_chosen_in_code_gives_the_test_under_it(
+    window: MainWindow,
+) -> None:
+    window.test_box.setCurrentIndex(0)
+    assert window.test_box.currentIndex() == 1
+    assert window.chosen_test() is TEST_GROUPS[0][1][0]
 
 
 def test_back_emf_runs_on_a_bench_built_for_it(
@@ -221,7 +246,7 @@ def test_back_emf_runs_on_a_bench_built_for_it(
 ) -> None:
     # The window builds the bench in the configuration the test needs
     # (decision 007): driven, with the absorber.
-    window.test_box.setCurrentIndex(TESTS.index(BackEmfTest))
+    window.select_test(BackEmfTest)
     window.speed_box.setCurrentIndex(FASTEST)
     window.param_boxes["trials"].setValue(1)
     window.start_button.click()
@@ -244,7 +269,7 @@ def test_a_loop_test_plots_gain_against_log_frequency(
 ) -> None:
     # Decision 012: one point per frequency, on a log axis, and the
     # shaft's speed against time, on a free shaft.
-    window.test_box.setCurrentIndex(TESTS.index(SpeedLoopTest))
+    window.select_test(SpeedLoopTest)
     assert window.live_plot.getAxis("bottom").logMode
     window.speed_box.setCurrentIndex(FASTEST)
     short = {
@@ -278,7 +303,7 @@ def test_a_loop_test_plots_gain_against_log_frequency(
     assert len(frequencies) == 10  # 5 frequencies, 2 trials
     assert max(gains) < 2.0  # dB
     assert box_at(window, 2, 1).title() == "Shaft speed"
-    window.test_box.setCurrentIndex(TESTS.index(TorqueConstantTest))
+    window.select_test(TorqueConstantTest)
     assert not window.live_plot.getAxis("bottom").logMode
 
 
@@ -287,7 +312,7 @@ def test_a_test_that_needs_the_operator_waits_for_continue(
 ) -> None:
     # Decision 018: the status bar says what to hang, and the test goes
     # on only when Continue is pressed.
-    window.test_box.setCurrentIndex(TESTS.index(CalibrationTest))
+    window.select_test(CalibrationTest)
     window.speed_box.setCurrentIndex(FASTEST)
     short = {
         "steps": 2,
@@ -327,7 +352,7 @@ def test_a_bench_that_isnt_set_up_is_explained(
     )
     locked_only = MainWindow(controller, lambda speed, _: SimBench())
     qtbot.addWidget(locked_only)
-    locked_only.test_box.setCurrentIndex(TESTS.index(BackEmfTest))
+    locked_only.select_test(BackEmfTest)
     locked_only.start_button.click()
     assert "needs the rig driven" in locked_only.status.text()
     assert locked_only.start_button.isEnabled()

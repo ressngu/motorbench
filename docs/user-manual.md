@@ -42,7 +42,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 
 | Part | What it shows |
 | --- | --- |
-| Test | The test, with one line on its method and the paper it comes from |
+| Test | The test, under a grey heading for the rig's setup, with one line on its method and the paper it comes from |
 | Settings | The test's settings, each with its limits beside its name; they scroll if there are more than fit |
 | Run | The simulation speed, Start, Continue, STOP, the last run's folder and the datasheet |
 | Live readings | The motor drive's latest current, speed, bus voltage and temperature |
@@ -87,6 +87,18 @@ A missing reading also stops the test. Decision 006 gives the evidence for each 
 ## The tests
 
 Each test follows a published method. Its defaults come from that method or from the test's decision record.
+
+The window lists the tests under five headings, in the order a new rig is commissioned (decision 026). Run from the top, the rig changes as little as possible, and every test that uses the cradle's calibration comes after it:
+
+| Heading | Setup | Tests |
+| --- | --- | --- |
+| Check and calibrate | Rotor locked for the check and the resonance, shaft free for the calibration | Rig check, locked; Cradle calibration; Cradle resonance |
+| Rotor locked | The rotor pinned to the frame | Torque constant; Phase resistance and inductance; Current-loop step; Thermal model, last because it leaves the motor hot |
+| Shaft free | Nothing on the motor's shaft | Speed loop; Position loop; Inertia and friction |
+| Absorber turning the motor | The absorber coupled; the motor's drive off | Rig check, driven; Back-EMF constant; Cogging torque; Drag with the phases shorted |
+| Absorber loading the motor | The absorber coupled; both drives on | Speed loop under load; Position loop under load; Disturbance rejection; Efficiency map and envelope |
+
+The sections below follow the datasheet's order, the motor's constants first.
 
 ### Torque constant
 

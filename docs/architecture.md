@@ -431,7 +431,13 @@ sequenceDiagram
 
 ## Modules
 
-Each test's module builds on the shared modules below and never imports another test's, so a test can change or go without touching the rest; what two tests share lives in a shared module. `tests/unit/test_architecture.py` checks this.
+Each test's module builds on the shared modules below and never imports another test's, so a test can change or go without touching the rest; what two tests share lives in a shared module. `tests/unit/test_architecture.py` checks this and three more rules:
+
+- Only `app.py` imports Qt or pyqtgraph, so every test runs and every result is made without a window (Lecture 19, slide 16).
+- Only `app.py` chooses the simulator, so the tests and analyses run unchanged on the rig.
+- `sim.py` builds only on the device interfaces and `procedure.py`. If it shared code with an analysis, the two could agree by construction, and the software-in-the-loop tests would prove nothing.
+
+No shared module imports a test's module, except `controller.py`, which lists the tests, and `run_folder.py`, which applies the cradle's calibration from `calibration.py` (audit finding F23).
 
 | Module | What it holds |
 | --- | --- |
@@ -457,7 +463,7 @@ Each test's module builds on the shared modules below and never imports another 
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder; `completed_runs()`, which reads run folders back, and `latest_calibration()`, which finds the cradle calibration a run applies |
 | `motors.py` | Motor files: `load_motor()`, which reads and checks one, `MotorFile`, `PublishedSpec` and `SafetyLimits`; the BotWheel's file is `motor_files/botwheel.toml` (decision 024) |
 | `safety.py` | `SafeDrive`, `SafetyLatch`, and the limits for the BotWheel (from its motor file) and the absorber |
-| `controller.py` | `RunController`, the list of tests the window offers, and the readings in display units |
+| `controller.py` | `RunController`; `TESTS`, every test in the datasheet's order; `TEST_GROUPS`, the window's tests under a heading for each setup (decision 026); and the readings in display units |
 | `app.py` | The window, and `TracePoints`, the time plot's points in arrays that grow |
 | `datasheet.py` | The datasheet summary, the comparisons between tests, Km, BWPI and UBUL, the cradle calibration each run used, and its command |
 

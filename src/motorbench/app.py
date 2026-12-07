@@ -21,6 +21,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pyqtgraph as pg
@@ -32,6 +33,8 @@ from PySide6.QtGui import (
     QKeySequence,
     QPalette,
     QShortcut,
+    QStandardItem,
+    QStandardItemModel,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -53,8 +56,9 @@ from PySide6.QtWidgets import (
 )
 
 from motorbench.controller import (
+    DEFAULT_TEST,
     READINGS,
-    TESTS,
+    TEST_GROUPS,
     AskOperator,
     Bench,
     Finished,
@@ -70,7 +74,7 @@ from motorbench.events import DriveStates, Progress, TrialRow
 from motorbench.interfaces import DriveState
 from motorbench.motors import BOTWHEEL, MotorFile, PublishedSpec, load_motor
 from motorbench.params import ParamField
-from motorbench.procedure import Configuration
+from motorbench.procedure import Configuration, TestProcedure
 from motorbench.safety import ABSORBER_LIMITS
 from motorbench.sim import SimBench
 
@@ -227,9 +231,20 @@ class MainWindow(QMainWindow):
         self.resize(1200, 750)
 
         # Left: the test, its settings, and the Run box.
+        # The tests under a heading for each setup (decision 026). A
+        # heading is an item the operator can't choose. The box gets a
+        # model of its own rather than relying on the one Qt makes.
+        items = QStandardItemModel(self)
+        self._tests_at: dict[int, type[TestProcedure[Any, Any]]] = {}
+        for heading, tests in TEST_GROUPS:
+            item = QStandardItem(heading)
+            item.setEnabled(False)
+            items.appendRow(item)
+            for test_type in tests:
+                self._tests_at[items.rowCount()] = test_type
+                items.appendRow(QStandardItem(test_type.title))
         self.test_box = QComboBox()
-        for test_type in TESTS:
-            self.test_box.addItem(test_type.title)
+        self.test_box.setModel(items)
         self.method_label = QLabel()
         self.method_label.setWordWrap(True)
         self.method_label.setAlignment(
@@ -369,8 +384,9 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self.status, 1)
         self.statusBar().addPermanentWidget(self.progress)
 
+        self.test_box.setCurrentIndex(self.row_of(DEFAULT_TEST))
         self.test_box.currentIndexChanged.connect(self._show_test)
-        self._show_test(0)
+        self._show_test(self.test_box.currentIndex())
         self.poll_timer = QTimer(self)
         # Precise: on Windows Qt runs a coarse timer on WM_TIMER
         # messages, which come only when no other message is waiting,
@@ -389,9 +405,28 @@ class MainWindow(QMainWindow):
         self.controller.close()
         event.accept()
 
+    def row_of(self, test_type: type[TestProcedure[Any, Any]]) -> int:
+        """Return the drop-down's row that holds a test."""
+        return next(r for r, t in self._tests_at.items() if t is test_type)
+
+    def select_test(self, test_type: type[TestProcedure[Any, Any]]) -> None:
+        """Choose a test in the drop-down, as the operator would."""
+        self.test_box.setCurrentIndex(self.row_of(test_type))
+
+    def chosen_test(self) -> type[TestProcedure[Any, Any]]:
+        """Return the test chosen in the drop-down."""
+        return self._tests_at[self.test_box.currentIndex()]
+
     def _show_test(self, index: int) -> None:
-        """Rebuild the form and the plots for the chosen test."""
-        test_type = TESTS[index]
+        """Rebuild the form and the plots for the chosen test.
+
+        A heading can't be chosen with the mouse or the keys; if code
+        chooses one, the test under it is chosen instead.
+        """
+        if index not in self._tests_at:
+            self.test_box.setCurrentIndex(index + 1)
+            return
+        test_type = self._tests_at[index]
         self.method_label.setText(test_type.method)
         while self.form.rowCount():
             self.form.removeRow(0)  # deletes its widgets (slide 27)
@@ -414,7 +449,7 @@ class MainWindow(QMainWindow):
 
     def _start(self) -> None:
         """Start the chosen test with the form's values."""
-        test_type = TESTS[self.test_box.currentIndex()]
+        test_type = self.chosen_test()
         values = {name: box.value() for name, box in self.param_boxes.items()}
         try:
             procedure = test_type.from_params(values)
@@ -499,7 +534,7 @@ class MainWindow(QMainWindow):
 
     def _add_point(self, values: dict[str, float]) -> None:
         """Add a finished trial to the live plot."""
-        plot = TESTS[self.test_box.currentIndex()].live_plot
+        plot = self.chosen_test().live_plot
         if plot is None:
             return
         xs, ys = self.live_points
