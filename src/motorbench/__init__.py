@@ -3,4 +3,4 @@
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
-__version__ = "0.16.0"
+__version__ = "0.17.0"

@@ -40,6 +40,7 @@ from motorbench.loop_response import (
 )
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Rig, TestProcedure
+from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
 from motorbench.run_folder import Run
 from motorbench.safety import SafetyLimits
 from motorbench.shorted_drag import ShortedDragTest
@@ -63,6 +64,8 @@ TESTS: tuple[type[TestProcedure[Any, Any]], ...] = (
     CalibrationTest,
     CradleResonanceTest,
     CurrentStepTest,
+    LockedRigCheck,
+    DrivenRigCheck,
 )
 """The tests the window offers.
 

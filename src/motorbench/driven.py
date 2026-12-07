@@ -128,9 +128,15 @@ class AbsorberSpeed:
 
         The absorber's readings are sent out as one event.
         """
+        return self.hold_both(duration_s)[0]
+
+    def hold_both(
+        self, duration_s: float
+    ) -> tuple[list[DriveState], list[DriveState]]:
+        """Like ``hold()``, but return the absorber's readings too."""
         motor, absorber = self._read(duration_s)
         self._send(absorber)
-        return motor
+        return motor, absorber
 
     def _read(
         self, duration_s: float

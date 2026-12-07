@@ -311,6 +311,32 @@ The rotor is locked, and a fast current probe is clamped on one of the motor's p
 
 On the rig, larger steps may rise more slowly: the drive's voltage limits how fast the current can change.
 
+### Rig check, locked
+
+Run this first on a new or rebuilt rig, with the rotor locked (decision 025). It times the clock, checks that the drive's reading and the cradle's samples carry the run's clock and that the cradle samples at 1 kHz, and checks that the cradle reads zero after taring. Then the drive holds a current one way and then the other: the drive's current must follow the command within 5%, and the cradle's torque over the current must be the expected torque constant, with the same sign, within the tolerance. A reversed cradle, a wrong arm length, or a current read as rms instead of peak fails it. The status bar says how many checks failed and which; the plot lists every check. It takes about 10 seconds.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Current each way | 0.2 to 5 A | 1 A | Current held forward, then backward |
+| Expected torque constant | 0.01 to 10 N·m/A | 0.951 N·m/A | The motor's published Kt, which the cradle should read per amp |
+| Torque tolerance | 5 to 40 % | 30 % | How far the cradle may read from it |
+| Settling time | 0.2 to 10 s | 1 s | Time after each command before recording |
+| Recording time | 0.2 to 10 s | 1 s | Recording time for each block |
+
+### Rig check, driven
+
+Run this with the absorber coupled, after the locked check (decision 025). The motor's drive stays off. The absorber turns the shaft slowly forward; its speed must follow its command within 5%, and the motor's drive and the shaft encoder must give the same speed, with the same sign, within 5%. The voltage's amplitude must be the expected back-EMF constant times the speed, within the tolerance, which catches a probe ratio set wrong. The encoder and the voltage probe must sample at 1 kHz on the run's clock. It takes about 10 seconds.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Speed | 5 to 60 rpm | 30 rpm | Speed the absorber turns the shaft at |
+| Expected back-EMF constant | 0.001 to 10 V·s/rad | 1.0977 V·s/rad | Line-to-line, from the motor's published Kv: 60 / (2π Kv) |
+| Voltage tolerance | 5 to 40 % | 30 % | How far the voltage may be from it |
+| Settling time | 0.5 to 10 s | 2 s | Time at speed before recording |
+| Recording time | 0.5 to 10 s | 2 s | Recording time |
+
+If a check fails, fix the rig before running the tests: the message names what was measured and what was expected.
+
 ## Results
 
 Each run is saved in its own folder in `runs/`, named by its start time and test, such as `runs/2026-12-03_101500_torque_constant/`. Files are written as the data arrives, so a crash keeps every finished trial.

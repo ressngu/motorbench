@@ -203,6 +203,14 @@ classDiagram
     class CurrentStepSettings {
         +levels_a() list
     }
+    class LockedRigCheck {
+        +settings : LockedCheckSettings
+    }
+    class LockedCheckSettings
+    class DrivenRigCheck {
+        +settings : DrivenCheckSettings
+    }
+    class DrivenCheckSettings
     class CradleResonanceTest {
         +settings : CradleResonanceSettings
     }
@@ -286,6 +294,10 @@ classDiagram
     TestProcedure <|-- CradleResonanceTest
     TestProcedure <|-- CurrentStepTest
     CurrentStepTest *-- "1" CurrentStepSettings
+    TestProcedure <|-- LockedRigCheck
+    LockedRigCheck *-- "1" LockedCheckSettings
+    TestProcedure <|-- DrivenRigCheck
+    DrivenRigCheck *-- "1" DrivenCheckSettings
     CradleResonanceTest *-- "1" CradleResonanceSettings
     ShortedDragTest *-- "1" ShortedDragSettings
     EfficiencyMapTest *-- "1" EfficiencyMapSettings
@@ -439,6 +451,7 @@ Each test's module builds on the shared modules below and never imports another 
 | `shorted_drag.py` | The drag with the phases shorted: its settings, protocol, analysis and plot (decision 021) |
 | `cradle_resonance.py` | The cradle's resonance: its settings, protocol, analysis and plot (decision 022) |
 | `current_step.py` | The current-loop step, Torres et al.'s LR-1: its settings, protocol, analysis and plot (decision 023) |
+| `rig_check.py` | The rig checks for commissioning, locked and driven: each device's clock, rate, sign and scale against what the tests assume (decision 025) |
 | `sweep.py` | Commands sent every period (held, ramped or sine), the rest at each end of a trial, the sine fit and the frequency response, for the tests that read every 1 ms |
 | `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share, the motor's current ramps the efficiency map adds, and the absorber's torque constant and rated load |
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder; `completed_runs()`, which reads run folders back, and `latest_calibration()`, which finds the cradle calibration a run applies |
