@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from motorbench.interfaces import (
     AngleSeries,
+    CurrentSeries,
     DriveState,
     TorqueSeries,
     VoltageSeries,
@@ -23,6 +24,13 @@ class TorqueSamples:
     """Raw torque samples, exactly as read from the sensor."""
 
     series: TorqueSeries
+
+
+@dataclass(frozen=True)
+class CurrentSamples:
+    """Raw phase-current samples, exactly as read from the probe."""
+
+    series: CurrentSeries
 
 
 @dataclass(frozen=True)
@@ -85,6 +93,7 @@ class Progress:
 type Event = (
     TorqueSamples
     | VoltageSamples
+    | CurrentSamples
     | AngleSamples
     | DriveStates
     | AbsorberStates

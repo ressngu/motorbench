@@ -36,6 +36,7 @@ INTERFACES = (
     "EventSink",
     "TestProcedure",
     "Operator",
+    "CurrentProbe",
 )
 """Every class that implements one of these must be in a diagram."""
 

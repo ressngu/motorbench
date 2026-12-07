@@ -15,7 +15,7 @@ The class diagrams use the notation of Lecture 18 (slide 14): a hollow triangle 
 
 ## Devices and the rig
 
-A test only ever sees a `Rig`: the motor's drive, the torque sensor and the clock, plus the absorber, the voltage probe and the shaft encoder when the rig is driven (decision 007), and the operator, for steps only a person can do, such as hanging masses (decision 018). The simulator provides one implementation of each device, and the rig's own implementations follow in the hardware phase. `SafeDrive` is a `MotorDrive` that wraps another `MotorDrive`, so a test cannot tell it apart from a plain drive (the decorator pattern; decision 006). All the drives in a run share one `SafetyLatch`, so a trip or STOP in one disables them all. `CalibratedTorqueSensor` wraps the cradle the same way: for the tests that measure with it, it divides each reading by the sensitivity the cradle's latest calibration found for the reading's sign (decision 019).
+A test only ever sees a `Rig`: the motor's drive, the torque sensor and the clock, plus the absorber, the voltage probe and the shaft encoder when the rig is driven (decision 007), and the operator, for steps only a person can do, such as hanging masses (decision 018). A fast current probe on a phase lead joins them on the locked rotor (decision 023). The simulator provides one implementation of each device, and the rig's own implementations follow in the hardware phase. `SafeDrive` is a `MotorDrive` that wraps another `MotorDrive`, so a test cannot tell it apart from a plain drive (the decorator pattern; decision 006). All the drives in a run share one `SafetyLatch`, so a trip or STOP in one disables them all. `CalibratedTorqueSensor` wraps the cradle the same way: for the tests that measure with it, it divides each reading by the sensitivity the cradle's latest calibration found for the reading's sign (decision 019).
 
 ```mermaid
 classDiagram
@@ -43,6 +43,11 @@ classDiagram
         <<abstract>>
         +read_block(duration_s)* AngleSeries
     }
+    class CurrentProbe {
+        <<abstract>>
+        +read_block(duration_s)* CurrentSeries
+    }
+    class SimCurrentProbe
     class Clock {
         <<abstract>>
         +now_s()* float
@@ -90,6 +95,8 @@ classDiagram
     Rig *-- "1" TorqueSensor : torque
     Rig *-- "0..1" VoltageSensor : voltage
     Rig *-- "0..1" ShaftEncoder : encoder
+    Rig *-- "0..1" CurrentProbe : current_probe
+    CurrentProbe <|-- SimCurrentProbe
     Rig *-- "1" Clock : clock
     MotorDrive <|-- SimMotorDrive
     MotorDrive <|-- SafeDrive
@@ -190,6 +197,12 @@ classDiagram
         +settings : DisturbanceSettings
     }
     class DisturbanceSettings
+    class CurrentStepTest {
+        +settings : CurrentStepSettings
+    }
+    class CurrentStepSettings {
+        +levels_a() list
+    }
     class CradleResonanceTest {
         +settings : CradleResonanceSettings
     }
@@ -271,6 +284,8 @@ classDiagram
     TestProcedure <|-- EfficiencyMapTest
     TestProcedure <|-- ShortedDragTest
     TestProcedure <|-- CradleResonanceTest
+    TestProcedure <|-- CurrentStepTest
+    CurrentStepTest *-- "1" CurrentStepSettings
     CradleResonanceTest *-- "1" CradleResonanceSettings
     ShortedDragTest *-- "1" ShortedDragSettings
     EfficiencyMapTest *-- "1" EfficiencyMapSettings
@@ -406,8 +421,8 @@ sequenceDiagram
 
 | Module | What it holds |
 | --- | --- |
-| `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`), and the operator's steps (`HangMasses`, `ShortPhases`) |
-| `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). Shorted, the motor's phases carry the current their back-EMF drives (decision 021). The cradle can be given a mode of its own (decision 022). |
+| `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`, `CurrentSeries`), and the operator's steps (`HangMasses`, `ShortPhases`) |
+| `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). Shorted, the motor's phases carry the current their back-EMF drives (decision 021). The cradle can be given a mode of its own (decision 022). The locked bench has a fast probe on phase A (decision 023). |
 | `procedure.py` | `TestProcedure`, `Rig`, `LivePlot` and `DatasheetRow` |
 | `params.py` | `param()`, which declares a setting's label, unit and limits once |
 | `torque_constant.py`, `phase.py`, `back_emf.py`, `cogging.py`, `thermal.py` | One test each: its settings, protocol, analysis and plot |
@@ -418,6 +433,7 @@ sequenceDiagram
 | `efficiency_map.py` | The efficiency map and envelope: its settings, protocol, analysis and plot (decision 020) |
 | `shorted_drag.py` | The drag with the phases shorted: its settings, protocol, analysis and plot (decision 021) |
 | `cradle_resonance.py` | The cradle's resonance: its settings, protocol, analysis and plot (decision 022) |
+| `current_step.py` | The current-loop step, Torres et al.'s LR-1: its settings, protocol, analysis and plot (decision 023) |
 | `sweep.py` | Commands sent every period (held, ramped or sine), the sine fit and the frequency response, for the tests that read every 1 ms |
 | `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share, and the motor's current ramps the efficiency map adds |
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder; `completed_runs()`, which reads run folders back, and `latest_calibration()`, which finds the cradle calibration a run applies |

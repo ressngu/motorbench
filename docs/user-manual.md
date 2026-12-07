@@ -47,7 +47,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 | Run | The simulation speed, Start, Continue, STOP, the last run's folder and the datasheet |
 | Live readings | The motor drive's latest current, speed, bus voltage and temperature |
 | Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale |
-| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, the efficiency map and the cradle resonance, motor temperature for the thermal, phase and calibration tests, and shaft speed for the others |
+| Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, the efficiency map, the cradle resonance and the current-loop step, motor temperature for the thermal, phase and calibration tests, and shaft speed for the others |
 | Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows how far the test is, in trials, minutes or points (a step or a frequency), and the time left |
 
 ## Run a test
@@ -297,6 +297,20 @@ The rotor is locked, and the drive follows a random current, white noise filtere
 | Recording time | 10 to 600 s | 60 s | Longer averages more, for a smoother response |
 | Random seed | 0 to 999999 | 0 | Picks the random current, so a run can be repeated |
 
+### Current-loop step
+
+The rotor is locked, and a fast current probe is clamped on one of the motor's phase leads. The drive steps its current from zero to each level and holds it, as Torres et al.'s LR-1 steps the torque to the peak, with steps between. The drive reports its current only every few milliseconds, so the probe times the rise, the overshoot and the settling. For a first-order loop, as ODrive tunes its current loop, the bandwidth is 0.35 over the rise time; the datasheet gives it from the smallest step. The cradle's torque over the current checks the torque. A probe's phase carries less of the current at some rotor angles: if it carries less than 30%, the test stops and asks you to lock the rotor a few degrees on. Methods: Torres et al. (2026), Sec. 4.2; Åström and Murray (2008), Sec. 5.3; decision 023. It takes about 35 seconds with the defaults.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Top current | 1 to 15 A | 15 A | The largest step: the BotWheel's peak current |
+| Steps | 1 to 5 | 3 | Levels in equal parts up to the top |
+| Hold | 0.05 to 1 s | 0.25 s | Time each level is held, Torres et al.'s 0.25 s |
+| Rest | 0.5 to 10 s | 2 s | Time at zero current before each step |
+| Trials | 2 to 20 | 5 | Times each level is stepped |
+
+On the rig, larger steps may rise more slowly: the drive's voltage limits how fast the current can change.
+
 ## Results
 
 Each run is saved in its own folder in `runs/`, named by its start time and test, such as `runs/2026-12-03_101500_torque_constant/`. Files are written as the data arrives, so a crash keeps every finished trial.
@@ -309,6 +323,7 @@ Each run is saved in its own folder in `runs/`, named by its start time and test
 | `absorber_states.csv` | Every reading of the absorber's drive, with the same columns, in the tests that couple it to the motor. In the loaded and disturbance tests its current is the load, so the file is about as large as `drive_states.csv`. |
 | `torque_samples.csv` | Every torque sample, corrected by the cradle's calibration in the torque-constant and cogging tests |
 | `voltage_samples.csv` | Every voltage sample (back-EMF test) |
+| `current_samples.csv` | Every sample from the fast current probe on a phase lead (current-loop step) |
 | `angle_samples.csv` | Every shaft-encoder sample (cogging test) |
 | `summary.json` | The results, such as Kt, its 95% interval and R² |
 | `plot.png` | The result plot |

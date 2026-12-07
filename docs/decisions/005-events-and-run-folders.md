@@ -59,6 +59,7 @@ Options: at the end of the run, or as events arrive (streaming).
   | `torque_samples.csv` | Every raw torque sample the procedure read: `t_s, torque_nm` (added 2026-12-04: corrected by the cradle's calibration in the tests that use it, decision 019) |
   | `drive_states.csv` | Every drive snapshot: `t_s, iq_a, speed_rad_s, angle_rad, vbus_v, temp_c` (and `ibus_a`, added 2026-12-04 by decision 016) |
   | `absorber_states.csv` | Every snapshot of the absorber's drive, with the same columns (added 2026-12-04) |
+  | `current_samples.csv` | Every phase-current sample from the fast probe: `t_s, current_a` (added 2026-12-06 by decision 023) |
   | `trials.csv` | One row per trial |
   | `summary.json` | Headline results, such as Kt, its 95% interval and R² |
   | `plot.png` | The result plot |

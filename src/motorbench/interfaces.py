@@ -82,6 +82,28 @@ class TorqueSeries:
 
 
 @dataclass(frozen=True, eq=False)
+class CurrentSeries:
+    """Fast samples of one phase's current from a probe (decision 023).
+
+    Attributes:
+        t_s: Sample times, from the run's clock.
+        current_a: The phase's current at each sample time.
+    """
+
+    t_s: NDArray[np.float64]
+    current_a: NDArray[np.float64]
+
+    def __post_init__(self) -> None:
+        """Check that every sample has a time.
+
+        Raises:
+            ValueError: If the two arrays have different shapes.
+        """
+        if self.t_s.shape != self.current_a.shape:
+            raise ValueError("t_s and current_a must have the same shape")
+
+
+@dataclass(frozen=True, eq=False)
 class VoltageSeries:
     """Raw voltage samples from a voltage sensor (decision 007).
 
@@ -177,6 +199,21 @@ class TorqueSensor(ABC):
 
     @abstractmethod
     def read_block(self, duration_s: float) -> TorqueSeries:
+        """Return the samples from the last ``duration_s`` seconds.
+
+        Doesn't wait: only ``Clock.wait()`` lets time pass.
+        """
+
+
+class CurrentProbe(ABC):
+    """A fast probe on one of the motor's phase leads (decision 023).
+
+    On the rig, the ACS724 current sensor read by the Analog Discovery
+    3, far faster than the drive reports its current over CAN.
+    """
+
+    @abstractmethod
+    def read_block(self, duration_s: float) -> CurrentSeries:
         """Return the samples from the last ``duration_s`` seconds.
 
         Doesn't wait: only ``Clock.wait()`` lets time pass.

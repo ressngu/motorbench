@@ -20,6 +20,7 @@ from motorbench.calibration import CalibrationTest
 from motorbench.events import (
     AbsorberStates,
     AngleSamples,
+    CurrentSamples,
     DriveStates,
     EventSink,
     Progress,
@@ -30,6 +31,7 @@ from motorbench.events import (
 from motorbench.interfaces import (
     AngleSeries,
     Clock,
+    CurrentSeries,
     DriveState,
     MotorDrive,
     RunStoppedError,
@@ -119,6 +121,18 @@ def test_voltage_samples_are_saved_as_csv_rows(tmp_path: Path) -> None:
         ["t_s", "voltage_v"],
         ["0.0", "1.5"],
         ["0.0001", "-2.0"],
+    ]
+
+
+def test_current_samples_are_saved_as_csv_rows(tmp_path: Path) -> None:
+    folder = RunFolder(tmp_path / "run")
+    series = CurrentSeries(np.array([0.0, 5e-5]), np.array([0.1, 2.5]))
+    folder.emit(CurrentSamples(series))
+    folder.close()
+    assert read_csv(tmp_path / "run" / "current_samples.csv") == [
+        ["t_s", "current_a"],
+        ["0.0", "0.1"],
+        ["5e-05", "2.5"],
     ]
 
 
