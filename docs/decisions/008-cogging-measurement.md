@@ -82,7 +82,7 @@ Two constraints shape the answers:
 - Hardware phase:
   - The shaft encoder needs at least 8,192 counts per revolution, so every bin gets samples; 14 bits gives two counts per bin. The hub reads it in the same frame as the load cells.
   - At 1 kHz, a sample must move less than a bin, which limits the speed to about 5 rpm.
-  - The cradle's band from test A2 replaces the 10 Hz default.
+  - The cradle's band from test A2 replaces the 10 Hz default. (Added 2026-12-06: decision 022 adds A2; set the cradle bandwidth to its flat band.)
   - The BotWheel's cogging is small next to the 200 N load cells' range (the simulator's 25 mN·m is 0.25% of ±10 N·m at the 50 mm arm). Averaging removes noise but not a load cell's resolution, so the smaller load-cell pair planned for small motors suits this test.
 - Decision 001 gets a dated note: a fourth device interface.
 

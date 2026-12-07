@@ -190,6 +190,12 @@ classDiagram
         +settings : DisturbanceSettings
     }
     class DisturbanceSettings
+    class CradleResonanceTest {
+        +settings : CradleResonanceSettings
+    }
+    class CradleResonanceSettings {
+        +current_a() ndarray
+    }
     class ShortedDragTest {
         +settings : ShortedDragSettings
     }
@@ -264,6 +270,8 @@ classDiagram
     DisturbanceTest *-- "1" DisturbanceSettings
     TestProcedure <|-- EfficiencyMapTest
     TestProcedure <|-- ShortedDragTest
+    TestProcedure <|-- CradleResonanceTest
+    CradleResonanceTest *-- "1" CradleResonanceSettings
     ShortedDragTest *-- "1" ShortedDragSettings
     EfficiencyMapTest *-- "1" EfficiencyMapSettings
     BackEmfTest ..> AbsorberSpeed : ramps the absorber
@@ -399,7 +407,7 @@ sequenceDiagram
 | Module | What it holds |
 | --- | --- |
 | `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`), and the operator's steps (`HangMasses`, `ShortPhases`) |
-| `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). Shorted, the motor's phases carry the current their back-EMF drives (decision 021). |
+| `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). Shorted, the motor's phases carry the current their back-EMF drives (decision 021). The cradle can be given a mode of its own (decision 022). |
 | `procedure.py` | `TestProcedure`, `Rig`, `LivePlot` and `DatasheetRow` |
 | `params.py` | `param()`, which declares a setting's label, unit and limits once |
 | `torque_constant.py`, `phase.py`, `back_emf.py`, `cogging.py`, `thermal.py` | One test each: its settings, protocol, analysis and plot |
@@ -409,6 +417,7 @@ sequenceDiagram
 | `disturbance.py` | The disturbance rejection test: its settings, protocol, analysis and plot |
 | `efficiency_map.py` | The efficiency map and envelope: its settings, protocol, analysis and plot (decision 020) |
 | `shorted_drag.py` | The drag with the phases shorted: its settings, protocol, analysis and plot (decision 021) |
+| `cradle_resonance.py` | The cradle's resonance: its settings, protocol, analysis and plot (decision 022) |
 | `sweep.py` | Commands sent every period (held, ramped or sine), the sine fit and the frequency response, for the tests that read every 1 ms |
 | `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share, and the motor's current ramps the efficiency map adds |
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder; `completed_runs()`, which reads run folders back, and `latest_calibration()`, which finds the cradle calibration a run applies |
