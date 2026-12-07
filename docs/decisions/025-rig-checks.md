@@ -50,7 +50,7 @@ Lecture 17 places hardware-in-the-loop tests above software-in-the-loop ones: th
 
 ## References
 
-- Gao, J. (2026). *Testing* (MECH 410G Lecture 17): slides 16 to 18, software- and hardware-in-the-loop testing.
+- Gao, J. (2026). *Software Testing and Test Pipelines* (MECH 410G Lecture 17): slides 16 to 18, software- and hardware-in-the-loop testing. (Added 2026-12-07: the lecture's title corrected; it was given as *Testing*.)
 - Lee, U. H., Shepherd, T., Kim, S., De, A., Su, H., Gregg, R., Mooney, L., & Rouse, E. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080. Sec. III-A2 (a back-EMF 5 to 10% above the datasheet's). https://arxiv.org/abs/2310.00080
 - ODrive Robotics. ODrive Motors, BotWheel table (Kt 0.951 N·m/A, Kv 8.7 rpm/V). https://docs.odriverobotics.com/v/latest/hardware/odrive-motors.html
 - Decisions 001, 005, 007, 008 (the conventions each check confirms) and 024 (motor files).

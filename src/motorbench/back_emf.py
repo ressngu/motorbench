@@ -63,7 +63,12 @@ current through the drive's diodes.
 """
 
 MAX_HARMONIC = 40
-"""Highest harmonic counted in the THD."""
+"""Highest harmonic counted in the THD, if the sample rate allows.
+
+Only harmonics below the Nyquist frequency, half the sample rate, can
+be counted (Lecture 20, slide 14): with 1 kHz samples at 200 rpm (a
+50 Hz fundamental), that is the 9th. Each trial says how far it got.
+"""
 
 
 @dataclass(frozen=True)
@@ -144,6 +149,8 @@ class Trial:
         thd: Total harmonic distortion: the harmonics' RMS over the
             fundamental's.
         periods: Electrical periods in the analysed window.
+        top_harmonic: Highest harmonic the THD counts: the 40th, or
+            the last below the Nyquist frequency.
     """
 
     commanded_rad_s: float
@@ -151,6 +158,7 @@ class Trial:
     amplitude_v: float
     thd: float
     periods: int
+    top_harmonic: int = MAX_HARMONIC
 
 
 @dataclass(frozen=True, eq=False)
@@ -171,7 +179,11 @@ class BackEmfResult:
             datasheets.
         kt_nm_a: Torque constant, (sqrt(3) / 2) * ke_ll (decision 007).
         kt_ci95_nm_a: Half-width of its 95% confidence interval.
-        thd: Mean THD over the trials.
+        thd: Mean THD of the trials that count to ``top_harmonic``.
+            Faster trials count fewer harmonics, so only the fastest
+            are averaged: each counts the same harmonics, and they
+            have the most signal.
+        top_harmonic: Highest harmonic every trial's THD counts.
         speed_rad_s: Mean speed at each speed and direction.
         amplitude_v: Mean amplitude at each speed and direction.
         trials: Every trial, in the order they ran.
@@ -188,6 +200,7 @@ class BackEmfResult:
     kt_nm_a: float
     kt_ci95_nm_a: float
     thd: float
+    top_harmonic: int
     speed_rad_s: NDArray[np.float64]
     amplitude_v: NDArray[np.float64]
     trials: tuple[Trial, ...]
@@ -308,6 +321,7 @@ class BackEmfTest(TestProcedure[list[Trial], BackEmfResult]):
             "kt_nm_a": result.kt_nm_a,
             "kt_ci95_nm_a": result.kt_ci95_nm_a,
             "thd": result.thd,
+            "thd_top_harmonic": float(result.top_harmonic),
         }
 
     @classmethod
@@ -352,7 +366,7 @@ class BackEmfTest(TestProcedure[list[Trial], BackEmfResult]):
             ),
             DatasheetRow(
                 "back_emf_thd",
-                "Back-EMF distortion (THD)",
+                thd_label(summary.get("thd_top_harmonic")),
                 100.0 * summary["thd"],
                 "%",
             ),
@@ -385,20 +399,30 @@ def measure_trial(
     """
     first, last = states[0], states[-1]
     speed_rad_s = (last.angle_rad - first.angle_rad) / (last.t_s - first.t_s)
-    amplitude_v, thd, periods = fundamental(voltage, speed_rad_s, pole_pairs)
+    amplitude_v, thd, periods, top = fundamental(
+        voltage, speed_rad_s, pole_pairs
+    )
     return Trial(
         commanded_rad_s=commanded_rad_s,
         speed_rad_s=speed_rad_s,
         amplitude_v=amplitude_v,
         thd=thd,
         periods=periods,
+        top_harmonic=top,
     )
+
+
+def thd_label(top_harmonic: float | None) -> str:
+    """Name the THD row, with how far it counted if the run says."""
+    if top_harmonic is None:
+        return "Back-EMF distortion (THD)"
+    return f"Back-EMF distortion (THD to harmonic {top_harmonic:.0f})"
 
 
 def fundamental(
     voltage: VoltageSeries, speed_rad_s: float, pole_pairs: int
-) -> tuple[float, float, int]:
-    """Return the fundamental's peak, the THD and the periods used.
+) -> tuple[float, float, int, int]:
+    """Return the fundamental's peak, THD, periods and top harmonic.
 
     Power analyzers lock their FFT to the fundamental so that it holds
     whole cycles (Yokogawa). Here the encoder's speed gives the
@@ -406,10 +430,13 @@ def fundamental(
     whole number of periods: whole mechanical revolutions when it
     holds at least one, so every pole pair counts equally. The
     fundamental then falls exactly on an FFT bin, and each harmonic on
-    a multiple of it.
+    a multiple of it. The THD counts harmonics up to the 40th, but
+    only those below the Nyquist frequency: above it, a harmonic's bin
+    doesn't exist, and at it, the bin depends on the samples' phase.
 
     Raises:
-        ValueError: If the record is shorter than one period.
+        ValueError: If the record is shorter than one period, or too
+            slowly sampled to hold its second harmonic.
     """
     t_s = voltage.t_s
     dt_s = float(t_s[-1] - t_s[0]) / (t_s.size - 1)
@@ -423,11 +450,17 @@ def fundamental(
     if periods < 1:
         raise ValueError("the record is shorter than one electrical period")
     samples = round(periods / (turns_per_s * pole_pairs * dt_s))
+    # Harmonic h is below Nyquist if 2 * h * periods < samples.
+    top = min(MAX_HARMONIC, (samples - 1) // (2 * periods))
+    if top < 2:
+        raise ValueError(
+            "the voltage is sampled too slowly for its second harmonic"
+        )
     spectrum = np.abs(np.fft.rfft(voltage.voltage_v[-samples:]))
-    harmonics = spectrum[2 * periods : (MAX_HARMONIC + 1) * periods : periods]
+    harmonics = spectrum[2 * periods : (top + 1) * periods : periods]
     amplitude_v = 2.0 * float(spectrum[periods]) / samples
     thd = float(np.sqrt(np.sum(harmonics**2))) / float(spectrum[periods])
-    return amplitude_v, thd, periods
+    return amplitude_v, thd, periods, top
 
 
 def fit_back_emf(trials: Sequence[Trial]) -> BackEmfResult:
@@ -454,6 +487,7 @@ def fit_back_emf(trials: Sequence[Trial]) -> BackEmfResult:
     )
     fit = stats.linregress(speed_rad_s, amplitude_v)
     t_95 = t95(len(commands) - 2)
+    top = min(t.top_harmonic for t in trials)
     forward = np.array(commands) > 0.0
     ke = float(fit.slope)
     ke_ci95 = t_95 * float(fit.stderr)
@@ -474,7 +508,8 @@ def fit_back_emf(trials: Sequence[Trial]) -> BackEmfResult:
         ke_vrms_krpm=ke * rpm(1000.0) / math.sqrt(2.0),
         kt_nm_a=math.sqrt(3.0) / 2.0 * ke,
         kt_ci95_nm_a=math.sqrt(3.0) / 2.0 * ke_ci95,
-        thd=float(np.mean([t.thd for t in trials])),
+        thd=float(np.mean([t.thd for t in trials if t.top_harmonic == top])),
+        top_harmonic=top,
         speed_rad_s=speed_rad_s,
         amplitude_v=amplitude_v,
         trials=tuple(trials),

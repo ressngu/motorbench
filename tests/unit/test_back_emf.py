@@ -4,6 +4,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 import math
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -127,7 +128,7 @@ def test_the_absorber_is_capped_and_nothing_else_changes() -> None:
 def test_fft_recovers_a_known_amplitude_with_harmonics_and_noise() -> None:
     speed_rad_s = rpm(137.0)  # not a whole number of samples per period
     voltage = waveform(speed_rad_s, noise_v=0.05)
-    amplitude_v, thd, _ = fundamental(voltage, speed_rad_s, POLE_PAIRS)
+    amplitude_v, thd, _, _ = fundamental(voltage, speed_rad_s, POLE_PAIRS)
     assert amplitude_v == pytest.approx(KE * speed_rad_s, rel=1e-3)
     assert thd == pytest.approx(math.hypot(0.04, 0.02), abs=2e-3)
 
@@ -143,7 +144,7 @@ def test_rms_reads_high_where_the_fundamental_does_not() -> None:
     assert rms_peak_v / true_v == pytest.approx(
         math.sqrt(1 + thd**2), rel=1e-3
     )
-    amplitude_v, _, _ = fundamental(voltage, speed_rad_s, POLE_PAIRS)
+    amplitude_v, _, _, _ = fundamental(voltage, speed_rad_s, POLE_PAIRS)
     assert amplitude_v == pytest.approx(true_v, rel=1e-3)
 
 
@@ -160,9 +161,37 @@ def test_record_is_trimmed_to_whole_periods(
 ) -> None:
     speed_rad_s = rpm(speed_rpm)
     voltage = waveform(speed_rad_s, duration_s=duration_s)
-    amplitude_v, _, used = fundamental(voltage, speed_rad_s, POLE_PAIRS)
+    amplitude_v, _, used, _ = fundamental(voltage, speed_rad_s, POLE_PAIRS)
     assert used == periods
     assert amplitude_v == pytest.approx(KE * speed_rad_s, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("speed_rpm", "top"),
+    [
+        (20.0, 40),  # 5 Hz: the 40th harmonic, 200 Hz, is far below 500 Hz
+        (100.0, 19),  # 25 Hz: the 20th sits on the Nyquist frequency
+        (200.0, 9),  # 50 Hz: the 10th does
+    ],
+)
+def test_the_thd_counts_only_harmonics_below_nyquist(
+    speed_rpm: float, top: int
+) -> None:
+    # Lecture 20, slide 14: with 1 kHz samples, nothing at or above
+    # 500 Hz can be counted, so the THD says how far it got.
+    speed_rad_s = rpm(speed_rpm)
+    _, thd, _, counted = fundamental(
+        waveform(speed_rad_s), speed_rad_s, POLE_PAIRS
+    )
+    assert counted == top
+    assert thd == pytest.approx(math.hypot(0.04, 0.02), abs=1e-3)
+
+
+def test_a_record_too_slow_for_the_second_harmonic_is_refused() -> None:
+    # 2000 rpm is a 500 Hz fundamental: its 2nd harmonic is 1 kHz.
+    speed_rad_s = rpm(2000.0)
+    with pytest.raises(ValueError, match="second harmonic"):
+        fundamental(waveform(speed_rad_s), speed_rad_s, POLE_PAIRS)
 
 
 def test_record_shorter_than_one_period_is_refused() -> None:
@@ -211,6 +240,22 @@ def test_fit_recovers_ke_and_what_follows_from_it() -> None:
     assert result.kv_rpm_v == pytest.approx(8.70, abs=0.01)
     assert result.ke_vrms_krpm == pytest.approx(81.3, abs=0.05)
     assert result.thd == pytest.approx(0.05)
+
+
+def test_the_thd_averages_trials_that_count_the_same_harmonics() -> None:
+    # A fast trial counts to the 9th and reads 0.04; slow ones count to
+    # the 40th and read more. Averaging both would name neither.
+    trials = [
+        replace(t, thd=0.04, top_harmonic=9)
+        if abs(t.commanded_rad_s) == 20.0
+        else replace(t, thd=0.06)
+        for t in line_trials(KE, KE)
+    ]
+    result = fit_back_emf(trials)
+    assert result.top_harmonic == 9
+    assert result.thd == pytest.approx(0.04)
+    row = BackEmfTest.datasheet_rows(BackEmfTest().summary(result))[-1]
+    assert row.label == "Back-EMF distortion (THD to harmonic 9)"
 
 
 def test_fit_gives_each_direction_its_own_slope() -> None:
