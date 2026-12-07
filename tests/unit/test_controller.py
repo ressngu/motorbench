@@ -45,6 +45,7 @@ from motorbench.loop_response import (
 )
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
+from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.shorted_drag import ShortedDragTest
 from motorbench.sim import SimBench
@@ -272,6 +273,8 @@ def test_each_test_plots_the_reading_that_moves() -> None:
         CalibrationTest: "Motor temperature",
         CradleResonanceTest: "Drive current",
         CurrentStepTest: "Drive current",
+        LockedRigCheck: "Drive current",
+        DrivenRigCheck: "Shaft speed",
     }
     with pytest.raises(ValueError, match="no reading called 'torque_nm'"):
         reading_for("torque_nm")
