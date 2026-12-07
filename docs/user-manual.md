@@ -113,7 +113,7 @@ On the rig, set the drive's `resistance_calib_max_voltage` a little above 1.5 ×
 
 ### Back-EMF constant
 
-The absorber spins the motor with its phases open, from 25 to 200 rpm in 25 rpm steps, both ways. The back-EMF constant is the slope of the line-to-line voltage's fundamental against speed, and Kt and Kv follow from it. Method: the no-load test described by Bojoi and Armando, with conventions from Lee et al. (2023). It takes about 5 minutes with the defaults.
+The absorber spins the motor with its phases open, from 25 to 200 rpm in 25 rpm steps, both ways. The back-EMF constant is the slope of the line-to-line voltage's fundamental against speed, and Kt and Kv follow from it. The distortion (THD) counts the harmonics up to the 40th, or up to the last one below half the sample rate: the 9th at 200 rpm with the simulator's 1 kHz samples. Faster trials count fewer, so the THD averages the trials that count the fewest, and the datasheet names how far they count. Method: the no-load test described by Bojoi and Armando, with conventions from Lee et al. (2023). It takes about 5 minutes with the defaults.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
