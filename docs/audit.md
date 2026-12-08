@@ -55,12 +55,12 @@ The run folders and datasheet of this baseline are the reference for every later
 | F10 | SIM, MOT | S3 | P2 | Open | The simulator models the BotWheel only and refuses another motor's file (decision 024), so a new motor can't be rehearsed before it is on the rig |
 | F11 | RT, RES | S2 | P1 | To check | The loop tests' phase includes the simulator's 1 ms hold, half a step of delay (Lecture 20: ZOH adds T/2) |
 | F12 | RES, UNC | S3 | P1 | Open | The cogging amplitude reads 0.9% low, 3.8 times its interval. Decision 008 explains why: 0.2% comes from the angle bins, and the rest is viscous drag on the speed ripple that cogging itself causes (with no viscous friction the test reads 0.024994 against 0.025 N·m). The rig will see the same bias, yet neither the interval nor the datasheet carries it. Correct for it from the encoder's speed and b, or report it as a bias |
-| F13 | UNC | S3 | P1 | Open | Loop bandwidths are interpolated linearly between 20 frequencies. On that grid the exact model gives 12.673 Hz, against 12.754 Hz on a fine one: 0.6% low, far outside the reported ±0.0001 Hz, which covers trial-to-trial scatter only |
+| F13 | UNC | S3 | P1 | Fixed (PR 7): the bandwidth is read from a cubic spline through the gain in dB against log frequency; on the simulator it now reads 12.7538 Hz against the model's 12.7526 Hz | Loop bandwidths are interpolated linearly between 20 frequencies. On that grid the exact model gives 12.673 Hz, against 12.754 Hz on a fine one: 0.6% low, far outside the reported ±0.0001 Hz, which covers trial-to-trial scatter only |
 | F14 | SIM | S3 | P2 | Open | With 1 ms steps, the BotWheel's 270th-order cogging aliases above about 111 rpm (270 × 111/60 Hz = 500 Hz), and sensors are sampled at 1 kHz with no anti-aliasing filter. The cogging test runs at 1 rpm, so no result changes; the driven tests' speed ripple is slightly wrong |
 | F15 | COM, RES | S2 | P1 | Fixed (PR 6): decision 027 built; Kt at three lock angles with the ripple fitted out, and the current step's torque per amp at each level with its ratio to the smallest | The rig plan's B2 asks Kt at three lock angles from −10 to 10 A in 2 A steps; the test uses one angle from −5 to 5 A in 1 A steps, and no decision records why. On a real motor, back-EMF harmonics make torque ripple, so Kt at one angle is biased by the ripple there; the simulator has no such ripple, so its tests can't show it. Above 5 A, Kt(i) shows saturation, but needs holds within the 15 A, 3 s peak |
-| F16 | COM, SAF | S2 | P1 | Decided (PR 5): decision 028, one map at the bus the motor runs from, with the voltage stated; the window moves to the rig file; to build | The rig plan's C1 and C2 map efficiency at 24 and 36 V; the test runs at whatever the bus is, and the BotWheel's limits (32 to 40 V) would stop a 24 V run. Decide which gives way |
+| F16 | COM, SAF | S2 | P1 | Fixed (PR 7): decision 028 built; the map records its bus voltage and every row that rests on it names it. The bus window moves to the rig file with RIG-1 | The rig plan's C1 and C2 map efficiency at 24 and 36 V; the test runs at whatever the bus is, and the BotWheel's limits (32 to 40 V) would stop a 24 V run. Decide which gives way |
 | F17 | COM | S3 | P2 | Open | The rig plan's E1, cart emulation, is not built |
-| F18 | RES, DAT | S3 | P1 | Open | With friction, the position loop's bandwidth depends on the sine's amplitude: 4.0 Hz at the default 5°, against 5.0 Hz without friction (a tested behaviour, decision 012). The datasheet row doesn't name the amplitude |
+| F18 | RES, DAT | S3 | P1 | Fixed (PR 7): each loop row on the datasheet names its sine amplitude, step size or load, such as "±5° sines" | With friction, the position loop's bandwidth depends on the sine's amplitude: 4.0 Hz at the default 5°, against 5.0 Hz without friction (a tested behaviour, decision 012). The datasheet row doesn't name the amplitude |
 | F19 | RIG, DOC | S3 | P1 | Open | Which way positive turns, seen from the shaft's end, is set when the drive is calibrated and recorded nowhere. The rig checks confirm the sensors agree with each other, not with a stated direction |
 | F20 | DOC | S4 | P0 | Fixed (this PR) | Decision 025 gave Lecture 17 the title *Testing*; it is *Software Testing and Test Pipelines* |
 | F21 | DOC | S4 | P2 | Open | Citation form: Lee et al. (2023) appears in two forms; Taran et al. (2019) lacks pages; Leitner et al.'s volume and pages were not confirmed (the DOI was). `references.md` gives the checked forms |
@@ -86,7 +86,7 @@ The run folders and datasheet of this baseline are the reference for every later
 | B4, shorted drag | Built | Decision 021 |
 | B5, cogging | Built | Decision 008 |
 | B6, inertia and friction | Built by Lee et al.'s sines, not the two-slope method | Decision 013 |
-| C1 and C2, efficiency and envelope | Built, at one bus voltage | Decision 020, F16 |
+| C1 and C2, efficiency and envelope | Built, at the bus the motor runs from, which every row names; the 24 V map dropped | Decisions 020 and 028 |
 | C3, thermal | Built | Decision 011 |
 | D1, current loop (LR-2) | Built on the simulator; its rig half waits for the probe | Decision 023 |
 | D2, speed and position loops | Built | Decision 012 |
@@ -123,13 +123,13 @@ The simulator's parameters are the truth; each result should come back within it
 | R housing–air (K/W) | 1.9 | 1.9008 | +0.04% | ±0.04% | 1.0 | 2% |
 | C winding (J/K) | 120 | 119.34 | −0.55% | ±0.36% | 1.5 | 5% |
 | C housing (J/K) | 900 | 899.99 | −0.001% | ±0.07% | 0.0 | 3% |
-| Speed bandwidth (Hz) | 12.754 | 12.674 | −0.63% | ±0.001% | **480** | 1% |
+| Speed bandwidth (Hz) | 12.7526 | 12.7538 | +0.010% | ±0.001% | **8.0** | 1% |
 | Current bandwidth (Hz) | 159.15 | 159.29 | +0.08% | ±0.96% | 0.1 | 1% |
 | Torque per amp, current step, one angle (N·m/A) | 0.93198 | 0.93174 | −0.025% | ±0.063% | 0.4 | 0.2% |
 | Torque per amp at 10 A over 5 A | 1 | 1.00095 | +0.095% | ±0.24% | 0.4 | Its interval |
 | Torque per amp at 15 A over 5 A | 1 | 1.00083 | +0.083% | ±0.14% | 0.6 | Its interval |
 | Cradle resonance gain, one angle (N·m/A) | 0.93198 | 0.93180 | −0.019% | ±0.028% | 0.7 | 0.1% |
-Every bias is inside its SIL tolerance. Two results lie well outside their intervals, and both are explained: the cogging amplitude (F12) and the speed loop's bandwidth (F13). The position loop's 4.0 Hz against the frictionless model's 5.0 Hz is friction, as its own test expects (F18). Three more sit just outside, 1.3 to 1.5 times their intervals: the inertia and two of the thermal fit's values. That is more than a 95% interval allows by chance across 22 results, so the simulator's 1 ms steps leave small biases of 0.02 to 0.6%, as decision 013 found for the inertia, 0.15% low from the shaft's 1 ms steps. They are far inside the tolerances and matter only on the simulator; they are not chased further. Until PR 6 this table said the current step's torque per amp had no interval; its summary has had one, ±0.063%, since decision 023.
+Every bias is inside its SIL tolerance. Two results lie well outside their intervals, and both are explained: the cogging amplitude (F12) and the speed loop's bandwidth. The bandwidth's interval holds only the noiseless simulator's trial-to-trial scatter, ±0.001%, and its +0.010% is what remains of the interpolation's bias once the spline replaced straight lines (F13; −0.63% before). Its truth is now the model's exact −3 dB point, 12.7526 Hz, where the table used to give 12.754 Hz, the first point below −3 dB on a fine grid. The position loop's 4.0 Hz against the frictionless model's 5.0 Hz is friction, as its own test expects (F18). Three more sit just outside, 1.3 to 1.5 times their intervals: the inertia and two of the thermal fit's values. That is more than a 95% interval allows by chance across 22 results, so the simulator's 1 ms steps leave small biases of 0.02 to 0.6%, as decision 013 found for the inertia, 0.15% low from the shaft's 1 ms steps. They are far inside the tolerances and matter only on the simulator; they are not chased further. Until PR 6 this table said the current step's torque per amp had no interval; its summary has had one, ±0.063%, since decision 023.
 
 ### DES-1: dependencies between modules
 
@@ -259,5 +259,6 @@ Each step updates the drives before the shaft, so their coupling lags one step. 
 - 2026-12-07, PR 4: DES-3 and DES-6 done.
 - 2026-12-07, PR 5: F15 and F16 decided (decisions 027 and 028); TST-1's coverage gaps closed or justified.
 - 2026-12-07, PR 6: F15 fixed (decision 027 built, v0.19.0); RES-3 and the uncertainty table brought to v0.19.0, and RES-3's current-step interval corrected; F27 and F28 found. Windows caught `combined_u95()` truncating 18 degrees of freedom to 17 when rounding left 17.999999999999996; fixed before merge, with a test.
+- 2026-12-07, PR 7: F13, F16 and F18 fixed (decision 028 built, v0.20.0); the speed bandwidth's truth in RES-3 corrected to the model's exact −3 dB point.
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
+from scipy.interpolate import CubicSpline
+from scipy.optimize import brentq
 
 from motorbench.driven import ABSORBER_KT_NM_A, MAX_LOAD_NM, rpm
 from motorbench.events import EventSink, Progress, TrialRow
@@ -38,7 +40,7 @@ from motorbench.procedure import (
     Rig,
     TestWithSettings,
 )
-from motorbench.rounding import with_interval
+from motorbench.rounding import with_interval, with_unit
 from motorbench.sweep import (
     MIN_FIT_R2,
     PERIOD_S,
@@ -678,21 +680,43 @@ class LoopResponseTest[SettingsT: DataclassInstance](
             add("load_recovery", "s", [x.recovery_s for x in result.loads])
         out["frequencies_used"] = float(result.kept.sum())
         out["min_fit_r2"] = float(result.fit_r2.min())
+        # The conditions the results hold for, in display units (F18).
+        plan = self.plan()
+        out["sine_amplitude"] = plan.amplitude * self.scale
+        out["step_size"] = plan.step * self.scale
+        if plan.load_nm > 0.0:
+            out["load_nm"] = plan.load_nm
         return out
 
     @classmethod
     def datasheet_rows(
         cls, summary: Mapping[str, float]
     ) -> list[DatasheetRow]:
-        """Return the bandwidth, margins, step and any load step."""
+        """Return the bandwidth, margins, step and any load step.
+
+        Each row names the sine, step or load it holds for, since with
+        friction they change the results (F18); runs from before that
+        keep their labels.
+        """
+        sines = steps = ""
+        dip, recovery = "dip as the load comes on", "recovery from the load"
+        if "sine_amplitude" in summary:
+            amplitude = f"{summary['sine_amplitude']:g}"
+            step = f"{summary['step_size']:g}"
+            sines = f", ±{with_unit(amplitude, cls.unit)} sines"
+            steps = f", {with_unit(step, cls.unit)} step"
+        if "load_nm" in summary:
+            load = f"{summary['load_nm']:g} N·m load"
+            dip = f"dip as a {load} comes on"
+            recovery = f"recovery from the {load}"
         rows = [
-            ("bandwidth", "hz", "bandwidth (-3 dB)", "Hz"),
-            ("phase_margin", "deg", "phase margin", "°"),
-            ("gain_margin", "db", "gain margin", "dB"),
-            ("rise_time", "s", "step rise time (10% to 90%)", "s"),
-            ("overshoot", "pct", "step overshoot", "%"),
-            ("load_dip", cls.si_unit, "dip as the load comes on", ""),
-            ("load_recovery", "s", "recovery from the load (5%)", "s"),
+            ("bandwidth", "hz", f"bandwidth (-3 dB){sines}", "Hz"),
+            ("phase_margin", "deg", f"phase margin{sines}", "°"),
+            ("gain_margin", "db", f"gain margin{sines}", "dB"),
+            ("rise_time", "s", f"step rise time (10% to 90%){steps}", "s"),
+            ("overshoot", "pct", f"step overshoot{steps}", "%"),
+            ("load_dip", cls.si_unit, dip, ""),
+            ("load_recovery", "s", f"{recovery} (5%)", "s"),
         ]
         out = []
         for name, suffix, label, unit in rows:
@@ -978,15 +1002,24 @@ def bandwidth_hz(
 ) -> float | None:
     """Return where the gain first falls below -3 dB, or None.
 
-    Interpolated linearly in dB against log frequency.
+    Found on a cubic spline through the gain in dB against log
+    frequency, between the last point above -3 dB and the first below.
+    On the 20 test frequencies, straight lines between the points read
+    the simulated loops' bandwidths 0.6% (speed) and 1.3% (position)
+    low against a fine grid; the spline reads both within 0.02% (audit
+    F13). The margins keep straight lines, which read them within
+    0.04% and 0.07°.
     """
     below = np.flatnonzero(gain_db < BAND_DB)
     if below.size == 0 or below[0] == 0:
         return None
     i = below[0]
-    return _crossing(
-        frequencies_hz[i - 1 : i + 1], gain_db[i - 1 : i + 1], BAND_DB
+    log_f = np.log(frequencies_hz)
+    curve = CubicSpline(log_f, gain_db)
+    crossing = brentq(
+        lambda x: float(curve(x)) - BAND_DB, log_f[i - 1], log_f[i]
     )
+    return math.exp(crossing)
 
 
 def margins(

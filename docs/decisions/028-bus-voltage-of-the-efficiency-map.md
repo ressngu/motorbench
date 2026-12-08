@@ -33,6 +33,7 @@ The studies the tests follow each map at one stated voltage: Lee et al. (2019) t
 - The efficiency map and the bandwidth comparisons say which bus they hold for.
 - The safety layer keeps its bus check; only where its limits come from changes, later.
 - A motor whose application runs from another voltage gets its map there, without a code change once the rig file exists.
+- (Added 2026-12-07: as built in v0.20.0. Each point keeps its mean bus voltage, a new column in `trials.csv`. The summary keeps the points' mean, `bus_v`, and its spread, `bus_range_v`, which shows a supply's sag. The datasheet adds a row for the bus and writes "at 36.0 V" into the rows for the nominal point and the peak efficiency; the headline and the plot's title name it too, and the bandwidth-against-the-ideal section heads its ideal column "Ideal at 36.0 V". The simulated bus holds 36.0 V at every point.)
 
 ## References
 

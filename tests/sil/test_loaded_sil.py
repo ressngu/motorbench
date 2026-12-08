@@ -137,4 +137,5 @@ def test_a_loaded_run_reaches_the_datasheet(tmp_path: Path) -> None:
     (run,) = completed_runs(tmp_path)
     assert run.info["rig"]["configuration"] == "loaded"
     sheet = write_datasheet(tmp_path, BOTWHEEL_PUBLISHED).read_text("utf-8")
-    assert "Speed loop under load dip as the load comes on" in sheet
+    # Each row names the load it holds for (F18).
+    assert "Speed loop under load dip as a 2 N·m load comes on" in sheet

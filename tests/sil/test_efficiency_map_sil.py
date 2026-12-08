@@ -142,7 +142,9 @@ def test_the_map_reaches_the_datasheet(
 ) -> None:
     _, root = mapped
     sheet = write_datasheet(root, BOTWHEEL_PUBLISHED).read_text("utf-8")
-    assert "| Nominal speed (continuous current at the voltage limit) |" in (
-        sheet
-    )
-    assert "| Peak efficiency, motor and drive (" in sheet
+    # Decision 028: every row names the bus the map held for.
+    assert "| Bus voltage over the efficiency map, mean | 36" in sheet
+    assert (
+        "| Nominal speed at 36.0 V (continuous current at the voltage limit) |"
+    ) in sheet
+    assert "| Peak efficiency, motor and drive at 36.0 V (" in sheet

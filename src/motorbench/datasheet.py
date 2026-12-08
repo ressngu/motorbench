@@ -400,7 +400,9 @@ def ideal_bandwidth(
     ideal (Eq. 7) and UBUL the bandwidth under load over it (Eq. 11),
     both as percentages, as Torres et al. report them. Shown when the
     inertia and friction, a Kt, the nominal speed, the published peak
-    current and a loop's bandwidth are all here (decision 020).
+    current and a loop's bandwidth are all here (decision 020). The
+    nominal speed, and so the ideal, holds for the map's bus voltage,
+    which the section names when the map recorded it (decision 028).
     """
     values: dict[str, float] = {}
     for _, row in rows:
@@ -441,6 +443,9 @@ def ideal_bandwidth(
         lines.append(f"| {label} | {' | '.join(cells)} |")
     if not lines:
         return []
+    bus_v = values.get("map_bus_v")
+    on_bus = "" if bus_v is None else f" on its {bus_v:.1f} V bus"
+    ideal_at = "Ideal" if bus_v is None else f"Ideal at {bus_v:.1f} V"
     return [
         "## Bandwidth against the ideal",
         "",
@@ -451,7 +456,8 @@ def ideal_bandwidth(
         " - τ_k - b ω_N) (Eq. 2), and the ideal bandwidth is 0.35 / (0.8"
         " t) (Eqs. 3 and 4). For position, a π step at the nominal speed"
         " gives 0.35 ω_N / (0.8 π) (Eq. 5). J, τ_k and b come from the"
-        " inertia and friction test, ω_N from the efficiency map, and"
+        f" inertia and friction test, ω_N from the efficiency map{on_bus},"
+        " and"
         f" τ_peak is Kt times the published peak current, {peak.value:g}"
         f" A: {tau_peak:.3g} N·m. BWPI is the free bandwidth over the"
         " ideal (Eq. 7), and UBUL the bandwidth under load over it (Eq."
@@ -460,7 +466,7 @@ def ideal_bandwidth(
         " bandwidths are small-signal ones, and can pass an ideal that"
         " assumes the whole step at the nominal speed.",
         "",
-        "| Loop | Ideal | Free | BWPI | Under load | UBUL |",
+        f"| Loop | {ideal_at} | Free | BWPI | Under load | UBUL |",
         "| --- | --- | --- | --- | --- | --- |",
         *lines,
         "",

@@ -14,7 +14,7 @@ What each reported interval holds, and what it leaves out (audit items UNC-1 and
 | Cogging | Dominant order's amplitude | Mean of 3 trials (2) | W | The angle bins and the viscous drag on the speed ripple, together 0.9% low on the simulator (decision 008, F12) |
 | Shorted drag | Damping, L/R | Fit through 12 speeds (10) | W, on the damping | Copper's coefficient in the temperature correction |
 | Thermal | Thermal resistances and capacities, continuous and 20 s currents | Fit's covariance (readings less the fitted parameters); the currents from it | – | The thermistor's accuracy; the two-node model's form |
-| Speed and position loops, free and loaded | Bandwidth, margins, step | Mean of 5 trials (4) | – | Interpolation between the 20 frequencies, 0.6% on the speed bandwidth (F13); the 1 ms hold (F11); the sine's amplitude (F18) |
+| Speed and position loops, free and loaded | Bandwidth, margins, step | Mean of 5 trials (4) | – | The spline's own interpolation, 0.01% on the speed bandwidth (F13); the 1 ms hold (F11). Each result holds for the sine, step and load its datasheet row names (F18) |
 | Inertia and friction | J; Coulomb and viscous friction | J: mean of 3 sweeps (2). Friction: fit through 48 holds (46) | – | Kt's interval: J and both frictions scale with the Kt setting (UNC-3) |
 | Disturbance | Lowest stiffness, VRI | Mean of 3 trials (2) | – | The absorber's torque constant, from its data sheet |
 | Efficiency map | Points, nominal speed, its torque, peak efficiency | None | – | Everything: these carry no interval (F24) |

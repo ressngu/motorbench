@@ -45,3 +45,12 @@ def with_interval(value: float, u95: float | None) -> str:
     return (
         f"{round(value, places):.{digits}f} ± < {half:.{max(places + 1, 0)}f}"
     )
+
+
+def with_unit(number: str, unit: str) -> str:
+    """Write a number, already formatted, and its unit.
+
+    A space separates them, except for the degree of angle (SI
+    Brochure, 9th ed., Sec. 5.4.3).
+    """
+    return f"{number}{'' if unit == '°' else ' '}{unit}"
