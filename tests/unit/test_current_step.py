@@ -17,6 +17,7 @@ from motorbench.current_step import (
     CurrentStepSettings,
     CurrentStepTest,
     StepRecord,
+    crossing_s,
     measure_step,
 )
 from motorbench.events import (
@@ -158,3 +159,32 @@ def test_it_runs_locked_with_a_probe_and_the_speed_held_down() -> None:
     rig = replace(SimBench().rig(), current_probe=None)
     with pytest.raises(ValueError, match="fast current probe"):
         CurrentStepTest().check_rig(rig)
+
+
+def test_a_crossing_is_interpolated_or_reported_missing() -> None:
+    t_s = np.array([0.0, 1.0, 2.0])
+    share = np.array([0.0, 0.5, 1.0])
+    assert crossing_s(t_s, share, 0.25) == pytest.approx(0.5)
+    assert crossing_s(t_s, np.array([0.95, 1.0, 1.0]), 0.9) == 0.0
+    assert math.isnan(crossing_s(t_s, share, 1.5))  # never reached
+
+
+def test_a_step_that_settles_at_once_or_never_says_so() -> None:
+    at_once = measure_step(record_of(np.where(times() >= 0.0, 1.0, 0.0)))
+    assert at_once.settling_s == 0.0
+    assert at_once.rise_s == 0.0
+    # Still climbing at the end of the hold: 10% above the final value,
+    # the mean of its last fifth, so it never settles within 2%.
+    creeping = measure_step(record_of(np.clip(times() / 0.25, 0.0, None)))
+    assert math.isnan(creeping.settling_s)
+
+
+def test_the_headline_gives_the_bandwidth_rises_and_torque_per_amp() -> None:
+    small = measure_step(record_of(first_order(times())))
+    big = replace(small, level_a=15.0)
+    steps = (small, replace(small, trial=2), big, replace(big, trial=2))
+    headline = CurrentStepTest().headline(CurrentStepResult(steps, ()))
+    assert headline.startswith("Current loop ")
+    assert " ms at 5 A, " in headline
+    assert " ms at 15 A; " in headline
+    assert headline.endswith(" 0.9500 N·m/A")

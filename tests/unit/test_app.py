@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, Qt, QUrl
 from PySide6.QtGui import QStandardItemModel
-from PySide6.QtWidgets import QGroupBox
+from PySide6.QtWidgets import QDoubleSpinBox, QGroupBox
 from pytestqt.qtbot import QtBot
 
 from motorbench import app
@@ -125,6 +125,54 @@ def test_the_time_plot_keeps_the_record_then_newer_readings() -> None:
     times_s, values = trace.arrays()
     assert times_s.tolist() == [0.1, 0.2, 0.6, *more.tolist()]
     assert values[3:].tolist() == (2.0 * more).tolist()
+
+
+def test_the_time_plot_ignores_nothing_new() -> None:
+    trace = TracePoints()
+    trace.add_record(np.array([]), np.array([]))  # an empty block
+    assert trace.arrays()[0].size == 0
+    assert trace.add_preview(0.5, 5.0)
+    assert trace.add_preview(0.6, 6.0)
+    assert not trace.add_preview(0.55, 0.0)  # older than the last one
+    assert trace.arrays()[0].tolist() == [0.5, 0.6]
+
+
+def test_a_refused_setting_is_explained_and_nothing_runs(
+    window: MainWindow,
+) -> None:
+    # Lecture 19, slide 20: the model decides, the window explains.
+    window.select_test(SpeedLoopTest)
+    low, high = window.param_boxes["low_hz"], window.param_boxes["high_hz"]
+    assert isinstance(low, QDoubleSpinBox)
+    assert isinstance(high, QDoubleSpinBox)
+    low.setValue(10.0)
+    high.setValue(5.0)
+    window.start_button.click()
+    assert window.status.text() == (
+        "The lowest frequency must be below the highest frequency."
+    )
+    assert not window.controller.running
+
+
+def test_open_folder_shows_the_last_run(
+    qtbot: QtBot, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[QUrl] = []
+    monkeypatch.setattr(
+        app, "QDesktopServices", SimpleNamespace(openUrl=opened.append)
+    )
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.param_boxes["trials"].setValue(1)
+    window.start_button.click()
+    qtbot.waitUntil(
+        lambda: window.status.text().startswith("Kt = "), timeout=15_000
+    )
+    window.folder_button.click()
+    folder = window.controller.root
+    assert len(opened) == 1
+    shown = Path(opened[0].toLocalFile())
+    assert shown.parent == folder.resolve()
+    assert shown.name.endswith("_torque_constant")
 
 
 def test_form_is_built_from_the_tests_parameters(window: MainWindow) -> None:

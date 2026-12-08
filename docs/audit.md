@@ -57,8 +57,8 @@ The run folders and datasheet of this baseline are the reference for every later
 | F12 | RES, UNC | S3 | P1 | Open | The cogging amplitude reads 0.9% low, 3.8 times its interval. Decision 008 explains why: 0.2% comes from the angle bins, and the rest is viscous drag on the speed ripple that cogging itself causes (with no viscous friction the test reads 0.024994 against 0.025 N·m). The rig will see the same bias, yet neither the interval nor the datasheet carries it. Correct for it from the encoder's speed and b, or report it as a bias |
 | F13 | UNC | S3 | P1 | Open | Loop bandwidths are interpolated linearly between 20 frequencies. On that grid the exact model gives 12.673 Hz, against 12.754 Hz on a fine one: 0.6% low, far outside the reported ±0.0001 Hz, which covers trial-to-trial scatter only |
 | F14 | SIM | S3 | P2 | Open | With 1 ms steps, the BotWheel's 270th-order cogging aliases above about 111 rpm (270 × 111/60 Hz = 500 Hz), and sensors are sampled at 1 kHz with no anti-aliasing filter. The cogging test runs at 1 rpm, so no result changes; the driven tests' speed ripple is slightly wrong |
-| F15 | COM, RES | S2 | P1 | Open | The rig plan's B2 asks Kt at three lock angles from −10 to 10 A in 2 A steps; the test uses one angle from −5 to 5 A in 1 A steps, and no decision records why. On a real motor, back-EMF harmonics make torque ripple, so Kt at one angle is biased by the ripple there; the simulator has no such ripple, so its tests can't show it. Above 5 A, Kt(i) shows saturation, but needs holds within the 15 A, 3 s peak |
-| F16 | COM, SAF | S2 | P1 | Open | The rig plan's C1 and C2 map efficiency at 24 and 36 V; the test runs at whatever the bus is, and the BotWheel's limits (32 to 40 V) would stop a 24 V run. Decide which gives way |
+| F15 | COM, RES | S2 | P1 | Decided (PR 5): decision 027, three lock angles, and Kt at high current from the current step; to build | The rig plan's B2 asks Kt at three lock angles from −10 to 10 A in 2 A steps; the test uses one angle from −5 to 5 A in 1 A steps, and no decision records why. On a real motor, back-EMF harmonics make torque ripple, so Kt at one angle is biased by the ripple there; the simulator has no such ripple, so its tests can't show it. Above 5 A, Kt(i) shows saturation, but needs holds within the 15 A, 3 s peak |
+| F16 | COM, SAF | S2 | P1 | Decided (PR 5): decision 028, one map at the bus the motor runs from, with the voltage stated; the window moves to the rig file; to build | The rig plan's C1 and C2 map efficiency at 24 and 36 V; the test runs at whatever the bus is, and the BotWheel's limits (32 to 40 V) would stop a 24 V run. Decide which gives way |
 | F17 | COM | S3 | P2 | Open | The rig plan's E1, cart emulation, is not built |
 | F18 | RES, DAT | S3 | P1 | Open | With friction, the position loop's bandwidth depends on the sine's amplitude: 4.0 Hz at the default 5°, against 5.0 Hz without friction (a tested behaviour, decision 012). The datasheet row doesn't name the amplitude |
 | F19 | RIG, DOC | S3 | P1 | Open | Which way positive turns, seen from the shaft's end, is set when the drive is calibrated and recorded nowhere. The rig checks confirm the sensors agree with each other, not with a stated direction |
@@ -219,7 +219,17 @@ The 18 run folders were copied to an empty folder and the datasheet written ther
 | Scripts | 2 in `test_scripts.py` | The scripts run as documented |
 | Software in the loop | 67 in 18 files | Each test's analysis on the simulator against the model |
 
-With parameters, pytest collects about 650. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them. Branch coverage by module waits for the next CI run's table.
+With parameters, pytest collects about 650. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+
+Branch coverage on Windows CI for v0.18.0 is 98% overall (5,038 statements, 750 branches). Three modules are under 95%:
+
+| Module | Coverage | Lines not run | Plan |
+| --- | --- | --- | --- |
+| `app.py` | 94% | A refused setting in the form; opening the run's folder; a trial for a test without a live plot; the time plot's edge cases; `main()` | PR 5 tests the refused setting, the folder and the time plot. No test without a live plot sends trial rows yet, so that branch waits for one; `main()` starts Qt's event loop and is run by hand |
+| `current_step.py` | 94% | A crossing interpolated, missed, or at the first sample; settling at once, or never; the headline | PR 5 tests each |
+| `rig_check.py` | 94% | The checks' plot; the driven check's summary | PR 5 tests both checks' plot, summary and headline |
+
+PR 5 also tests the three motor-file errors `motors.py` didn't reach. Two lines stay uncovered on purpose: guards against a missing device, which `check_rig()` refuses first; they narrow the type for mypy.
 
 ### SIM-1: how the simulator integrates
 
@@ -243,5 +253,6 @@ Each step updates the drives before the shaft, so their coupling lags one step. 
 - 2026-12-07, PR 2: DES-1, SAF-6, GUI-1 and DOC-1 done; F9 fixed; F23 found.
 - 2026-12-07, PR 3: COM-1, COM-3, COM-4, DOC-3 to DOC-5, DAT-3, UNC-1, UNC-2, RT-8, SAF-1 and TST-1 (without coverage) done; thermal intervals added to RES-3; F24 to F26 found; F26 fixed.
 - 2026-12-07, PR 4: DES-3 and DES-6 done.
+- 2026-12-07, PR 5: F15 and F16 decided (decisions 027 and 028); TST-1's coverage gaps closed or justified.
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

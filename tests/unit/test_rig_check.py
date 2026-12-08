@@ -9,6 +9,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import math
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -164,3 +165,21 @@ def test_the_driven_check_keeps_the_shaft_slow() -> None:
     assert limits.max_speed_rad_s == pytest.approx(7.0)
     # At 60 rpm, the fastest allowed setting, the shaft is under it.
     assert 60.0 * 2.0 * np.pi / 60.0 < limits.max_speed_rad_s
+
+
+@pytest.mark.parametrize("check_type", [LockedRigCheck, DrivenRigCheck])
+def test_each_check_is_plotted_and_summed_up(
+    tmp_path: Path, check_type: type[LockedRigCheck | DrivenRigCheck]
+) -> None:
+    result = RigCheckResult(
+        (
+            Check("rate_hz", "Rate", 1000.0, 900.0, 1100.0, "Hz"),
+            Check("lag_s", "Lag", 0.2, 0.0, 0.05, "s"),
+        )
+    )
+    test = check_type()
+    test.plot(result, tmp_path / "plot.png")
+    assert (tmp_path / "plot.png").stat().st_size > 0
+    summary = test.summary(result)
+    assert summary["rate_hz"] == 1000.0
+    assert "Lag" in test.headline(result)
