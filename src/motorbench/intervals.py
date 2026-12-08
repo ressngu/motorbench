@@ -23,6 +23,27 @@ def t95(dof: int) -> float:
     return float(stats.t.ppf(0.975, dof))
 
 
+def combined_u95(terms: Sequence[tuple[float, float]]) -> float:
+    """Return the 95% half-width of a sum of independent contributions.
+
+    Each term is a contribution's standard uncertainty, already times
+    its sensitivity, and its degrees of freedom: math.inf for one known
+    from its bounds (Type B; GUM, Sec. G.4.3). The coverage factor is
+    Student's t at the Welch-Satterthwaite effective degrees of
+    freedom, truncated to a whole number (GUM, Sec. G.4.1).
+    """
+    variance = sum(u * u for u, _ in terms)
+    spread = sum(u**4 / dof for u, dof in terms if math.isfinite(dof))
+    if spread == 0.0:
+        return float(stats.norm.ppf(0.975)) * math.sqrt(variance)
+    # Rounding can land a whole number just under itself, such as
+    # 17.999999999999996 for 18, and truncating that would drop a degree
+    # of freedom. Which side it lands on depends on the platform's
+    # linear algebra.
+    dof = math.floor(variance**2 / spread * (1.0 + 1e-9))
+    return t95(dof) * math.sqrt(variance)
+
+
 def mean_ci(values: Sequence[float | None]) -> tuple[float, float] | None:
     """Return the mean and 95% half-width, or None if one is missing.
 

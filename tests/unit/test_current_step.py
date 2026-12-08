@@ -103,6 +103,42 @@ def test_a_phase_that_carries_too_little_stops_the_test() -> None:
         measure_step(record_of(first_order(times()), share=0.2))
 
 
+def test_each_level_gives_its_torque_per_amp_and_ratio() -> None:
+    # Decision 027: each level's mean, and its ratio to the smallest's,
+    # whose interval adds the two relative half-widths in quadrature.
+    small = measure_step(record_of(first_order(times())))
+    steps = [
+        replace(small, trial=n, level_a=level, torque_per_amp_nm_a=value)
+        for level, values in ((5.0, (0.94, 0.96)), (15.0, (0.90, 0.92)))
+        for n, value in enumerate(values, start=1)
+    ]
+    summary = CurrentStepTest().summary(CurrentStepResult(tuple(steps), ()))
+    half = 12.706 * 0.01  # t(0.975, 1) times the standard error, 0.01
+    assert summary["torque_per_amp_nm_a_5a"] == pytest.approx(0.95)
+    assert summary["torque_per_amp_ci95_nm_a_15a"] == pytest.approx(
+        half, rel=1e-4
+    )
+    ratio = 0.91 / 0.95
+    assert summary["torque_per_amp_ratio_15a"] == pytest.approx(ratio)
+    assert summary["torque_per_amp_ratio_ci95_15a"] == pytest.approx(
+        ratio * math.hypot(half / 0.91, half / 0.95), rel=1e-4
+    )
+    assert "torque_per_amp_ratio_5a" not in summary
+    rows = {r.key: r for r in CurrentStepTest.datasheet_rows(summary)}
+    assert rows["step_torque_per_amp_ratio_15a"].label == (
+        "Torque per amp at 15 A over 5 A (below 1: saturation)"
+    )
+
+
+def test_a_run_from_before_the_ratios_keeps_its_rows() -> None:
+    small = measure_step(record_of(first_order(times())))
+    result = CurrentStepResult((small, replace(small, trial=2)), ())
+    summary = CurrentStepTest().summary(result)
+    old = {k: v for k, v in summary.items() if "torque_per_amp_ratio" not in k}
+    keys = [row.key for row in CurrentStepTest.datasheet_rows(old)]
+    assert keys[-1] == "step_torque_per_amp_nm_a"
+
+
 def test_the_levels_follow_the_settings() -> None:
     assert CurrentStepSettings().levels_a() == [5.0, 10.0, 15.0]
     assert CurrentStepSettings(top_current_a=8.0, steps=2).levels_a() == [
@@ -126,6 +162,7 @@ def test_the_summary_takes_the_bandwidth_from_the_smallest_step() -> None:
         "current_rise_time_ms_5a",
         "current_rise_time_ms_15a",
         "step_torque_per_amp_nm_a",
+        "step_torque_per_amp_ratio_15a",
     ]
 
 

@@ -41,9 +41,14 @@ from motorbench.sim import ABSORBER, BOTWHEEL, SimBench, SimMotorDrive
 
 DT_S = 0.001
 LINEAR_MOTOR = replace(
-    BOTWHEEL, coulomb_friction_nm=0.0, cogging_amplitude_nm=0.0
+    BOTWHEEL,
+    coulomb_friction_nm=0.0,
+    cogging_amplitude_nm=0.0,
+    emf_5th_fraction=0.0,
+    emf_7th_fraction=0.0,
 )
-"""The BotWheel without the simulator's two nonlinear parts."""
+"""The BotWheel without the simulator's nonlinear parts: Coulomb
+friction, cogging, and the torque ripple of decision 027."""
 
 LINEAR_ABSORBER = replace(ABSORBER, coulomb_friction_nm=0.0)
 """The absorber without Coulomb friction; it has no cogging."""

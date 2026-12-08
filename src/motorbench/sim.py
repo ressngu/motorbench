@@ -51,6 +51,7 @@ from motorbench.interfaces import (
     Operator,
     OperatorStep,
     PhaseMeasurement,
+    RelockRotor,
     RunStoppedError,
     ShaftEncoder,
     ShortPhases,
@@ -413,13 +414,28 @@ class SimMotor:
             p.cogging_order * self.angle_rad
         )
 
+    def ripple(self) -> float:
+        """Return the torque per amp's share of Kt at this angle.
+
+        Sinusoidal currents against a back-EMF with 5th and 7th
+        harmonics make torque ripple at six times the electrical angle
+        e. Summing e * i over the phases, with this module's
+        line-to-line shape sin e + h5 sin 5e + h7 sin 7e, gives
+        1 + (h7 - h5) cos 6e (decision 027).
+        """
+        p = self.params
+        harmonics = p.emf_7th_fraction - p.emf_5th_fraction
+        return 1.0 + harmonics * math.cos(6.0 * p.pole_pairs * self.angle_rad)
+
     def driving_nm(self, iq_a: float) -> float:
         """Return the torque this motor puts on the shaft.
 
-        The drive's current, and any current in shorted phases.
+        The drive's current, and any current in shorted phases, with
+        the ripple at this angle.
         """
         p = self.params
-        return p.kt_nm_a * (iq_a + self.short_iq_a) + self.cogging_nm()
+        torque_nm = p.kt_nm_a * (iq_a + self.short_iq_a) * self.ripple()
+        return torque_nm + self.cogging_nm()
 
     @property
     def short_current_a(self) -> float:
@@ -1392,11 +1408,13 @@ class SimOperator(Operator):
         """Do the step on the simulated bench.
 
         Hung masses load the cradle by weight times arm; shorted phases
-        carry the current their back-EMF drives (decision 021).
+        carry the current their back-EMF drives (decision 021); a moved
+        lock holds the shaft at its new angle (decision 027).
 
         Raises:
-            RuntimeError: If the phases are to be shorted while the
-                motor's drive is on.
+            RuntimeError: If the phases are to be shorted, or the lock
+                moved, while the motor's drive is on, or there is no
+                lock to move.
         """
         match step:
             case HangMasses(mass_kg, arm_m):
@@ -1405,3 +1423,10 @@ class SimOperator(Operator):
                 if shorted and self._bench.drive.enabled:
                     raise RuntimeError("turn the motor's drive off first")
                 self._bench.motor.phases_shorted = shorted
+            case RelockRotor(_, angle_deg):
+                shaft = self._bench.shaft
+                if not shaft.held:
+                    raise RuntimeError("there is no lock to move")
+                if self._bench.drive.enabled:
+                    raise RuntimeError("turn the motor's drive off first")
+                shaft.angle_rad = math.radians(angle_deg)

@@ -282,6 +282,35 @@ def mean_or_nan(values: list[float]) -> tuple[float, float]:
     return mean_ci(values) or (math.nan, math.nan)
 
 
+def per_amp_by_level(result: CurrentStepResult) -> dict[str, float]:
+    """Return the torque per amp at each level, and its saturation.
+
+    Each level's mean comes with its 95% half-width; each level above
+    the smallest also gets its ratio to the smallest's. The ratio's
+    interval adds the two relative half-widths in quadrature, as the
+    levels' steps are independent (GUM 5.1.6). At one rotor angle the
+    torque ripple scales every level alike, so it cancels in the ratio,
+    and a ratio below one shows the iron saturating (decision 027).
+    """
+    summary: dict[str, float] = {}
+    means = {
+        level: mean_or_nan([s.torque_per_amp_nm_a for s in result.at(level)])
+        for level in result.levels_a
+    }
+    base, base_ci = means[result.levels_a[0]]
+    for level, (mean, ci) in means.items():
+        summary[f"torque_per_amp_nm_a_{level:g}a"] = mean
+        summary[f"torque_per_amp_ci95_nm_a_{level:g}a"] = ci
+        if level == result.levels_a[0]:
+            continue
+        ratio = mean / base
+        summary[f"torque_per_amp_ratio_{level:g}a"] = ratio
+        summary[f"torque_per_amp_ratio_ci95_{level:g}a"] = abs(
+            ratio
+        ) * math.hypot(ci / mean, base_ci / base)
+    return summary
+
+
 class CurrentStepTest(
     TestWithSettings[
         tuple[StepRecord, ...], CurrentStepResult, CurrentStepSettings
@@ -410,6 +439,7 @@ class CurrentStepTest(
         bandwidth, bandwidth_ci = mean_or_nan(
             [s.bandwidth_hz for s in smallest]
         )
+        summary |= per_amp_by_level(r)
         per_amp, per_amp_ci = mean_or_nan(
             [s.torque_per_amp_nm_a for s in r.steps]
         )
@@ -458,13 +488,26 @@ class CurrentStepTest(
         rows.append(
             DatasheetRow(
                 "step_torque_per_amp_nm_a",
-                "Torque per amp in the current steps",
+                "Torque per amp in the current steps, at one rotor angle",
                 summary["torque_per_amp_nm_a"],
                 "N·m/A",
                 summary["torque_per_amp_ci95_nm_a"],
                 from_cradle=True,
             )
         )
+        for level in levels:
+            key = f"torque_per_amp_ratio_{level:g}a"
+            if key in summary:  # runs before decision 027 have none
+                rows.append(
+                    DatasheetRow(
+                        f"step_{key}",
+                        f"Torque per amp at {level:g} A over"
+                        f" {smallest:g} A (below 1: saturation)",
+                        summary[key],
+                        "",
+                        summary[f"torque_per_amp_ratio_ci95_{level:g}a"],
+                    )
+                )
         return rows
 
     def headline(self, result: CurrentStepResult) -> str:

@@ -450,7 +450,7 @@ No shared module imports a test's module, except `controller.py`, which lists th
 
 | Module | What it holds |
 | --- | --- |
-| `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`, `CurrentSeries`), `state_values()`, which lists a reading's values, and the operator's steps (`HangMasses`, `ShortPhases`) |
+| `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`, `CurrentSeries`), `state_values()`, which lists a reading's values, and the operator's steps (`HangMasses`, `ShortPhases`, `RelockRotor`) |
 | `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). Shorted, the motor's phases carry the current their back-EMF drives (decision 021). The cradle can be given a mode of its own (decision 022). The locked bench has a fast probe on phase A (decision 023). |
 | `procedure.py` | `TestProcedure`, `Rig` (with `tare()`, the start of every cradle test), `LivePlot` and `DatasheetRow`; the lock-slip speed limit every locked test gets |
 | `params.py` | `param()`, which declares a setting's label, unit, limits and decimals once |

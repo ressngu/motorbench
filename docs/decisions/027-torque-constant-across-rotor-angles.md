@@ -49,6 +49,15 @@ The current range matters too. Above the continuous current, a motor's torque co
 - Tests that lock once (the current step, the cradle's resonance, the locked rig check) still read their torque per amp at one angle. Their purposes are dynamics and commissioning, not Kt, and the datasheet says so.
 - The software-in-the-loop test shows the bias: on the simulator, one angle reads off by the ripple at that angle, and the three-angle Kt₀ comes back within its interval.
 
+- (Added 2026-12-07: as built in v0.19.0.)
+  - **The harmonics' signs.** E₅ and E₇ are the signed fractions in the simulator's line-to-line back-EMF, sin θ + E₅ sin 5θ + E₇ sin 7θ, not magnitudes. Another phase between the harmonics shifts the ripple's phase, which the fit doesn't need.
+  - **The relock.** The drive turns off, and the status bar gives the turn and the angle it reaches on the window's new Angle reading, each angle the spacing on from where the first locked. The analysis uses the angle the drive measures during each angle's trials, so the turn needn't be exact. The test reads the angle once the operator presses Continue, and asks again if the rotor is more than half a spacing from it, so no angle's 8 minutes go to a lock too near another. Each angle starts with its own tare. The test always declares an operator, so a one-angle run asks for one too.
+  - **The angles' uncertainty.** The drive reads its angle in whole counts, 0.1125° of shaft angle on the simulated BotWheel, so each electrical angle is uncertain within 15 × 0.1125° / 2 either way. An error in an angle acts on the fit as an error in its slope of Kt(θ)'s gradient there times the error. That Type B term goes into Kt₀'s interval with each slope's own, and the coverage factor comes from the effective degrees of freedom (GUM, Sec. G.4.1). It is the larger part: on the simulator, Kt₀ = 0.95109 ± 0.00080 N·m/A, where the slopes alone give ±0.00012. A Monte Carlo gives ±0.00078. A new setting holds the resolution.
+  - **The ripple's interval** comes from the same weights, to first order. On the simulator the ripple reads 2.021 ± 0.086% against the 2% the simulator applies; a Monte Carlo gives ±0.082%.
+  - **One angle.** On the simulator, locked at 0, Kt reads 0.93190 ± 0.00025 N·m/A, 2.0% low and far outside its interval. The current step's torque per amp, the cradle resonance's gain and the locked rig check's torque per amp move by the same −2.0%. Their datasheet rows now say "at one rotor angle".
+  - **The simulator.** The ripple factor multiplies the q-axis current's torque, the drive's and the shorted phases'. The shorted phases' d-axis current meets the harmonics too, in a ripple that averages to zero over a turn; it is left out. The tests whose motor turns while carrying current move by 0.8% or less: the lowest dynamic stiffness 0.8%, the shorted drag's L/R 0.2%, the loop tests' bandwidths 0.3% or less. The disturbance test's linear model leaves the ripple out, as it leaves out cogging and Coulomb friction.
+  - **On the rig.** The window shows the last reading the test took, so while the test waits for the relock, the Angle reading doesn't follow the rotor; it shows where the rotor locked once Continue is pressed (audit F27).
+
 ## References
 
 - Lee, U. H., Pan, C.-W., & Rouse, E. J. (2019). Empirical characterization of a high-performance exterior-rotor type brushless DC motor and drive. *IEEE/RSJ IROS*, 8018–8025. Sec. II-B-1: −5 to 5 A at 1 A intervals, 9 s per trial, 1 s removed at each end, five trials; the rotor held stationary; Kt and the back-EMF constant 3% apart. https://par.nsf.gov/servlets/purl/10297861
@@ -57,5 +66,6 @@ The current range matters too. Above the continuous current, a motor's torque co
 - Decisions 006 (I²t), 007 (back-EMF harmonics), 008 (cogging), 018 (operator steps), 023 (the current-loop step).
 - Rig plan, test B2.
 - Gao, J. (2026). *Software Testing and Test Pipelines* (MECH 410G Lecture 17): slides 16 to 18.
+- JCGM 100:2008, *Evaluation of measurement data: Guide to the expression of uncertainty in measurement* (GUM). Sec. 4.3.7, a rectangular distribution's standard uncertainty, a/√3; Sec. 5.1.2, propagation; Sec. G.4.1, the Welch–Satterthwaite effective degrees of freedom, truncated to the next lower integer (Note 1); Sec. G.4.3, infinite degrees of freedom for a Type B term treated as exactly known. https://www.bipm.org/en/doi/10.59161/JCGM100-2008E
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

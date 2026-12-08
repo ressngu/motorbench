@@ -314,7 +314,8 @@ class CradleResonanceTest(
         rows = [
             DatasheetRow(
                 "cradle_gain_nm_a",
-                "Cradle's gain at low frequency, torque per amp (Kt)",
+                "Cradle's gain at low frequency, torque per amp (Kt at one"
+                " rotor angle)",
                 summary["gain_nm_a"],
                 "N·m/A",
                 summary["gain_ci95_nm_a"],

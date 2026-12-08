@@ -34,6 +34,7 @@ from motorbench.interfaces import (
     CurrentSeries,
     DriveState,
     MotorDrive,
+    Operator,
     RunStoppedError,
     TorqueSensor,
     TorqueSeries,
@@ -56,7 +57,12 @@ from motorbench.torque_constant import (
 )
 
 QUICK = TorqueConstantSettings(
-    levels_a=(-1.0, 0.0, 1.0), trials=1, settle_s=0.1, record_s=0.2, drop_s=0.1
+    levels_a=(-1.0, 0.0, 1.0),
+    trials=1,
+    settle_s=0.1,
+    record_s=0.2,
+    drop_s=0.1,
+    lock_angles=1,
 )
 """Three short trials of 0.4 s each, so the test runs fast."""
 
@@ -188,7 +194,10 @@ def test_record_run_notes_how_a_failed_run_ended(tmp_path: Path) -> None:
     torque = Mock(spec=TorqueSensor)
     torque.tare.side_effect = RuntimeError("sensor unplugged")
     rig = Rig(
-        drive=Mock(spec=MotorDrive), torque=torque, clock=Mock(spec=Clock)
+        drive=Mock(spec=MotorDrive),
+        torque=torque,
+        clock=Mock(spec=Clock),
+        operator=Mock(spec=Operator),
     )
     with pytest.raises(RuntimeError, match="unplugged"):
         record_run(
@@ -463,8 +472,11 @@ def test_a_cradle_test_reads_through_the_calibration_and_records_it(
         rig_info=bench.describe(),
         limits=BOTWHEEL_LIMITS,
     )
-    # The cradle reads true, so dividing by 2 halves Kt.
-    assert result.kt_nm_a == pytest.approx(BOTWHEEL.kt_nm_a / 2.0, rel=0.01)
+    # The cradle reads true, so dividing by 2 halves Kt: here at one
+    # lock angle, 0, where the torque ripple takes 2% off it (decision
+    # 027).
+    at_zero = 0.98 * BOTWHEEL.kt_nm_a
+    assert result.kt_nm_a == pytest.approx(at_zero / 2.0, rel=0.01)
     saved = read_json(path / "run.json")["cradle_calibration"]
     assert isinstance(saved, dict)
     assert saved["run"] == calibration.name

@@ -367,6 +367,10 @@ READINGS = (
     ),
     Reading("vbus_v", "Bus", "Bus voltage", "V"),
     Reading("temp_c", "Temperature", "Motor temperature", "°C"),
+    # For relocking the rotor at an angle (decision 027).
+    Reading(
+        "angle_rad", "Angle", "Shaft angle", "°", 180.0 / math.pi, decimals=2
+    ),
 )
 """The live readings, in the order the window shows them.
 
@@ -393,11 +397,15 @@ def display_value(state: DriveState, reading: Reading) -> float:
 
 
 def readout(state: DriveState) -> dict[str, str]:
-    """Format every reading for the window, with its unit."""
+    """Format every reading for the window, with its unit.
+
+    A space separates the value from its unit, except for the degree
+    of angle (SI Brochure, 9th ed., Sec. 5.4.3).
+    """
     return {
         reading.name: (
             f"{display_value(state, reading):.{reading.decimals}f}"
-            f" {reading.unit}"
+            f"{'' if reading.unit == '°' else ' '}{reading.unit}"
         )
         for reading in READINGS
     }
