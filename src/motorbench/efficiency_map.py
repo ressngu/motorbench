@@ -173,6 +173,8 @@ class MapPoint:
         input_w: Mean bus voltage times bus current.
         output_w: Torque times speed.
         temp_c: The winding's temperature at the end.
+        bus_v: The mean bus voltage: the map holds for it (decision
+            028).
     """
 
     command_rad_s: float
@@ -183,6 +185,7 @@ class MapPoint:
     input_w: float
     output_w: float
     temp_c: float
+    bus_v: float
 
     @property
     def efficiency(self) -> float:
@@ -230,6 +233,7 @@ def measure_point(
         input_w=float(np.mean([s.vbus_v * s.ibus_a for s in states])),
         output_w=torque_nm * speed,
         temp_c=states[-1].temp_c,
+        bus_v=float(np.mean([s.vbus_v for s in states])),
     )
 
 
@@ -259,6 +263,9 @@ class EfficiencyMapResult:
         nominal_torque_nm: The torque there; NaN likewise.
         peak: The point of highest efficiency, or None.
         temp_range_c: Highest less lowest temperature at the points.
+        bus_v: The points' mean bus voltage, which the map holds for
+            (decision 028).
+        bus_range_v: Highest less lowest bus voltage at the points.
     """
 
     points: tuple[MapPoint, ...]
@@ -268,6 +275,8 @@ class EfficiencyMapResult:
     nominal_torque_nm: float
     peak: MapPoint | None
     temp_range_c: float
+    bus_v: float
+    bus_range_v: float
 
 
 class EfficiencyMapTest(
@@ -350,7 +359,8 @@ class EfficiencyMapTest(
     def summary(self, result: EfficiencyMapResult) -> dict[str, float]:
         """Return the nominal point, the peak efficiency and the extent.
 
-        A value the map doesn't reach is left out.
+        A value the map doesn't reach is left out. The bus voltage is
+        part of the result (decision 028).
         """
         r = result
         summary = {
@@ -358,6 +368,8 @@ class EfficiencyMapTest(
             "envelope_points": float(sum(p.saturated for p in r.points)),
             "top_torque_nm": max(p.torque_nm for p in r.points),
             "temp_range_c": r.temp_range_c,
+            "bus_v": r.bus_v,
+            "bus_range_v": r.bus_range_v,
         }
         if math.isfinite(r.nominal_speed_rad_s):
             summary["nominal_speed_rpm"] = r.nominal_speed_rad_s / rpm(1.0)
@@ -374,19 +386,35 @@ class EfficiencyMapTest(
     def datasheet_rows(
         cls, summary: Mapping[str, float]
     ) -> list[DatasheetRow]:
-        """Return the nominal point and peak efficiency, if found."""
+        """Return the bus, the nominal point and the peak efficiency.
+
+        Each row names the bus voltage it holds for (decision 028);
+        runs from before it have no bus row and keep their labels.
+        """
         rows = []
+        at = ""
+        if "bus_v" in summary:
+            at = f" at {summary['bus_v']:.1f} V"
+            rows.append(
+                DatasheetRow(
+                    "map_bus_v",
+                    "Bus voltage over the efficiency map, mean",
+                    summary["bus_v"],
+                    "V",
+                )
+            )
         if "nominal_speed_rpm" in summary:
             rows += [
                 DatasheetRow(
                     "nominal_speed_rpm",
-                    "Nominal speed (continuous current at the voltage limit)",
+                    f"Nominal speed{at} (continuous current at the"
+                    " voltage limit)",
                     summary["nominal_speed_rpm"],
                     "rpm",
                 ),
                 DatasheetRow(
                     "nominal_torque_nm",
-                    "Torque at the nominal speed",
+                    f"Torque at the nominal speed{at}",
                     summary["nominal_torque_nm"],
                     "N·m",
                     from_cradle=True,
@@ -398,8 +426,8 @@ class EfficiencyMapTest(
             rows.append(
                 DatasheetRow(
                     "peak_efficiency_pct",
-                    f"Peak efficiency, motor and drive ({speed:.0f} rpm,"
-                    f" {torque:.2f} N·m)",
+                    f"Peak efficiency, motor and drive{at} ({speed:.0f}"
+                    f" rpm, {torque:.2f} N·m)",
                     summary["peak_efficiency_pct"],
                     "%",
                     from_cradle=True,
@@ -408,19 +436,20 @@ class EfficiencyMapTest(
         return rows
 
     def headline(self, result: EfficiencyMapResult) -> str:
-        """Return the nominal point and the peak efficiency."""
+        """Return the bus, the nominal point and the peak efficiency."""
         r = result
         if math.isfinite(r.nominal_speed_rad_s):
             nominal = (
-                f"Nominal speed {r.nominal_speed_rad_s / rpm(1.0):.0f} rpm"
+                f"nominal speed {r.nominal_speed_rad_s / rpm(1.0):.0f} rpm"
                 f" at {r.nominal_torque_nm:.2f} N·m"
             )
         else:
-            nominal = "No nominal speed within the map"
+            nominal = "no nominal speed within the map"
+        headline = f"On a {r.bus_v:.1f} V bus, {nominal}"
         if r.peak is None:
-            return nominal
+            return headline
         return (
-            f"{nominal}; peak efficiency {100.0 * r.peak.efficiency:.1f}%"
+            f"{headline}; peak efficiency {100.0 * r.peak.efficiency:.1f}%"
             f" at {r.peak.speed_rad_s / rpm(1.0):.0f} rpm and"
             f" {r.peak.torque_nm:.2f} N·m"
         )
@@ -448,6 +477,7 @@ def analyze_map(run: EfficiencyMapRun) -> EfficiencyMapResult:
     speed, torque = nominal_point(edge, run.continuous_current_a)
     rated = [p for p in run.points if math.isfinite(p.efficiency)]
     temps = [p.temp_c for p in run.points]
+    buses = [p.bus_v for p in run.points]
     return EfficiencyMapResult(
         points=run.points,
         envelope=edge,
@@ -456,6 +486,8 @@ def analyze_map(run: EfficiencyMapRun) -> EfficiencyMapResult:
         nominal_torque_nm=torque,
         peak=max(rated, key=lambda p: p.efficiency) if rated else None,
         temp_range_c=max(temps) - min(temps),
+        bus_v=float(np.mean(buses)),
+        bus_range_v=max(buses) - min(buses),
     )
 
 
@@ -527,7 +559,9 @@ def plot_efficiency_map(result: EfficiencyMapResult, path: Path) -> None:
         )
     top.set_xlabel("Speed [rpm]")
     top.set_ylabel("Torque [N·m]")
-    top.set_title("Efficiency map (Hsieh et al. 2023 method)")
+    top.set_title(
+        f"Efficiency map on a {r.bus_v:.1f} V bus (Hsieh et al. 2023 method)"
+    )
     # Below the axes, where it covers no point.
     top.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2)
     top.grid(alpha=0.3)

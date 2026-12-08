@@ -41,6 +41,7 @@ from motorbench.loop_response import (
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Rig, TestProcedure
 from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
+from motorbench.rounding import with_unit
 from motorbench.run_folder import Run
 from motorbench.safety import SafetyLimits
 from motorbench.shorted_drag import ShortedDragTest
@@ -397,15 +398,11 @@ def display_value(state: DriveState, reading: Reading) -> float:
 
 
 def readout(state: DriveState) -> dict[str, str]:
-    """Format every reading for the window, with its unit.
-
-    A space separates the value from its unit, except for the degree
-    of angle (SI Brochure, 9th ed., Sec. 5.4.3).
-    """
+    """Format every reading for the window, with its unit."""
     return {
-        reading.name: (
-            f"{display_value(state, reading):.{reading.decimals}f}"
-            f"{'' if reading.unit == '°' else ' '}{reading.unit}"
+        reading.name: with_unit(
+            f"{display_value(state, reading):.{reading.decimals}f}",
+            reading.unit,
         )
         for reading in READINGS
     }

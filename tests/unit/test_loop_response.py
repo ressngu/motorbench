@@ -54,6 +54,17 @@ def test_the_bandwidth_is_where_the_gain_reaches_minus_3_db() -> None:
     )
 
 
+def test_the_bandwidth_holds_on_the_tests_coarse_grid() -> None:
+    # The loop tests' 20 frequencies from 0.5 to 100 Hz are 32% apart.
+    # Straight lines in dB against log f read this first-order loop 1%
+    # low; the spline reads it within 0.01% (audit F13).
+    coarse = np.geomspace(0.5, 100.0, 20)
+    gain_db = -10.0 * np.log10(1.0 + (coarse / 12.6) ** 2)
+    assert bandwidth_hz(coarse, gain_db) == pytest.approx(
+        12.6 * math.sqrt(10.0**0.3 - 1.0), rel=1e-4
+    )
+
+
 def test_no_bandwidth_if_the_gain_never_crosses() -> None:
     assert bandwidth_hz(F_HZ, np.zeros(F_HZ.size)) is None
     assert bandwidth_hz(F_HZ, np.full(F_HZ.size, -5.0)) is None
@@ -242,16 +253,30 @@ def test_its_datasheet_lines_carry_the_tests_name() -> None:
         "speed_loop_rise_time_s",
         "speed_loop_overshoot_pct",
     ]
+    # Each row names the sine or step it holds for (F18).
     assert rows["speed_loop_bandwidth_hz"].label == (
-        "Speed loop bandwidth (-3 dB)"
+        "Speed loop bandwidth (-3 dB), ±50 rpm sines"
+    )
+    assert rows["speed_loop_rise_time_s"].label == (
+        "Speed loop step rise time (10% to 90%), 100 rpm step"
     )
     # Two trials, 8.0 and 8.2 Hz: t(1) x sd / sqrt(2) = 12.706 x 0.1.
     assert rows["speed_loop_bandwidth_hz"].u95 == pytest.approx(
         1.2706, rel=1e-3
     )
     summary = PositionLoopTest().summary(fake_result(None))
-    keys = [r.key for r in PositionLoopTest.datasheet_rows(summary)]
-    assert "position_loop_gain_margin_db" not in keys
+    rows = {r.key: r for r in PositionLoopTest.datasheet_rows(summary)}
+    assert "position_loop_gain_margin_db" not in rows
+    assert rows["position_loop_phase_margin_deg"].label == (
+        "Position loop phase margin, ±5° sines"
+    )
+    assert rows["position_loop_overshoot_pct"].label == (
+        "Position loop step overshoot, 180° step"
+    )
+    # Runs from before F18 have no conditions to name.
+    old = {k: v for k, v in summary.items() if k != "sine_amplitude"}
+    (first, *_) = PositionLoopTest.datasheet_rows(old)
+    assert first.label == "Position loop bandwidth (-3 dB)"
 
 
 def test_the_headline() -> None:
@@ -514,8 +539,11 @@ def test_a_loaded_run_loads_the_motor_against_its_step() -> None:
     rows = {r.key: r for r in test.datasheet_rows(summary)}
     dip = rows["speed_loop_load_load_dip_rad_s"]
     assert (dip.label, dip.unit) == (
-        "Speed loop under load dip as the load comes on",
+        "Speed loop under load dip as a 2 N·m load comes on",
         "rad/s",
+    )
+    assert rows["speed_loop_load_load_recovery_s"].label == (
+        "Speed loop under load recovery from the 2 N·m load (5%)"
     )
 
 

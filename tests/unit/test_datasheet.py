@@ -392,6 +392,12 @@ def test_each_loops_bandwidth_is_set_against_torres_ideal(
         f" | {100 * 4.0 / position_ideal:.0f}% |"
     ) in sheet
     assert "UBUL" in sheet
+    assert "| Loop | Ideal | Free |" in sheet  # a map with no bus voltage
+    # Decision 028: a map that recorded its bus names it here too.
+    save_run(tmp_path, "efficiency_map", nominal | {"bus_v": 36.04}, minute=6)
+    sheet = made_from(tmp_path)
+    assert "| Loop | Ideal at 36.0 V | Free |" in sheet
+    assert "ω_N from the efficiency map on its 36.0 V bus, and" in sheet
 
 
 def test_published_values_not_measured_are_listed(tmp_path: Path) -> None:

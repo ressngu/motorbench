@@ -38,12 +38,22 @@ def state(iq_a: float, speed_rad_s: float, ibus_a: float) -> DriveState:
     return DriveState(0.0, iq_a, speed_rad_s, 0.0, 36.0, 30.0, ibus_a)
 
 
-def point(speed_rpm: float, command_a: float, iq_a: float) -> MapPoint:
+def point(
+    speed_rpm: float, command_a: float, iq_a: float, bus_v: float = 36.0
+) -> MapPoint:
     """A point whose torque is 0.9 N*m per amp and input 100 W."""
     speed = rpm(speed_rpm)
     torque = 0.9 * iq_a
     return MapPoint(
-        speed, command_a, speed, iq_a, torque, 100.0, torque * speed, 30.0
+        speed,
+        command_a,
+        speed,
+        iq_a,
+        torque,
+        100.0,
+        torque * speed,
+        30.0,
+        bus_v,
     )
 
 
@@ -73,6 +83,7 @@ def test_a_point_is_output_over_input() -> None:
     assert p.efficiency == pytest.approx(20.0 / 90.0)
     assert p.saturated  # 4.2 A of the 5 A asked for
     assert p.row()["efficiency_pct"] == pytest.approx(2000.0 / 90.0)
+    assert p.bus_v == 36.0  # the map holds for it (decision 028)
     assert math.isnan(replace(p, input_w=0.5).efficiency)  # too little
 
 
@@ -103,8 +114,38 @@ def test_a_map_that_never_reaches_continuous_has_no_nominal_point() -> None:
     summary = test.summary(result)
     assert "nominal_speed_rpm" not in summary
     keys = [row.key for row in test.datasheet_rows(summary)]
-    assert keys == ["peak_efficiency_pct"]
-    assert test.headline(result).startswith("No nominal speed")
+    assert keys == ["map_bus_v", "peak_efficiency_pct"]
+    assert test.headline(result).startswith(
+        "On a 36.0 V bus, no nominal speed"
+    )
+
+
+def test_the_map_names_the_bus_it_holds_for() -> None:
+    # Decision 028: the voltage is part of the result. The bus sagged
+    # from 36.2 to 35.8 V over these points.
+    points = (
+        point(160.0, 6.0, 6.0, 36.2),
+        point(200.0, 6.0, 4.0, 35.8),
+    )
+    test = EfficiencyMapTest()
+    result = analyze_map(EfficiencyMapRun(points, 5.0))
+    summary = test.summary(result)
+    assert summary["bus_v"] == pytest.approx(36.0)
+    assert summary["bus_range_v"] == pytest.approx(0.4)
+    labels = {row.key: row.label for row in test.datasheet_rows(summary)}
+    assert labels == {
+        "map_bus_v": "Bus voltage over the efficiency map, mean",
+        "nominal_speed_rpm": (
+            "Nominal speed at 36.0 V (continuous current at the voltage limit)"
+        ),
+        "nominal_torque_nm": "Torque at the nominal speed at 36.0 V",
+        "peak_efficiency_pct": (
+            "Peak efficiency, motor and drive at 36.0 V (160 rpm, 5.40 N·m)"
+        ),
+    }
+    assert test.headline(result).startswith(
+        "On a 36.0 V bus, nominal speed 180 rpm at 4.50 N·m;"
+    )
 
 
 def test_its_datasheet_lines_carry_the_cradles_calibration() -> None:
@@ -123,6 +164,10 @@ def test_its_datasheet_lines_carry_the_cradles_calibration() -> None:
         ("peak_efficiency_pct", True),
     ]
     assert rows[2].label.endswith("(220 rpm, 1.68 N·m)")
+    # A run from before decision 028 has no bus voltage to name.
+    assert rows[0].label == (
+        "Nominal speed (continuous current at the voltage limit)"
+    )
     assert EfficiencyMapTest.calibrated_cradle
 
 
