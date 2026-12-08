@@ -57,7 +57,7 @@ The run folders and datasheet of this baseline are the reference for every later
 | F12 | RES, UNC | S3 | P1 | Open | The cogging amplitude reads 0.9% low, 3.8 times its interval. Decision 008 explains why: 0.2% comes from the angle bins, and the rest is viscous drag on the speed ripple that cogging itself causes (with no viscous friction the test reads 0.024994 against 0.025 N·m). The rig will see the same bias, yet neither the interval nor the datasheet carries it. Correct for it from the encoder's speed and b, or report it as a bias |
 | F13 | UNC | S3 | P1 | Open | Loop bandwidths are interpolated linearly between 20 frequencies. On that grid the exact model gives 12.673 Hz, against 12.754 Hz on a fine one: 0.6% low, far outside the reported ±0.0001 Hz, which covers trial-to-trial scatter only |
 | F14 | SIM | S3 | P2 | Open | With 1 ms steps, the BotWheel's 270th-order cogging aliases above about 111 rpm (270 × 111/60 Hz = 500 Hz), and sensors are sampled at 1 kHz with no anti-aliasing filter. The cogging test runs at 1 rpm, so no result changes; the driven tests' speed ripple is slightly wrong |
-| F15 | COM, RES | S2 | P1 | Decided (PR 5): decision 027, three lock angles, and Kt at high current from the current step; to build | The rig plan's B2 asks Kt at three lock angles from −10 to 10 A in 2 A steps; the test uses one angle from −5 to 5 A in 1 A steps, and no decision records why. On a real motor, back-EMF harmonics make torque ripple, so Kt at one angle is biased by the ripple there; the simulator has no such ripple, so its tests can't show it. Above 5 A, Kt(i) shows saturation, but needs holds within the 15 A, 3 s peak |
+| F15 | COM, RES | S2 | P1 | Fixed (PR 6): decision 027 built; Kt at three lock angles with the ripple fitted out, and the current step's torque per amp at each level with its ratio to the smallest | The rig plan's B2 asks Kt at three lock angles from −10 to 10 A in 2 A steps; the test uses one angle from −5 to 5 A in 1 A steps, and no decision records why. On a real motor, back-EMF harmonics make torque ripple, so Kt at one angle is biased by the ripple there; the simulator has no such ripple, so its tests can't show it. Above 5 A, Kt(i) shows saturation, but needs holds within the 15 A, 3 s peak |
 | F16 | COM, SAF | S2 | P1 | Decided (PR 5): decision 028, one map at the bus the motor runs from, with the voltage stated; the window moves to the rig file; to build | The rig plan's C1 and C2 map efficiency at 24 and 36 V; the test runs at whatever the bus is, and the BotWheel's limits (32 to 40 V) would stop a 24 V run. Decide which gives way |
 | F17 | COM | S3 | P2 | Open | The rig plan's E1, cart emulation, is not built |
 | F18 | RES, DAT | S3 | P1 | Open | With friction, the position loop's bandwidth depends on the sine's amplitude: 4.0 Hz at the default 5°, against 5.0 Hz without friction (a tested behaviour, decision 012). The datasheet row doesn't name the amplitude |
@@ -69,6 +69,8 @@ The run folders and datasheet of this baseline are the reference for every later
 | F24 | UNC | S3 | P1 | Open | The efficiency map's points, nominal speed and peak efficiency carry no interval, nor do BWPI and UBUL, which use the nominal speed. BWPI moves 1% for each 1% of nominal speed (`uncertainty.md`) |
 | F25 | RIG, RT | S3 | P1 | Open | The cradle resonance test samples at 1 kHz with no anti-aliasing filter; a cradle mode above 500 Hz would alias into the band it reads. The hub's load-cell ADC must low-pass below 500 Hz, or the hub must sample faster (`timing.md`) |
 | F26 | DOC | S4 | P0 | Fixed (PR 3) | `conventions.md` called the positive-direction finding F27; it is F19 |
+| F27 | RIG, GUI | S3 | P1 | Open | While a test waits for the operator, the window shows the last reading the test took. To relock the rotor at an angle (decision 027) on the rig, the Angle reading should follow the rotor: the worker could read the drive while it waits. On the simulator the angle changes only on Continue, and extra readings would shift the noise sequence, so this waits for the rig |
+| F28 | UNC, RIG | S4 | P2 | Open | The drive's angle reading, 3200 counts a turn on the simulated BotWheel, is most of Kt's interval: ±0.00080 N·m/A, where the slopes alone give ±0.00012. A finer angle reading in the locked setup, such as the rig's 14-bit shaft encoder (decision 008), would cut that part about fivefold |
 
 ## Results by item
 
@@ -79,7 +81,7 @@ The run folders and datasheet of this baseline are the reference for every later
 | A1, cradle calibration | Built | Decision 018 |
 | A2, cradle resonance | Built | Decision 022 |
 | B1, phase R and L | Built differently: the ODrive's own calibration, not a 4 V step read by the AD3. The step was weighed and set aside | Decision 017 |
-| B2, torque constant | Partial: one lock angle, −5 to 5 A | F15 |
+| B2, torque constant | Built at three lock angles, from −5 to 5 A; Kt at 10 and 15 A from the current step, since 9 s holds at 10 A exceed the I²t limit | Decision 027 |
 | B3, back-EMF | Built | Decision 007 |
 | B4, shorted drag | Built | Decision 021 |
 | B5, cogging | Built | Decision 008 |
@@ -101,31 +103,33 @@ The run folders and datasheet of this baseline are the reference for every later
 
 ### RES-3: each simulated result against the model's truth
 
-The simulator's parameters are the truth; each result should come back within its interval. Default settings, on v0.18.0 (only the THD differs from v0.17.0):
+The simulator's parameters are the truth; each result should come back within its interval. Default settings, on v0.19.0. Decision 027 gave the simulator its torque ripple, so the tests locked at one angle now have Kt at that angle, 0.98 × 0.951 = 0.93198 N·m/A, as their truth. Its other moves are in its dated note.
 
 | Quantity | Truth | Result | Bias | 95% interval | Bias / interval | SIL tolerance |
 | --- | --- | --- | --- | --- | --- | --- |
-| Kt (N·m/A) | 0.951 | 0.950898 | −0.011% | ±0.028% | 0.4 | 2% |
+| Kt, three angles (N·m/A) | 0.951 | 0.951094 | +0.010% | ±0.085% | 0.1 | 2% |
+| Torque ripple (% of Kt) | 2 | 2.021 | +1.1% | ±4.3% | 0.2 | Its interval |
 | ke_ll (V·s/rad) | 1.09812 | 1.09810 | −0.002% | ±0.011% | 0.2 | 1% |
 | THD | 0.04472 | 0.04478 | +0.12% | none | – | ±0.003 |
 | R (Ω) | 0.8 | 0.7984 | −0.20% | ±0.54% | 0.4 | 1% |
 | L (mH) | 1.7 | 1.6998 | −0.013% | ±1.19% | 0.0 | 2% |
 | Cogging amplitude (N·m) | 0.025 | 0.024782 | −0.87% | ±0.23% | **3.8** | 2% |
-| Shorted damping (N·m·s/rad) | 0.75367 | 0.75354 | −0.017% | ±0.012% | 1.4 | 0.1% |
-| L/R (ms) | 2.125 | 2.1240 | −0.046% | ±0.23% | 0.2 | 1% |
+| Shorted damping (N·m·s/rad) | 0.75367 | 0.75370 | +0.003% | ±0.017% | 0.2 | 0.1% |
+| L/R (ms) | 2.125 | 2.1287 | +0.17% | ±0.31% | 0.6 | 1% |
 | Inertia (kg·m²) | 0.004 | 0.0039942 | −0.15% | ±0.11% | 1.3 | 0.3% |
-| Coulomb friction (N·m) | 0.06 | 0.05990 | −0.17% | ±1.3% | 0.1 | 2% |
-| Viscous friction (N·m·s/rad) | 0.0025 | 0.0025108 | +0.43% | ±2.4% | 0.2 | 3% |
+| Coulomb friction (N·m) | 0.06 | 0.05989 | −0.18% | ±1.3% | 0.1 | 2% |
+| Viscous friction (N·m·s/rad) | 0.0025 | 0.0025110 | +0.44% | ±2.4% | 0.2 | 3% |
 | R winding–housing (K/W) | 0.45 | 0.4490 | −0.22% | ±0.16% | 1.3 | 3% |
 | R housing–air (K/W) | 1.9 | 1.9008 | +0.04% | ±0.04% | 1.0 | 2% |
 | C winding (J/K) | 120 | 119.34 | −0.55% | ±0.36% | 1.5 | 5% |
 | C housing (J/K) | 900 | 899.99 | −0.001% | ±0.07% | 0.0 | 3% |
-| Speed bandwidth (Hz) | 12.754 | 12.674 | −0.63% | ±0.001% | **845** | 1% |
+| Speed bandwidth (Hz) | 12.754 | 12.674 | −0.63% | ±0.001% | **480** | 1% |
 | Current bandwidth (Hz) | 159.15 | 159.29 | +0.08% | ±0.96% | 0.1 | 1% |
-| Torque per amp, current step (N·m/A) | 0.951 | 0.95076 | −0.025% | none | – | 0.2% |
-| Cradle resonance gain (N·m/A) | 0.951 | 0.95082 | −0.019% | ±0.028% | 0.7 | 0.1% |
-
-Every bias is inside its SIL tolerance. Two results lie well outside their intervals, and both are explained: the cogging amplitude (F12) and the speed loop's bandwidth (F13). The position loop's 4.0 Hz against the frictionless model's 5.0 Hz is friction, as its own test expects (F18). Four more sit just outside, 1.3 to 1.5 times their intervals: the shorted damping, the inertia, and two of the thermal fit's values. That is more than a 95% interval allows by chance across 19 results, so the simulator's 1 ms steps leave small biases of 0.02 to 0.6%, as decision 013 found for the inertia, 0.15% low from the shaft's 1 ms steps. They are far inside the tolerances and matter only on the simulator; they are not chased further.
+| Torque per amp, current step, one angle (N·m/A) | 0.93198 | 0.93174 | −0.025% | ±0.063% | 0.4 | 0.2% |
+| Torque per amp at 10 A over 5 A | 1 | 1.00095 | +0.095% | ±0.24% | 0.4 | Its interval |
+| Torque per amp at 15 A over 5 A | 1 | 1.00083 | +0.083% | ±0.14% | 0.6 | Its interval |
+| Cradle resonance gain, one angle (N·m/A) | 0.93198 | 0.93180 | −0.019% | ±0.028% | 0.7 | 0.1% |
+Every bias is inside its SIL tolerance. Two results lie well outside their intervals, and both are explained: the cogging amplitude (F12) and the speed loop's bandwidth (F13). The position loop's 4.0 Hz against the frictionless model's 5.0 Hz is friction, as its own test expects (F18). Three more sit just outside, 1.3 to 1.5 times their intervals: the inertia and two of the thermal fit's values. That is more than a 95% interval allows by chance across 22 results, so the simulator's 1 ms steps leave small biases of 0.02 to 0.6%, as decision 013 found for the inertia, 0.15% low from the shaft's 1 ms steps. They are far inside the tolerances and matter only on the simulator; they are not chased further. Until PR 6 this table said the current step's torque per amp had no interval; its summary has had one, ±0.063%, since decision 023.
 
 ### DES-1: dependencies between modules
 
@@ -254,5 +258,6 @@ Each step updates the drives before the shaft, so their coupling lags one step. 
 - 2026-12-07, PR 3: COM-1, COM-3, COM-4, DOC-3 to DOC-5, DAT-3, UNC-1, UNC-2, RT-8, SAF-1 and TST-1 (without coverage) done; thermal intervals added to RES-3; F24 to F26 found; F26 fixed.
 - 2026-12-07, PR 4: DES-3 and DES-6 done.
 - 2026-12-07, PR 5: F15 and F16 decided (decisions 027 and 028); TST-1's coverage gaps closed or justified.
+- 2026-12-07, PR 6: F15 fixed (decision 027 built, v0.19.0); RES-3 and the uncertainty table brought to v0.19.0, and RES-3's current-step interval corrected; F27 and F28 found. Windows caught `combined_u95()` truncating 18 degrees of freedom to 17 when rounding left 17.999999999999996; fixed before merge, with a test.
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

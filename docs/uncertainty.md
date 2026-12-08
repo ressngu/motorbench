@@ -6,7 +6,8 @@ What each reported interval holds, and what it leaves out (audit items UNC-1 and
 
 | Test | Result | Type A part (degrees of freedom) | Type B part | Left out |
 | --- | --- | --- | --- | --- |
-| Torque constant | Kt | Line through 11 current levels (9) | The cradle's calibration, W (decision 019) | The drive's current reading; torque ripple at the one lock angle (F15) |
+| Torque constant | Kt | A line through 11 current levels (9) at each of 3 lock angles, through the ripple fit's weights, with the effective degrees of freedom (GUM G.4.1) | The cradle's calibration, W (decision 019); the angle reading's resolution, half a count either way, through Kt's gradient against angle (decision 027) | The drive's current reading; the ripple's 18th harmonic, which the three angles can't tell from Kt |
+| Torque constant | Torque ripple | As Kt's, to first order, which holds while the ripple is well above its interval | The angle reading's resolution | The ripple's 12th harmonic, which three angles can't tell from the 6th |
 | Phase | R and L | Mean of 5 trials (4) | – | The drive's method; the thermistor in the 25 °C correction |
 | Back-EMF | ke, and Kt, Kv and Ke from it | Line through 16 speeds (14) | – | The voltage probe's ratio and the AD3's gain, which the datasheet's notes name |
 | Back-EMF | THD | None | – | Harmonics above the one it names (F3) |
@@ -18,8 +19,9 @@ What each reported interval holds, and what it leaves out (audit items UNC-1 and
 | Disturbance | Lowest stiffness, VRI | Mean of 3 trials (2) | – | The absorber's torque constant, from its data sheet |
 | Efficiency map | Points, nominal speed, its torque, peak efficiency | None | – | Everything: these carry no interval (F24) |
 | Cradle calibration | Sensitivities S+ and S−; W | S: fit through the steps. W: EURAMET cg-14's terms | W: the masses (OIML R 111 class M1), arm length, local g, resolution, hysteresis | Temperature drift between calibration and use |
-| Cradle resonance | Natural frequency, damping, gain | Fit's covariance | W, on the gain | – |
-| Current step | Bandwidth, rise time; torque per amp | Mean of 5 trials (4) | W, on the torque per amp | The probe's gain and bandwidth |
+| Cradle resonance | Natural frequency, damping, gain | Fit's covariance | W, on the gain | The torque ripple at the lock angle, on the gain (decision 027) |
+| Current step | Bandwidth, rise time; torque per amp at each level | Mean of 5 trials (4) | W, on the torque per amp | The probe's gain and bandwidth; the torque ripple at the lock angle, on the torque per amp (decision 027) |
+| Current step | Each level's torque per amp over the smallest's | Both means' relative intervals in quadrature (GUM 5.1.6) | – (W and the ripple cancel in the ratio) | – |
 | Datasheet | Km from Kt and R | Kt's and R's relative intervals in quadrature, R's at half weight (GUM 5.1.6) | As its inputs | – |
 | Datasheet | Km from the shorted drag | Half the damping's relative interval | W | – |
 | Datasheet | BWPI and UBUL | None | – | Everything (F24) |
@@ -36,8 +38,10 @@ Each input was drawn from a Student's t with its own degrees of freedom, shifted
 | The same for the two Km values | 5% expected | 5.0% | Agrees |
 | The same, two results of 2 trials each (1) | 5% expected | 7.1% | E_n alarms more often with very few trials; no datasheet comparison uses so few |
 | Speed-loop BWPI from J, friction, Kt and the bandwidth | None reported | ±0.12% of BWPI, with the nominal speed held fixed | Small; but BWPI changes 1% for each 1% of nominal speed, which has no interval (F24) |
+| Kt from three lock angles, each slope Student's t (9) and each angle rectangular within half a count, from the v0.19.0 run | ±0.00080 N·m/A | ±0.00078 | Within 3%, on the safe side: the angles' rectangular errors have shorter tails than the normal the coverage factor assumes |
+| The torque ripple, the same way | ±0.086% of Kt | ±0.082% | Within 5%, on the safe side |
 
-Adding expanded half-widths in quadrature, as the datasheet does, assumes each input's coverage factor is about the same. With these degrees of freedom the Monte Carlo agrees within 1%, so the shortcut holds here.
+Adding expanded half-widths in quadrature, as the datasheet does, assumes each input's coverage factor is about the same. With these degrees of freedom the Monte Carlo agrees within 1%, so the shortcut holds here. Kt from three angles mixes Type A slopes with the angles' Type B terms, so it combines standard uncertainties and takes its coverage factor from the effective degrees of freedom instead (`combined_u95()`, GUM G.4.1).
 
 ## Correlated inputs
 

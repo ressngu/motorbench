@@ -26,7 +26,7 @@ Every source the decision records cite, in one list, with what each is cited for
 
 | Source | Cited in | For | Status |
 | --- | --- | --- | --- |
-| JCGM 100:2008, *Guide to the expression of uncertainty in measurement* (GUM). | 017–019 | 5.1.6, relative uncertainty of a product of powers; 5.1.2 and Annex G | The 5.1.6 form checked 2026-12-07 against NIST's summary of the GUM (uc,r² = Σ pᵢ² ur²(xᵢ)); the GUM's own text not re-read |
+| JCGM 100:2008, *Guide to the expression of uncertainty in measurement* (GUM). | 017–019, 027 | 5.1.6, relative uncertainty of a product of powers; 5.1.2 and Annex G; 4.3.7, a rectangular distribution's u = a/√3; G.4.1, effective degrees of freedom truncated to the next lower integer (Note 1); G.4.3, ν → ∞ for a Type B term treated as exactly known | The 5.1.6 form checked 2026-12-07 against NIST's summary of the GUM (uc,r² = Σ pᵢ² ur²(xᵢ)); 4.3.7, G.4.1 Note 1 and G.4.3 checked 2026-12-07 against the GUM's text on iso.org |
 | ISO 13528:2015, *Statistical methods for use in proficiency testing by interlaboratory comparison*, §9.7. | 009, 019, 021 | E_n numbers | Checked 2026-12-07 through NIST's Dataplot ENSCORE page: E_n uses expanded uncertainties, critical value 1 |
 | NIST (2019). GLP 9, *Rounding expanded uncertainties and calibration values*. NISTIR 6969-2019. | 009 | Two significant figures | Checked 2026-12-07 |
 | EURAMET (2007). *Guidelines on the calibration of static torque measuring devices*, cg-14 v.01. | 016, 018, 019 | Calibration procedure (4.4), fit through zero (4.4.6.7), uncertainty (5) | Checked 2026-12-07 |

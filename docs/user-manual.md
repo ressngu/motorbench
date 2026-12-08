@@ -22,8 +22,8 @@ The window works from top to bottom on the left, in the order you work: choose a
 
 ```text
 +-- Test ---------------------------+  +-- Live readings -------------------+
-| [Torque constant            v]    |  | Current  Speed  Bus    Temperature |
-| method and paper                  |  | 1.00 A   0 rpm  36.0 V 31.2 °C     |
+| [Torque constant            v]    |  | Current Speed Bus    Temp.   Angle |
+| method and paper                  |  | 1.00 A  0 rpm 36.0 V 31.2 °C 0.00° |
 +-----------------------------------+  +------------------------------------+
 +-- Settings -----------------------+  +-- Each trial ----------------------+
 | Settling time (0 to 5 s) [1.00 s] |  | one point per trial                |
@@ -45,7 +45,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 | Test | The test, under a grey heading for the rig's setup, with one line on its method and the paper it comes from |
 | Settings | The test's settings, each with its limits beside its name; they scroll if there are more than fit |
 | Run | The simulation speed, Start, Continue, STOP, the last run's folder and the datasheet |
-| Live readings | The motor drive's latest current, speed, bus voltage and temperature |
+| Live readings | The motor drive's latest current, speed, bus voltage, temperature and shaft angle |
 | Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale |
 | Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, the efficiency map, the cradle resonance and the current-loop step, motor temperature for the thermal, phase and calibration tests, and shaft speed for the others |
 | Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows how far the test is, in trials, minutes or points (a step or a frequency), and the time left |
@@ -102,7 +102,9 @@ The sections below follow the datasheet's order, the motor's constants first.
 
 ### Torque constant
 
-The rotor is locked to the torque sensor, and the drive holds currents from −5 A to +5 A in 1 A steps, in random order. Kt is the slope of torque against current, with its 95% interval. Method: Lee et al. (2019), Sec. II-B-1. It takes about 8 minutes with the defaults.
+The rotor is locked to the torque sensor, and the drive holds currents from −5 A to +5 A in 1 A steps, in random order. The slope of torque against current is the torque constant at that rotor angle, with its 95% interval. Method: Lee et al. (2019), Sec. II-B-1.
+
+The torque constant varies a little with the rotor's angle: the back-EMF's 5th and 7th harmonics make a torque ripple at six times the electrical angle. So the test runs at three lock angles, 20° electrical apart, which is 1.33° of shaft angle for the BotWheel's 15 pole pairs. Between angles the drive turns off and the status bar asks you to unlock the rotor, turn it by the angle it gives, lock it again, and press Continue. The turn needn't be exact: the analysis uses the angle the drive measures, which the Angle reading shows once you press Continue. If the rotor is more than half a step from the angle, the status bar asks again. A constant plus a cosine and a sine of six times the measured electrical angle are fitted through the three slopes. The constant is Kt, with its interval from the three slopes', and the cosine and sine's amplitude is the torque ripple, as a percentage of Kt. One lock angle reproduces Lee et al.'s protocol. Decision 027. It takes about 25 minutes with the defaults, plus the two steps.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -111,6 +113,9 @@ The rotor is locked to the torque sensor, and the drive holds currents from −5
 | Recording time | 0.1 to 60 s | 7 s | Time averaged in each trial |
 | Discarded time at the end | 0 to 5 s | 1 s | Time discarded at the end of each trial |
 | Trial order seed | 0 to 999999 | 0 | Sets the random trial order, so the same order can be run again |
+| Lock angles | 1 to 6 | 3 | Rotor angles, spread evenly over 60° electrical; three cancel the ripple's 6th and 12th harmonics |
+| Pole pairs | 1 to 50 | 15 | The motor's, to turn electrical degrees into the shaft's |
+| Angle resolution | 0 to 2 deg | 0.1125 deg | One count of the drive's angle reading: 360° over its encoder's counts a revolution. The true angle is within half a count of the reading, and that uncertainty goes into Kt's interval; 0 leaves it out |
 
 ### Phase resistance and inductance
 
@@ -311,7 +316,7 @@ The rotor is locked, and the drive follows a random current, white noise filtere
 
 ### Current-loop step
 
-The rotor is locked, and a fast current probe is clamped on one of the motor's phase leads. The drive steps its current from zero to each level and holds it, as Torres et al.'s LR-1 steps the torque to the peak, with steps between. The drive reports its current only every few milliseconds, so the probe times the rise, the overshoot and the settling. For a first-order loop, as ODrive tunes its current loop, the bandwidth is 0.35 over the rise time; the datasheet gives it from the smallest step. The cradle's torque over the current checks the torque. A probe's phase carries less of the current at some rotor angles: if it carries less than 30%, the test stops and asks you to lock the rotor a few degrees on. Methods: Torres et al. (2026), Sec. 4.2; Åström and Murray (2008), Sec. 5.3; decision 023. It takes about 35 seconds with the defaults.
+The rotor is locked, and a fast current probe is clamped on one of the motor's phase leads. The drive steps its current from zero to each level and holds it, as Torres et al.'s LR-1 steps the torque to the peak, with steps between. The drive reports its current only every few milliseconds, so the probe times the rise, the overshoot and the settling. For a first-order loop, as ODrive tunes its current loop, the bandwidth is 0.35 over the rise time; the datasheet gives it from the smallest step. The cradle's torque over the current checks the torque, at each level and as each level's ratio to the smallest: a ratio below one shows the iron saturating, and the ratio cancels the torque ripple at the lock angle (decision 027). A probe's phase carries less of the current at some rotor angles: if it carries less than 30%, the test stops and asks you to lock the rotor a few degrees on. Methods: Torres et al. (2026), Sec. 4.2; Åström and Murray (2008), Sec. 5.3; decision 023. It takes about 35 seconds with the defaults.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |

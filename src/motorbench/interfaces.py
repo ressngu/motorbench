@@ -354,7 +354,30 @@ class ShortPhases:
         )
 
 
-type OperatorStep = HangMasses | ShortPhases
+@dataclass(frozen=True)
+class RelockRotor:
+    """Unlock the rotor, turn it to an angle and lock it (decision 027).
+
+    Attributes:
+        turn_deg: How far to turn the shaft from where it is locked.
+        angle_deg: The shaft angle that turn reaches, as the drive
+            reads it.
+    """
+
+    turn_deg: float
+    angle_deg: float
+
+    @property
+    def instruction(self) -> str:
+        """The step in the operator's words."""
+        return (
+            f"Unlock the rotor, turn it {self.turn_deg:+.2f}° to"
+            f" {self.angle_deg:.2f}° on the Angle reading, lock it again,"
+            " then press Continue."
+        )
+
+
+type OperatorStep = HangMasses | ShortPhases | RelockRotor
 """Every step a test can ask the operator for."""
 
 

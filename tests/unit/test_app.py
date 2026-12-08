@@ -163,6 +163,7 @@ def test_open_folder_shows_the_last_run(
     )
     window.speed_box.setCurrentIndex(FASTEST)
     window.param_boxes["trials"].setValue(1)
+    window.param_boxes["lock_angles"].setValue(1)
     window.start_button.click()
     qtbot.waitUntil(
         lambda: window.status.text().startswith("Kt = "), timeout=15_000
@@ -202,6 +203,7 @@ def test_start_runs_a_test_and_shows_its_result(
 ) -> None:
     window.speed_box.setCurrentIndex(FASTEST)
     window.param_boxes["trials"].setValue(1)
+    window.param_boxes["lock_angles"].setValue(1)
     assert window.readout_values["Current"].text() == NO_READING
     window.start_button.click()
     qtbot.waitUntil(
@@ -221,6 +223,7 @@ def test_the_time_plot_is_the_runs_record(
     # not only those the window happened to poll (decision 004).
     window.speed_box.setCurrentIndex(FASTEST)
     window.param_boxes["trials"].setValue(1)
+    window.param_boxes["lock_angles"].setValue(1)
     window.start_button.click()
     qtbot.waitUntil(
         lambda: window.status.text().startswith("Kt = "), timeout=15_000
@@ -392,6 +395,41 @@ def test_a_test_that_needs_the_operator_waits_for_continue(
     assert not window.continue_button.isEnabled()
 
 
+def test_the_kt_test_asks_for_each_new_lock_angle(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    # Decision 027: between angles the status bar says where to turn
+    # the rotor, and the Angle reading shows where it locked.
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.param_boxes["trials"].setValue(1)
+    short = {"settle_s": 0.0, "record_s": 0.5, "drop_s": 0.0}
+    for name, value in short.items():
+        box = window.param_boxes[name]
+        assert isinstance(box, QDoubleSpinBox)
+        box.setValue(value)
+    window.start_button.click()
+    asked = []
+    for _ in range(2):
+        qtbot.waitUntil(window.continue_button.isEnabled, timeout=15_000)
+        asked.append(window.status.text())
+        window.continue_button.click()
+    qtbot.waitUntil(
+        lambda: window.status.text().startswith("Kt = "), timeout=15_000
+    )
+    # 20° electrical over 15 pole pairs is 1.33° of shaft angle. The
+    # drive reads in counts of 0.1125°, so the first relock reads 1.35°
+    # and the second turn is a little shorter.
+    assert asked == [
+        "Unlock the rotor, turn it +1.33° to 1.33° on the Angle reading,"
+        " lock it again, then press Continue.",
+        "Unlock the rotor, turn it +1.32° to 2.67° on the Angle reading,"
+        " lock it again, then press Continue.",
+    ]
+    assert window.readout_values["Angle"].text() == "2.70°"
+    assert "over 3 rotor angles" in window.status.text()
+    assert window.progress.format() == "33 of 33 trials"
+
+
 def test_a_bench_that_isnt_set_up_is_explained(
     qtbot: QtBot, tmp_path: Path
 ) -> None:
@@ -422,6 +460,7 @@ def test_make_datasheet_writes_it_and_opens_it(
     assert opened == []
     window.speed_box.setCurrentIndex(FASTEST)
     window.param_boxes["trials"].setValue(1)
+    window.param_boxes["lock_angles"].setValue(1)
     window.start_button.click()
     qtbot.waitUntil(
         lambda: window.status.text().startswith("Kt = "), timeout=15_000

@@ -50,9 +50,17 @@ def test_the_first_order_loop_is_found_at_every_level(tmp_path: Path) -> None:
     assert summary["bandwidth_hz"] == pytest.approx(
         BOTWHEEL.current_bandwidth_rad_s / (2 * math.pi), rel=0.01
     )
+    # Locked at angle 0, where the torque ripple takes 2% off Kt
+    # (decision 027). The simulated iron doesn't saturate, so every
+    # level's torque per amp is the same.
+    ripple = BOTWHEEL.emf_7th_fraction - BOTWHEEL.emf_5th_fraction
     assert summary["torque_per_amp_nm_a"] == pytest.approx(
-        BOTWHEEL.kt_nm_a, rel=2e-3
+        BOTWHEEL.kt_nm_a * (1.0 + ripple), rel=2e-3
     )
+    for level in ("10", "15"):
+        ratio = summary[f"torque_per_amp_ratio_{level}a"]
+        half = summary[f"torque_per_amp_ratio_ci95_{level}a"]
+        assert abs(ratio - 1.0) < max(half, 1e-3)
     sheet = write_datasheet(tmp_path, BOTWHEEL_PUBLISHED).read_text("utf-8")
     assert "| Current-loop bandwidth (0.35 over the 5 A step's rise) |" in (
         sheet

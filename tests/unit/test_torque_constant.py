@@ -3,33 +3,67 @@
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import math
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
+from motorbench.events import NULL_SINK, DriveStates, ListSink
+from motorbench.interfaces import (
+    Clock,
+    MotorDrive,
+    Operator,
+    OperatorStep,
+    RelockRotor,
+    TorqueSensor,
+)
 from motorbench.params import ParamField
+from motorbench.procedure import Rig
 from motorbench.safety import BOTWHEEL_LIMITS
+from motorbench.sim import SimBench
 from motorbench.torque_constant import (
     DEFAULT_SETTINGS,
+    AngleFit,
     TorqueConstantSettings,
     TorqueConstantTest,
     Trial,
     fit_torque_constant,
     in_window,
     plot_torque_constant,
+    without_ripple,
 )
 
 
-def line_trials(kt_nm_a: float, offset_nm: float) -> list[Trial]:
+def line_trials(
+    kt_nm_a: float, offset_nm: float, angle: int = 1, electrical_deg: float = 0
+) -> list[Trial]:
     """Two trials per current, scattered evenly about a known line."""
     trials = []
     for level_a in (-2.0, -1.0, 0.0, 1.0, 2.0):
         for scatter_nm in (-0.01, 0.01):
             torque_nm = kt_nm_a * level_a + offset_nm + scatter_nm
-            trials.append(Trial(level_a, level_a, torque_nm))
+            trials.append(
+                Trial(level_a, level_a, torque_nm, angle, electrical_deg)
+            )
     return trials
+
+
+def rippled_trials(angles_deg: list[float]) -> list[Trial]:
+    """Lines at angles where Kt = 0.9 (1 + 3% cos 6e + 4% sin 6e)."""
+    trials = []
+    for n, e_deg in enumerate(angles_deg, start=1):
+        six_e = math.radians(6.0 * e_deg)
+        kt = 0.9 * (1.0 + 0.03 * math.cos(six_e) + 0.04 * math.sin(six_e))
+        trials += line_trials(kt, 0.01 * n, n, e_deg)
+    return trials
+
+
+def fit(angle: int, electrical_deg: float, kt: float, ci: float) -> AngleFit:
+    """One angle's line through 11 currents, with what the fit reads."""
+    return AngleFit(angle, electrical_deg, kt, ci, 0.0, 1.0, 9)
 
 
 def test_settings_reject_currents_over_the_limit() -> None:
@@ -44,7 +78,7 @@ def test_settings_need_three_currents() -> None:
 
 def test_window_starts_from_lee_et_al_protocol() -> None:
     # Lee et al. (2019), Sec. II-B-1: five 9 s trials at each current,
-    # averaging the middle 7 s.
+    # averaging the middle 7 s; at three lock angles (decision 027).
     values = {row.name: row.value for row in TorqueConstantTest.params()}
     assert values == {
         "trials": 5,
@@ -52,6 +86,9 @@ def test_window_starts_from_lee_et_al_protocol() -> None:
         "record_s": 7.0,
         "drop_s": 1.0,
         "seed": 0,
+        "lock_angles": 3,
+        "pole_pairs": 15,
+        "angle_resolution_deg": 0.1125,
     }
     assert TorqueConstantTest.from_params(values).settings == DEFAULT_SETTINGS
 
@@ -106,10 +143,171 @@ def test_fit_recovers_a_known_line() -> None:
     assert result.current_a.tolist() == [-2.0, -1.0, 0.0, 1.0, 2.0]
 
 
-def test_plot_saves_a_file(tmp_path: Path) -> None:
+@pytest.mark.parametrize("angles_deg", [[0.0], [0.0, 30.0]])
+def test_plot_saves_a_file(tmp_path: Path, angles_deg: list[float]) -> None:
+    # One angle, as Lee et al.; two add a panel of each angle's Kt, with
+    # no ripple to name.
     path = tmp_path / "kt.png"
-    plot_torque_constant(fit_torque_constant(line_trials(0.9, 0.0)), path)
+    plot_torque_constant(fit_torque_constant(rippled_trials(angles_deg)), path)
     assert path.stat().st_size > 0
+
+
+@pytest.mark.parametrize("angles_deg", [[0.0, 20.0, 40.0], [3.0, 21.0, 44.0]])
+def test_three_angles_take_out_the_ripple(angles_deg: list[float]) -> None:
+    # Decision 027: Kt(e) = Kt + a cos 6e + b sin 6e through three
+    # angles, which needn't be exactly 20° apart, gives Kt and the
+    # ripple sqrt(a² + b²) / Kt = 5%.
+    result = fit_torque_constant(rippled_trials(angles_deg))
+    assert result.kt_nm_a == pytest.approx(0.9)
+    assert result.ripple_pct == pytest.approx(5.0)
+    assert [f.electrical_deg for f in result.angles] == angles_deg
+    assert result.intercept_nm == pytest.approx(0.02)  # the angles' mean
+    assert result.current_a.tolist() == [-2.0, -1.0, 0.0, 1.0, 2.0]
+
+
+def test_the_ripples_interval_carries_each_angles() -> None:
+    # Evenly spaced, Kt is the mean of the three: u / sqrt(3), with
+    # 3 x 9 effective degrees of freedom. The amplitude lies along a,
+    # whose weights are 2/3 cos 6e: sqrt(4/9 (1 + 1/4 + 1/4)) u, with
+    # (2/3)² / (16/81 (1 + 1/16 + 1/16)) x 9 = 18 (GUM G.4.1).
+    ci = 0.003
+    u = ci / 2.2622  # t(0.975, 9)
+    fits = [fit(1, 0.0, 0.95, ci), fit(2, 20.0, 0.92, ci)]
+    fits.append(fit(3, 40.0, 0.92, ci))
+    kt, kt_ci, ripple, ripple_ci = without_ripple(fits)
+    assert kt == pytest.approx(0.93)
+    assert kt_ci == pytest.approx(2.0518 * u / math.sqrt(3), rel=1e-4)
+    assert ripple == pytest.approx(100 * 0.02 / 0.93)
+    assert ripple_ci == pytest.approx(
+        100 * 2.1009 * math.sqrt(2 / 3) * u / 0.93, rel=1e-4
+    )
+
+
+def test_the_angles_resolution_widens_kts_interval() -> None:
+    # Kt(e) = 0.9 + 0.045 cos 6e, read exactly: only the angles are
+    # uncertain. Their errors act through the gradient, -6 x 0.045 sin
+    # 6e per radian: 0 at the first angle, -/+0.2338 at the others.
+    fits = [
+        fit(n, e, 0.9 + 0.045 * math.cos(math.radians(6 * e)), 0.0)
+        for n, e in ((1, 0.0), (2, 20.0), (3, 40.0))
+    ]
+    u_deg = 0.5
+    kt, kt_ci, _, _ = without_ripple(fits, u_deg)
+    gradient = 6 * 0.045 * math.sin(math.radians(120))
+    u_kt = math.sqrt(2) / 3 * gradient * math.radians(u_deg)
+    assert kt == pytest.approx(0.9)
+    assert kt_ci == pytest.approx(1.95996 * u_kt, rel=1e-5)  # Type B only
+
+
+def test_the_angles_uncertainty_is_half_a_count_either_way() -> None:
+    # 15 pole pairs x 0.1125° = 1.6875° electrical a count, so the true
+    # angle is within 0.84375° of the reading: u = 0.84375 / sqrt(3).
+    assert DEFAULT_SETTINGS.angle_u_deg == pytest.approx(0.487139, rel=1e-5)
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_fewer_than_three_angles_give_their_mean(count: int) -> None:
+    fits = [fit(1, 0.0, 0.95, 0.004), fit(2, 30.0, 0.91, 0.004)][:count]
+    kt, kt_ci, ripple, ripple_ci = without_ripple(fits, 0.5)
+    assert kt == pytest.approx(np.mean([f.kt_nm_a for f in fits]))
+    # one angle keeps its own interval; two have 18 degrees of freedom
+    factor = {1: 1.0, 2: 2.1009 / 2.2622 / math.sqrt(2)}[count]
+    assert kt_ci == pytest.approx(0.004 * factor, rel=1e-4)
+    assert math.isnan(ripple)
+    assert math.isnan(ripple_ci)
+
+
+def test_the_angles_spread_over_a_ripple_period() -> None:
+    # 60° electrical, the ripple's period, shared between the angles
+    assert DEFAULT_SETTINGS.spacing_deg == pytest.approx(20.0 / 15.0)
+    six = replace(DEFAULT_SETTINGS, lock_angles=6, pole_pairs=7)
+    assert six.spacing_deg == pytest.approx(10.0 / 7.0)
+
+
+def test_several_angles_add_the_ripple_to_the_results(tmp_path: Path) -> None:
+    test = TorqueConstantTest()
+    result = fit_torque_constant(rippled_trials([0.0, 20.0, 40.0]))
+    summary = test.summary(result)
+    assert summary["lock_angles"] == 3
+    assert summary["kt_angle_2_nm_a"] == result.angles[1].kt_nm_a
+    assert summary["electrical_angle_3_deg"] == 40.0
+    rows = test.datasheet_rows(summary)
+    assert [row.label for row in rows] == [
+        "Torque constant, Kt, mean over 3 rotor angles",
+        "Torque ripple of Kt, 6th harmonic, peak",
+    ]
+    assert rows[1].value == summary["kt_ripple_pct"]
+    assert not rows[1].from_cradle  # a ratio: the cradle's scale cancels
+    assert test.headline(result).endswith(
+        "; over 3 rotor angles, ripple 5.00000 ± < 0.000005% of Kt"
+    )
+    path = tmp_path / "kt.png"
+    plot_torque_constant(result, path)
+    assert path.stat().st_size > 0
+
+
+def test_a_run_from_before_the_angles_keeps_its_row() -> None:
+    # Summaries saved before decision 027 have no lock angles.
+    summary = {"kt_nm_a": 0.95, "kt_ci95_nm_a": 0.001}
+    (row,) = TorqueConstantTest.datasheet_rows(summary)
+    assert row.label == "Torque constant, Kt"
+
+
+def test_the_relock_step_says_how_far_and_to_where() -> None:
+    assert RelockRotor(1.333, 2.667).instruction == (
+        "Unlock the rotor, turn it +1.33° to 2.67° on the Angle reading,"
+        " lock it again, then press Continue."
+    )
+
+
+QUICK = TorqueConstantSettings(
+    levels_a=(-1.0, 0.0, 1.0), trials=1, settle_s=0.1, record_s=0.2, drop_s=0.1
+)
+"""Three short trials at each of three angles."""
+
+
+class MissesOnce(Operator):
+    """Presses Continue the first time without turning the rotor."""
+
+    def __init__(self, bench: SimBench) -> None:
+        self.asked: list[RelockRotor] = []
+        self._operator = bench.rig().operator
+
+    def carry_out(self, step: OperatorStep) -> None:
+        assert isinstance(step, RelockRotor)
+        self.asked.append(step)
+        if len(self.asked) > 1:
+            assert self._operator is not None
+            self._operator.carry_out(step)
+
+
+def test_a_rotor_left_where_it_was_is_asked_for_again() -> None:
+    bench = SimBench(seed=1)
+    operator = MissesOnce(bench)
+    rig = replace(bench.rig(), operator=operator)
+    events = ListSink()
+    result = TorqueConstantTest(QUICK).run(rig, events)
+    first, again, third = operator.asked
+    assert again == first  # the same turn to the same angle
+    assert third.angle_deg == pytest.approx(2 * DEFAULT_SETTINGS.spacing_deg)
+    assert [round(f.electrical_deg, 2) for f in result.angles] == [
+        0.0,
+        20.25,  # whole counts of 0.1125°, times 15
+        40.5,
+    ]
+    # each relock is read once, and the reading kept (decision 005)
+    readings = [e for e in events.events if isinstance(e, DriveStates)]
+    assert sum(len(e.states) == 1 for e in readings) == 3
+
+
+def test_moving_the_lock_needs_an_operator() -> None:
+    rig = Rig(
+        drive=Mock(spec=MotorDrive),
+        torque=Mock(spec=TorqueSensor),
+        clock=Mock(spec=Clock),
+    )
+    with pytest.raises(ValueError, match="operator"):
+        TorqueConstantTest().execute(rig, NULL_SINK)
 
 
 def test_interval_matches_a_hand_calculation() -> None:

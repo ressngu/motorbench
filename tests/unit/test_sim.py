@@ -14,7 +14,12 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from motorbench.interfaces import HangMasses, RunStoppedError, ShortPhases
+from motorbench.interfaces import (
+    HangMasses,
+    RelockRotor,
+    RunStoppedError,
+    ShortPhases,
+)
 from motorbench.procedure import Configuration
 from motorbench.sim import (
     ABSORBER,
@@ -22,6 +27,7 @@ from motorbench.sim import (
     COPPER_COEFF_PER_K,
     GRAVITY_M_S2,
     MeasurementParams,
+    MotorParams,
     SimBench,
     SimClock,
     SimMotor,
@@ -164,6 +170,13 @@ def test_state_has_time_and_encoder_counts() -> None:
 # Locked shaft and torque sensor
 
 
+def ripple_at(angle_rad: float) -> float:
+    """Return Kt's share at a shaft angle: 1 + (h7 - h5) cos 6e."""
+    p = BOTWHEEL
+    harmonics = p.emf_7th_fraction - p.emf_5th_fraction
+    return 1.0 + harmonics * math.cos(6.0 * p.pole_pairs * angle_rad)
+
+
 def test_locked_torque_is_kt_times_current_plus_cogging() -> None:
     angle = math.pi / (2 * BOTWHEEL.cogging_order)  # where sin(N*angle) = 1
     bench = make_bench(lock_angle_rad=angle)
@@ -171,7 +184,7 @@ def test_locked_torque_is_kt_times_current_plus_cogging() -> None:
     bench.drive.set_current(2.0)
     bench.clock.wait(1.0)
     torque = bench.torque_sensor.read_block(0.5).torque_nm
-    expected = KT * 2.0 - BOTWHEEL.cogging_amplitude_nm
+    expected = KT * 2.0 * ripple_at(angle) - BOTWHEEL.cogging_amplitude_nm
     # No tare yet, so the sensor's offset is still in the reading.
     assert torque.mean() == pytest.approx(expected + NO_NOISE.torque_offset_nm)
 
@@ -185,8 +198,48 @@ def test_tare_removes_offset_and_holding_torque() -> None:
     bench.drive.set_current(2.0)
     bench.clock.wait(1.0)
     assert bench.torque_sensor.read_block(0.5).torque_nm.mean() == (
-        pytest.approx(KT * 2.0)
+        pytest.approx(KT * 2.0 * ripple_at(angle))
     )
+
+
+@pytest.mark.parametrize(
+    ("electrical_deg", "share"), [(0.0, 0.98), (15.0, 1.0), (30.0, 1.02)]
+)
+def test_locked_torque_ripples_at_six_times_the_electrical_angle(
+    electrical_deg: float, share: float
+) -> None:
+    # Decision 027: the BotWheel's 4% 5th and 2% 7th back-EMF harmonics
+    # make Kt vary by (2% - 4%) cos 6e with the electrical angle e.
+    angle = math.radians(electrical_deg) / BOTWHEEL.pole_pairs
+    bench = make_bench(lock_angle_rad=angle)
+    bench.clock.wait(1.0)
+    bench.torque_sensor.tare()  # takes the cogging out
+    bench.drive.enable()
+    bench.drive.set_current(2.0)
+    bench.clock.wait(1.0)
+    torque = bench.torque_sensor.read_block(0.5).torque_nm.mean()
+    assert torque / (KT * 2.0) == pytest.approx(share)
+
+
+def test_the_operator_moves_the_lock_only_with_the_drive_off() -> None:
+    bench = make_bench()
+    operator = bench.rig().operator
+    assert operator is not None
+    bench.drive.enable()
+    with pytest.raises(RuntimeError, match="drive off"):
+        operator.carry_out(RelockRotor(1.0, 1.0))
+    bench.drive.disable()
+    operator.carry_out(RelockRotor(1.0, 1.0))
+    bench.clock.wait(0.1)
+    assert bench.motor.angle_rad == math.radians(1.0)
+    assert bench.drive.read_state().speed_rad_s == 0.0  # still held
+
+
+def test_a_shaft_with_no_lock_cant_be_relocked() -> None:
+    operator = make_bench(DRIVEN).rig().operator
+    assert operator is not None
+    with pytest.raises(RuntimeError, match="no lock"):
+        operator.carry_out(RelockRotor(1.0, 1.0))
 
 
 def test_tare_needs_enough_samples() -> None:
@@ -478,9 +531,9 @@ def test_the_cradle_can_read_with_a_gain_and_hysteresis() -> None:
     assert falling_nm == pytest.approx(1.02 * (torque_nm + 0.01))
 
 
-def shorted_at(speed_rad_s: float) -> SimBench:
+def shorted_at(speed_rad_s: float, params: MotorParams = BOTWHEEL) -> SimBench:
     """A driven bench, its motor's phases shorted, held at a speed."""
-    bench = SimBench(measurement=NO_NOISE, configuration=DRIVEN)
+    bench = SimBench(params, measurement=NO_NOISE, configuration=DRIVEN)
     operator = bench.rig().operator
     absorber = bench.absorber_drive
     assert operator is not None
@@ -494,9 +547,14 @@ def shorted_at(speed_rad_s: float) -> SimBench:
 
 def test_shorted_phases_carry_the_back_emfs_current() -> None:
     # Decision 021: i_q = -w_e psi R / (R^2 + (w_e L)^2), and its
-    # torque, Kt i_q, brakes the rotor.
-    bench = shorted_at(5.0)
-    motor, p = bench.motor, BOTWHEEL
+    # torque, Kt i_q, brakes the rotor. A sinusoidal back-EMF keeps the
+    # speed steady: torque ripple (decision 027) would shake it, and
+    # the current lags the shaking.
+    sine = dataclasses.replace(
+        BOTWHEEL, emf_5th_fraction=0.0, emf_7th_fraction=0.0
+    )
+    bench = shorted_at(5.0, sine)
+    motor, p = bench.motor, sine
     w_e = p.pole_pairs * motor.speed_rad_s
     r, x = motor.resistance_ohm(), w_e * p.phase_inductance_h
     psi = p.kt_nm_a / (1.5 * p.pole_pairs)
@@ -508,7 +566,7 @@ def test_shorted_phases_carry_the_back_emfs_current() -> None:
     )
     assert motor.line_voltage_v() == 0.0  # across a short
     assert motor.driving_nm(0.0) - motor.cogging_nm() == pytest.approx(
-        p.kt_nm_a * motor.short_iq_a
+        p.kt_nm_a * motor.short_iq_a * motor.ripple()
     )
 
 

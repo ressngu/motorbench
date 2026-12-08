@@ -54,6 +54,7 @@ Each device gets its own interface (option 3), defined as an abstract base class
 - (Added 2026-12-04: decision 017 adds `measure_phase(current_a)` to `MotorDrive`, returning a `PhaseMeasurement` of phase resistance and inductance. On the ODrive it runs the motor calibration and reads the results over CAN.)
 - (Added 2026-12-04: decision 018 adds an interface, `Operator`, for steps only a person can do. Its `carry_out(step)` returns once the step is done, such as `HangMasses` for the cradle calibration. `Rig` gains an optional `operator`.)
 - (Added 2026-12-04: decision 021 adds a second operator step, `ShortPhases`, so `OperatorStep` is `HangMasses | ShortPhases`.)
+- (Added 2026-12-07: decision 027 adds a third, `RelockRotor`, so `OperatorStep` is `HangMasses | ShortPhases | RelockRotor`.)
 - (Added 2026-12-06: decision 023 adds a device, `CurrentProbe`, a fast probe on a phase lead whose `read_block(duration_s)` returns a `CurrentSeries`. `Rig` gains an optional `current_probe`.)
 
 ### Naming

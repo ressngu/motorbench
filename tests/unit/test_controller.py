@@ -58,7 +58,12 @@ from motorbench.torque_constant import (
 )
 
 QUICK = TorqueConstantSettings(
-    levels_a=(-1.0, 0.0, 1.0), trials=1, settle_s=0.1, record_s=0.2, drop_s=0.1
+    levels_a=(-1.0, 0.0, 1.0),
+    trials=1,
+    settle_s=0.1,
+    record_s=0.2,
+    drop_s=0.1,
+    lock_angles=1,
 )
 
 
@@ -269,6 +274,7 @@ def test_readout_shows_display_units() -> None:
         "Speed": "60 rpm",
         "Bus": "36.0 V",
         "Temperature": "33.5 °C",
+        "Angle": "0.00°",  # no space before a degree of angle
     }
 
 
