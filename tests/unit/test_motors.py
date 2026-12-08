@@ -120,6 +120,9 @@ def test_another_motor_needs_only_its_file(tmp_path: Path) -> None:
         ("max_speed_rad_s = 300.0", "max_speed_rad_s = inf", "finite"),
         ("[limits]", "[limitz]", "no [limits] table"),
         ("name = ", "name ", "not valid TOML"),
+        ("[[published]]", "published = 1\n[[other]]", "must be a list"),
+        ("[[published]]", "published = [1]\n[[other]]", "must be a [[pub"),
+        ('unit = "N·m/A"', "unit = 1", "'unit' and 'note' must be text"),
     ],
 )
 def test_a_wrong_file_is_refused_saying_where(

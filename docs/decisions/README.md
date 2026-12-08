@@ -30,5 +30,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [024](024-motor-files.md) | Motor files | 2026-12-07 | |
 | [025](025-rig-checks.md) | Rig checks | 2026-12-07 | 1 |
 | [026](026-test-groups-in-the-window.md) | Test groups in the window | 2026-12-07 | |
+| [027](027-torque-constant-across-rotor-angles.md) | Torque constant across rotor angles | 2026-12-07 | |
+| [028](028-bus-voltage-of-the-efficiency-map.md) | Bus voltage of the efficiency map | 2026-12-07 | |
 
 AI usage: drafted with Claude; reviewed and edited by me.

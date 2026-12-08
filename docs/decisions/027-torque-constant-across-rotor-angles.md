@@ -1,0 +1,61 @@
+# 027. Torque constant across rotor angles
+
+- Status: Accepted
+- Date: 2026-12-07
+
+## Context
+
+The torque-constant test follows Lee et al. (2019, Sec. II-B-1): the rotor is locked, and the drive holds currents from −5 to 5 A in 1 A steps, 9 s each, five trials at each, with the first and last second left out. Lee et al. lock the rotor at one position and don't say which, and they don't discuss torque ripple or how the torque constant varies with rotor position. The rig plan's B2 asks for more: three lock angles, from −10 to 10 A in 2 A steps (audit finding F15).
+
+The rotor's angle matters. With sinusoidal phase currents, as a field-oriented drive makes, any 5th and 7th harmonic in the phase back-EMF turns into torque ripple at six times the electrical angle. Summing e·i over the three phases gives, per unit of the fundamental,
+
+T(θ) / T₀ = 1 + (E₇ − E₅) cos 6θ,
+
+with E₅ and E₇ the harmonics' amplitudes over the fundamental's and θ the electrical angle. Locked at one angle, the test measures T₀ times that factor. The simulator's back-EMF has a 4% 5th and a 2% 7th harmonic, assumed until the back-EMF test measures them (decision 007); for those, Kt at one angle is off by up to 2%. Lee et al. found their torque and back-EMF constants 3% apart and suggested the back-EMF's shape as a cause.
+
+The current range matters too. Above the continuous current, a motor's torque constant can fall as its iron saturates, which matters for an actuator used at its peak torque. Hsieh et al. (2023) characterize a motor across its full operating range, including torque saturation at high current. But a 9 s hold at 10 A is more heat than the safety layer allows: its I²t limit allows 8 s at 10 A (decision 006).
+
+## Options
+
+### Rotor angles
+
+| Option | For | Against |
+| --- | --- | --- |
+| One angle, as Lee et al. | The source protocol as published; quickest | Off by the torque ripple at that angle, which isn't known |
+| Three angles, a third of the ripple's period apart (20° electrical) | Averaging cancels the 6th and the 12th harmonics, since cos(x), cos(x + 120°) and cos(x + 240°) sum to zero; three angles also measure the ripple | Three times as long; the operator relocks the rotor twice |
+| A full turn in small steps, as a static torque-against-angle test | Measures every harmonic | Dozens of relockings; a cogging-style test does this better with the rotor turning (decision 008) |
+
+### Current range
+
+| Option | For | Against |
+| --- | --- | --- |
+| −5 to 5 A, Lee et al.'s range, within the continuous current | The source protocol; within the I²t limit at 9 s per level | Doesn't show saturation |
+| −10 to 10 A in 2 A steps, the rig plan's | Reaches into saturation | 9 s at 10 A trips the I²t limit; shorter holds give the cradle less time to settle |
+| Lee et al.'s range for Kt, and the current-loop step's 5, 10 and 15 A levels for Kt at high current | Kt stays the source's linear constant; the step test already holds 15 A for 0.25 s within I²t (decision 023), and the cradle reads its torque | Saturation is read at one angle; the ratio to its 5 A level cancels the angle's ripple |
+
+## Decision
+
+- **Three lock angles.** The test runs Lee et al.'s currents and trials at three lock angles, 20° electrical apart: 20° divided by the pole pairs, 1.33° of shaft angle for the BotWheel. Between angles the operator unlocks the rotor, turns it to the angle the window gives, and locks it again (decision 018's operator steps). A setting allows one angle, which reproduces Lee et al.
+- **The analysis.** Each angle gets its own regression, Kt(θ) with its interval. The three values are fitted exactly by Kt₀ + a cos 6θ + b sin 6θ, at each angle's measured electrical angle, the drive's shaft angle times the pole pairs. The angles need not be exactly 20° apart, and the unknown offset between the shaft angle and the electrical angle only shifts the ripple's phase. Kt₀ is the torque constant on the datasheet, with its interval propagated from the three; √(a² + b²) / Kt₀ is the torque ripple, reported beside it.
+- **High current.** The current-loop step reports the cradle's torque per amp at each of its levels, 5, 10 and 15 A, and each level's ratio to the 5 A one. A ratio below one shows saturation.
+- **The rig plan's B2 changes.** Its three angles stay. Its ±10 A range is replaced by Lee et al.'s ±5 A for Kt and the step test's levels for high current, because 9 s holds at 10 A exceed the I²t limit.
+- **The simulator.** The simulated motor's torque gains the ripple its own back-EMF harmonics imply, (E₇ − E₅) cos 6θ, so the simulator and the analysis agree on the physics. The implementation reports every result this moves.
+
+## Consequences
+
+- Kt no longer depends on where the rotor happened to lock, to within the 18th harmonic.
+- The test takes about 25 minutes instead of 8, with two operator steps.
+- The datasheet gains the torque ripple at standstill and the saturation ratios at 10 and 15 A.
+- Tests that lock once (the current step, the cradle's resonance, the locked rig check) still read their torque per amp at one angle. Their purposes are dynamics and commissioning, not Kt, and the datasheet says so.
+- The software-in-the-loop test shows the bias: on the simulator, one angle reads off by the ripple at that angle, and the three-angle Kt₀ comes back within its interval.
+
+## References
+
+- Lee, U. H., Pan, C.-W., & Rouse, E. J. (2019). Empirical characterization of a high-performance exterior-rotor type brushless DC motor and drive. *IEEE/RSJ IROS*, 8018–8025. Sec. II-B-1: −5 to 5 A at 1 A intervals, 9 s per trial, 1 s removed at each end, five trials; the rotor held stationary; Kt and the back-EMF constant 3% apart. https://par.nsf.gov/servlets/purl/10297861
+- Hsieh, T.-H., Yeon, S. H., & Herr, H. (2023). Energy efficiency and performance evaluation of an exterior-rotor brushless DC motor and drive system across the full operating range. *Actuators*, 12(8), 318. Torque saturation across the full operating range. https://doi.org/10.3390/act12080318
+- Odhano, S. A., et al. Identification of three-phase IPM machine parameters using torque tests. University of Nottingham repository: torque measured with DC currents at several rotor positions to identify the torque constant. https://nottingham-repository.worktribe.com/output/831893
+- Decisions 006 (I²t), 007 (back-EMF harmonics), 008 (cogging), 018 (operator steps), 023 (the current-loop step).
+- Rig plan, test B2.
+- Gao, J. (2026). *Software Testing and Test Pipelines* (MECH 410G Lecture 17): slides 16 to 18.
+
+AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
