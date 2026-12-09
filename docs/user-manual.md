@@ -376,7 +376,7 @@ Each run is saved in its own folder in `runs/`, named by its start time and test
 | `summary.json` | The results, such as Kt, its 95% interval and R² |
 | `plot.png` | The result plot |
 
-The CSV files open in Python, Excel or MATLAB, so any run can be analyzed again later.
+The CSV files open in Python, Excel or MATLAB, so any run can be analyzed again later. [Run folders](run-folders.md) lists every column and every key of `summary.json`, with its unit.
 
 ## The datasheet
 
@@ -398,6 +398,7 @@ uv run motorbench --rig my_rig.toml
 
 | Entry | What it does |
 | --- | --- |
+| `positive` | Which way positive torque and speed turn the shaft, seen from its end: `"counterclockwise"` or `"clockwise"`. Set it on rig day, after the drive's calibration (`hardware-phase.md`); the simulated bench's file leaves it out |
 | `[cradle] arm_mm`, `load_cells` | The setup a calibration belongs to: a calibration applies to runs on the same arm and cells, whatever motor is in the cradle. Name the cells' model and serial numbers |
 | `[cradle] full_scale_nm` | The cells' full scale as a torque at that arm. A run stops when the cradle reads more than 90% of it |
 | `[cradle] recalibrate_days` | How old a calibration may be and still apply |
@@ -406,7 +407,7 @@ uv run motorbench --rig my_rig.toml
 | `[safety] reading_timeout_s` | How old a drive's newest reading, or the cradle's newest sample, may be before the run stops as silent; 0.1 s, the rig plan's heartbeat timeout |
 | `[absorber] name`, `[absorber.limits]` | The absorber and what the safety layer holds it to |
 
-Every run's `run.json` names the rig file, with its hash and the cradle's arm and cells. Change the file whenever the arm or the load cells change: the next cradle test then asks for a new calibration.
+Every run's `run.json` names the rig file, with its hash, the cradle's arm and cells, and `positive` when the file gives it; the datasheet then says which way positive turns. Change the file whenever the arm or the load cells change: the next cradle test then asks for a new calibration.
 
 ## Another motor
 
@@ -425,11 +426,17 @@ Kt, Kv, R and L each state their convention, and motorbench converts them to its
 
 | Message | What to do |
 | --- | --- |
+| An instruction ending `then press Continue.`, such as `Hang 2 kg in all on the positive arm, …` or `Unlock the rotor, turn it …` | Do it, then press Continue. STOP still works while the test waits. |
+| `… must be from … to …` or `… must be a whole number.` | Change that setting in the form; each test's table above gives its range. |
+| `… must be at most …, the motor's continuous current.`, `peak current.` or `temperature limit.` | The setting is above what the motor file allows. Lower it; a different motor needs its own motor file (`--motor`). |
+| `2 of 10 rig checks failed:` and each failed check, in red | The run completed, but the rig isn't as its files say. Fix what each failed check names, then run the check again before any test. |
 | `Stopped: STOP pressed` | Start a new run when ready. |
+| `Stopped: window closed` | The window was closed during a run. The run folder keeps what was read. |
 | `Stopped:` and a limit, such as `temperature 100.20 °C is above 100 °C` | Find out why the limit was crossed before running again. `run.json` keeps the reason. A reason that starts with `absorber:` came from the absorber's drive. |
 | `Release the E-stop before …`, `… needs the shaft lock in`, `… turns the shaft: take the shaft lock out` or `… close the guard` | Set the switch as it says, then start again. A locked test needs the lock in; a test that turns the shaft needs it out and the guard closed (decision 032). |
 | `Stopped: drive silent …` or `Stopped: cradle silent …` | A drive or the hub stopped sending. Check its cable and power, and that its timestamps are on the run's clock. |
 | `The rig file … says the bench has interlocks, but the rig gives none: connect the hub.` | Connect the hub, or use a rig file whose `[safety] interlocks` is false. |
+| `The rig has an absorber but no limits for it: …` | Give the absorber's limits in the rig file's `[absorber.limits]` table. |
 | `Stopped: cradle … N·m is above … N·m, 90% of its … N·m full scale` | The cradle neared its load cells' rating, and every drive is off. Move the cells to a longer arm, or use a smaller current, and say so in the rig file (decision 031). |
 | `The run … is in format …, newer than this motorbench's …: update motorbench to read it.` | The folder was made by a newer motorbench. Update this one before making the datasheet from it. |
 | `Stopped: error:` and a description | Something unexpected happened. The run folder keeps the data up to the error. |

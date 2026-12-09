@@ -28,7 +28,7 @@ Decision 019's classes for the calibration also lived in the calibration test's 
 - **A calibration belongs to its cradle setup.** It applies to a run whose rig file names the same arm and load cells, whatever motor is in the cradle, on the same kind of bench, and only while it is younger than `recalibrate_days`, 30 for the simulated bench. Changing the arm or cells in the file asks for a new calibration.
 - **The cradle stops at 90% of full scale.** `GuardedTorqueSensor` checks every raw block; a sample past the limit trips the run's latch, which disables every drive, and the run ends as stopped with the reading and the limit.
 - **The supply narrows the bus window.** A run holds the motor to the stricter of its motor file's window and the supply's, and the absorber to the rig file's limits.
-- **Every run names its rig file,** with its SHA-256 and the cradle's arm and cells, and its `run.json` says its format, 2, so a later reader can tell the formats apart and refuse a newer one (audit item DAT-1).
+- **Every run names its rig file,** with its SHA-256 and the cradle's arm and cells, and its `run.json` says its format, 2, so a later reader can tell the formats apart and refuse a newer one (audit item DAT-1). (Added 2026-12-09: a rig file may also say which way positive turns, `positive`, seen from the shaft's end; every run records it and the datasheet states it. The simulated bench's file leaves it out, having no shaft to watch; audit F19.)
 - **`cradle.py` holds the cradle in use:** `CradleCalibration`, `CalibratedTorqueSensor` and the guard, so the run folder no longer imports a test (F23).
 
 ## Consequences

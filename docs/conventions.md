@@ -32,7 +32,7 @@ Every result motorbench reports depends on a few conventions: which current, whi
 | Friction | Torque = Tc · sign(ω) + b · ω, opposing motion | 013 |
 | Cogging | The mean of the two directions' angle profiles; hysteresis is half their difference | 008 |
 
-The physical direction of positive rotation, which way the shaft turns seen from its end, is set when the drive is calibrated on the rig. Record it in the rig description when the rig is built (audit finding F19).
+The physical direction of positive rotation, which way the shaft turns seen from its end, is set when the drive is calibrated on the rig. The rig file records it as `positive`, every run names it, and the datasheet states it (audit finding F19; `hardware-phase.md`).
 
 ## Units
 

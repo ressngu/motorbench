@@ -4,6 +4,11 @@
 
 name = "Simulated bench"
 
+# No `positive` here: the simulator has no shaft to watch. A real rig's
+# file says which way positive speed turns the shaft, seen from its end,
+# "counterclockwise" or "clockwise", once the drive is calibrated
+# (audit F19; docs/hardware-phase.md).
+
 # The cradle as calibrated: a calibration applies only to runs on the
 # same arm and load cells (audit F1).
 [cradle]

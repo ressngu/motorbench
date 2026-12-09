@@ -61,9 +61,9 @@ The run folders and datasheet of this baseline are the reference for every later
 | F16 | COM, SAF | S2 | P1 | Fixed (PR 7): decision 028 built; the map records its bus voltage and every row that rests on it names it. The bus window moves to the rig file with RIG-1 | The rig plan's C1 and C2 map efficiency at 24 and 36 V; the test runs at whatever the bus is, and the BotWheel's limits (32 to 40 V) would stop a 24 V run. Decide which gives way |
 | F17 | COM | S3 | P2 | Open | The rig plan's E1, cart emulation, is not built |
 | F18 | RES, DAT | S3 | P1 | Fixed (PR 7): each loop row on the datasheet names its sine amplitude, step size or load, such as "±5° sines" | With friction, the position loop's bandwidth depends on the sine's amplitude: 4.0 Hz at the default 5°, against 5.0 Hz without friction (a tested behaviour, decision 012). The datasheet row doesn't name the amplitude |
-| F19 | RIG, DOC | S3 | P1 | Open | Which way positive turns, seen from the shaft's end, is set when the drive is calibrated and recorded nowhere. The rig checks confirm the sensors agree with each other, not with a stated direction |
+| F19 | RIG, DOC | S3 | P1 | Fixed (PR 15): the rig file's `positive` records it, every run names it and the datasheet states it; set on rig day (`hardware-phase.md`) | Which way positive turns, seen from the shaft's end, is set when the drive is calibrated and recorded nowhere. The rig checks confirm the sensors agree with each other, not with a stated direction |
 | F20 | DOC | S4 | P0 | Fixed (this PR) | Decision 025 gave Lecture 17 the title *Testing*; it is *Software Testing and Test Pipelines* |
-| F21 | DOC | S4 | P2 | Open | Citation form: Lee et al. (2023) appears in two forms; Taran et al. (2019) lacks pages; Leitner et al.'s volume and pages were not confirmed (the DOI was). `references.md` gives the checked forms |
+| F21 | DOC | S4 | P2 | Fixed (PR 14): Taran et al.'s and Leitner et al.'s volumes and pages confirmed; `references.md` gives every entry in the form to cite | Citation form: Lee et al. (2023) appears in two forms; Taran et al. (2019) lacks pages; Leitner et al.'s volume and pages were not confirmed (the DOI was). `references.md` gives the checked forms |
 | F22 | RES | S4 | P1 | Fixed (PR 8): all 15 reached on 2026-12-08; 11 checked, and 4 found as cited (Armstrong-Hélouvry et al., Pintelon and Schoukens, Yokogawa's notes, IEEE 1812, which is paywalled). Pintelon and Schoukens's Sec. 5.2.2 could not be confirmed, so decision 012's note points to their Chapter 5 | 15 of the 40 source rows in `references.md` were not re-checked in this audit |
 | F23 | DES | S3 | P1 | Fixed (PR 11): `cradle.py` holds the calibration's classes, and the architecture test no longer allows the import | `run_folder.py`, a shared module, imports the calibration test's module for `CradleCalibration` and `CalibratedTorqueSensor`. Move both to a shared module when F1 is fixed, since both concern the cradle; the architecture test allows this one import until then |
 | F24 | UNC | S3 | P1 | Open | The efficiency map's points, nominal speed and peak efficiency carry no interval, nor do BWPI and UBUL, which use the nominal speed. BWPI moves 1% for each 1% of nominal speed (`uncertainty.md`) |
@@ -76,7 +76,7 @@ The run folders and datasheet of this baseline are the reference for every later
 | F32 | RIG, SAF | S2 | P1 | Documented (PR 11) | The current step's 15 A top step, 14 N·m on the BotWheel, is more than the rig plan's ±10 N·m at the 50 mm arm. On the rig, run it with the cells at 150 mm or a lower top current; on the 50 mm arm the overload guard stops it (decision 031) |
 | F28 | UNC, RIG | S4 | P2 | Open | The drive's angle reading, 3200 counts a turn on the simulated BotWheel, is most of Kt's interval: ±0.00080 N·m/A, where the slopes alone give ±0.00012. A finer angle reading in the locked setup, such as the rig's 14-bit shaft encoder (decision 008), would cut that part about fivefold |
 | F33 | PER | S4 | P2 | Accepted: the price of decision 029's ticks (PER-1) | Since v0.21.0 the speed loop does 3.5% more work on the simulator, counted in instructions: 2.6% from PR 9, mostly in the ticker that times each 1 ms tick, and 0.9% from PRs 10 to 12. The writer thread also switches threads about 5,000 times in a speed-loop run. Wall times on the cloud machine scatter by up to 15% from run to run, so decision 029's 33.6 s before and 34.5 s after could not show it |
-| F34 | RT, RIG | S2 | P1 | Open: decide with the absorber's drive (`timing.md`, Bus load) | Decision 014 commands and reads the absorber every 1 ms, but the rig plan's absorber drive talks Modbus RTU, whose guide asks for 1.75 ms of silence after every frame above 19,200 baud: a command and a reading take more than 3.5 ms. The loaded loop tests and the disturbance test can't keep their 1 ms period on that link |
+| F34 | RT, RIG | S2 | P1 | Documented: decide with the absorber's drive, before the rig in January; the options are in `timing.md` (Bus load) and `hardware-phase.md` | Decision 014 commands and reads the absorber every 1 ms, but the rig plan's absorber drive talks Modbus RTU, whose guide asks for 1.75 ms of silence after every frame above 19,200 baud: a command and a reading take more than 3.5 ms. The loaded loop tests and the disturbance test can't keep their 1 ms period on that link |
 
 ## Results by item
 
@@ -226,6 +226,22 @@ Every goal has code, a decision, tests and a sample run. `scripts/run_every_test
 
 `docs/sprints.md` compares the plan of Nov 11 with the merge dates: Sprint 0 started 14 days late, the four planned procedures were in by Dec 4 as the plan required, and the documents were merged 8 days early.
 
+### COM-5, RIG-4 and RIG-5: the hardware phase
+
+`hardware-phase.md` lists what is left for the rig, linked from the README: what to decide and buy (F25, F32, F34, the probes' calibrations, absorber module B), the adapters with their interfaces and contract tests (RIG-3), what to do before rig day (RT-5, the rig and motor files), rig day in the window's order (RIG-4), which checks carry over from the simulator and when each passes on the rig (RIG-5), and what waits until after it (LR-2, F10, F17, F24, F27, F28, MOT-3 to MOT-5).
+
+### GUI-3: messages
+
+Every message the window can show was listed by where it comes from: the form's checks of each setting and of the motor's limits, the run's checks of the rig and its interlocks, the operator's steps, each test's headline, and each reason a run stops. DES-6 had already made the errors raised inside the tests say what to do. The manual's Messages table now has a row for each kind, with what to do.
+
+One gap was fixed: a rig check that failed completed like any test, so the status bar showed its failures in the colour of a result. A test now says whether its result passed (`TestProcedure.passed()`, true for a measurement), and the window shows a failed rig check in red, as it shows a stopped run. The plot already marks each failed check. The absorber-limits error now names the rig file's table to fill in.
+
+### DAT-2: the names in run folders
+
+`run-folders.md` lists every key of each test's `summary.json` and every CSV column, with its unit, and says which keys a run may leave out. Two sets of tests hold the code to it: the software-in-the-loop tests check every run they complete, and the unit tests read the 18 runs saved by v0.25.0 (`tests/data/runs-0.25.0`) and check that the datasheet and the calibration and measured-Kt lookups still read them. A renamed key now fails before it breaks the runs already saved.
+
+Writing the list found names whose unit isn't in them: the loop tests' `sine_amplitude` and `step_size` (rpm or degrees, by loop), and the torque-constant trials' `angle`, which numbers the lock angles. Renaming them would break the saved runs, so the page states their units instead.
+
 ### DAT-3: the datasheet from run folders alone
 
 The 18 run folders were copied to an empty folder and the datasheet written there by `motorbench-datasheet` in a new process. It is identical to the one written in the same process as the runs, apart from the time it was made.
@@ -295,7 +311,7 @@ Decision 029. The periodic loops stay on the PC, each on a `Ticker` that wakes a
 | Writer thread, Python's 5 ms switch interval | 46.4 ms | 51.4 ms | 204 | 51.5 ms |
 | Writer thread, 0.1 ms switch interval, as built | 2.8 ms | 4.7 ms | 0 | 5.4 ms |
 
-RT-5 is the same script, for ten minutes on the rig's computer with the window open. Every simulated result and file stayed byte-identical, and the simulator ran as fast as before (PER-1): three long tests, taken in turn three times, averaged 33.6 s before and 34.5 s after.
+RT-5 is the same script, for ten minutes on the rig's computer with the window open. Every simulated result and file stayed byte-identical. Three long tests, taken in turn three times, averaged 33.6 s before and 34.5 s after, which looked like the cloud machine's scatter; counted in instructions, the speed loop does 2.6% more work (PER-1, F33).
 
 ### RT-8: sample rates
 
@@ -303,20 +319,20 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 ### SAF-1: failure modes
 
-`failure-modes.md` lists 16 failures, each with its detection, its reaction and the test that shows it; a documentation test fails if a named test disappears. Four more wait for the rig: the cradle's overload, the interlocks, a silent stream and the heartbeat (F8, SAF-2 to SAF-4, RT-10).
+`failure-modes.md` lists each failure with its detection, its reaction and the test that shows it; a documentation test fails if a named test disappears. It began with 16; the cradle's overload, the interlocks and a silent stream joined them in PRs 11 and 12 (F8, SAF-2 to SAF-4), making 24. Two are left to the hardware: a guard opened during a run, which the hub's enables stop, and the PC stopping altogether, which the hub's heartbeat and the drive's watchdog catch (`hardware-phase.md`).
 
 ### TST-1: tests by level
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 464 in 31 files | Each module alone, with test doubles |
-| Window | 23 in `test_app.py` | The window, on real Qt in CI |
+| Unit | 474 in 32 files | Each module alone, with test doubles |
+| Window | 24 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 10 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table |
 | Architecture | 6 in `test_architecture.py` | The dependency rules (DES-1) |
 | Scripts | 3 in `test_scripts.py` | The scripts run as documented |
 | Software in the loop | 70 in 18 files | Each test's analysis on the simulator against the model |
 
-Counted on 2026-12-09, after PR 13: 576 test functions; with parameters, pytest collects 808 (it collected about 650 at v0.18.0). `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-09, after PR 15: 587 test functions; with parameters, pytest collects 839 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI for v0.18.0 is 98% overall (5,038 statements, 750 branches). Three modules are under 95%:
 
@@ -392,5 +408,7 @@ Updated to v0.25.0 on 2026-12-09, outside the repository, with the report: for e
 - 2026-12-08, PR 11: F1, F6 and F23 fixed, F8 half; RIG-1, RIG-2, SAF-2, SAF-5 and DAT-1 done; F32 found (decision 031; v0.24.0).
 - 2026-12-08, PR 12: F8 fixed; SAF-3 and SAF-4 done (decision 032; v0.25.0).
 - 2026-12-09, PR 13: PER-1, TST-3, RT-7 and DOC-6 done; COM-3 and TST-1 brought up to date; F33 and F34 found, F33 accepted.
+- 2026-12-09, PR 14: DAT-2 and GUI-3 done; F21 fixed (v0.26.0).
+- 2026-12-09, PR 15: COM-5, RIG-4 and RIG-5 done; F19 fixed (v0.27.0).
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

@@ -3,9 +3,10 @@
 The rig plan's counterpart to the motor file. One TOML file says what
 the bench is: the cradle's arm and load cells, which decide whether a
 calibration still applies and when the cradle overloads; the supply's
-bus window; and the absorber with its safety limits. A run records the
-file's name, its SHA-256 and the cradle's setup, so a run folder says
-which setup made it. The simulated bench's file ships in the package.
+bus window; the absorber with its safety limits; and which way positive
+turns. A run records the file's name, its SHA-256, the cradle's setup
+and the direction, so a run folder says which setup made it. The
+simulated bench's file ships in the package.
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -68,6 +69,10 @@ class RigFile:
             (decision 032).
         reading_timeout_s: How old a drive's newest reading, or the
             cradle's newest sample, may be before the run stops.
+        positive: Which way positive torque and speed turn the shaft,
+            seen from its end: ``"counterclockwise"`` or
+            ``"clockwise"``. None if the file doesn't say, as for the
+            simulator, which has no shaft to see (audit F19).
         sha256: The file's SHA-256.
     """
 
@@ -79,6 +84,7 @@ class RigFile:
     absorber_limits: SafetyLimits | None
     interlocks: bool = True
     reading_timeout_s: float = 0.1
+    positive: str | None = None
     sha256: str = ""
 
     def motor_limits(self, limits: SafetyLimits) -> SafetyLimits:
@@ -95,11 +101,14 @@ class RigFile:
 
     def record(self) -> dict[str, object]:
         """Return what a run records about the rig file."""
-        return {
+        record: dict[str, object] = {
             "name": self.name,
             "sha256": self.sha256,
             "cradle": self.cradle.identity(),
         }
+        if self.positive is not None:
+            record["positive"] = self.positive
+        return record
 
 
 SIMULATED_FILE: Traversable = (
@@ -109,6 +118,9 @@ SIMULATED_FILE: Traversable = (
 
 CRADLE_ENTRIES = ("arm_mm", "load_cells", "full_scale_nm", "recalibrate_days")
 """The ``[cradle]`` table's entries, all of them and no others."""
+
+DIRECTIONS = ("counterclockwise", "clockwise")
+"""What ``positive`` may say: the turn seen from the shaft's end."""
 
 
 def load_rig(path: Path | Traversable) -> RigFile:
@@ -138,11 +150,17 @@ def load_rig(path: Path | Traversable) -> RigFile:
 
 def _rig_from(data: dict[str, Any]) -> RigFile:
     """Build a rig from a parsed file, checking every value."""
-    known = {"name", "cradle", "supply", "safety", "absorber"}
+    known = {"name", "positive", "cradle", "supply", "safety", "absorber"}
     unknown = sorted(set(data) - known)
     if unknown:
         raise RigFileError(f"unknown entries {unknown}")
     name = text(data, "name")
+    positive = text(data, "positive") if "positive" in data else None
+    if positive is not None and positive not in DIRECTIONS:
+        raise RigFileError(
+            '\'positive\' must be "counterclockwise" or "clockwise",'
+            " the way positive speed turns the shaft seen from its end"
+        )
     cradle = _table(data, "cradle", CRADLE_ENTRIES)
     setup = CradleSetup(
         arm_mm=float(number(cradle["arm_mm"], "'arm_mm'")),
@@ -186,6 +204,7 @@ def _rig_from(data: dict[str, Any]) -> RigFile:
         limits,
         interlocks=safety["interlocks"],
         reading_timeout_s=timeout_s,
+        positive=positive,
     )
 
 

@@ -76,6 +76,7 @@ def save_run(
     bench: str = "simulator",
     cradle: dict[str, object] | None = None,
     settings: dict[str, object] | None = None,
+    positive: str | None = None,
 ) -> Path:
     """Write a run folder as ``record_run()`` would, minus the data."""
     started = datetime(2026, 12, 1, 14, minute).astimezone()
@@ -95,6 +96,8 @@ def save_run(
         info["cradle_calibration"] = cradle
     if settings is not None:
         info["settings"] = settings
+    if positive is not None:
+        info["rig_file"] = {"name": "Rig", "positive": positive}
     (folder / "run.json").write_text(json.dumps(info), encoding="utf-8")
     if summary is not None:
         (folder / "summary.json").write_text(
@@ -508,6 +511,52 @@ def test_simulated_runs_are_labelled_as_such(tmp_path: Path) -> None:
     save_run(tmp_path / "rig", "torque_constant", KT, minute=1, bench="rig")
     assert "Simulated bench" in made_from(tmp_path / "sim")
     assert "Simulated bench" not in made_from(tmp_path / "rig")
+
+
+def test_the_rig_files_direction_gives_positive_a_meaning(
+    tmp_path: Path,
+) -> None:
+    # Audit F19: a sign means a turn only the rig file states.
+    stated = tmp_path / "stated"
+    save_run(
+        stated,
+        "torque_constant",
+        KT,
+        minute=1,
+        bench="rig",
+        positive="counterclockwise",
+    )
+    assert (
+        "Positive torque and speed turn the shaft counterclockwise, seen"
+        " from its end" in made_from(stated)
+    )
+    missing = tmp_path / "missing"
+    save_run(missing, "torque_constant", KT, minute=1, bench="rig")
+    assert "Which way positive turns isn't recorded" in made_from(missing)
+    mixed = tmp_path / "mixed"
+    save_run(
+        mixed,
+        "torque_constant",
+        KT,
+        minute=1,
+        bench="rig",
+        positive="counterclockwise",
+    )
+    save_run(
+        mixed,
+        "back_emf",
+        BACK_EMF,
+        minute=2,
+        bench="rig",
+        positive="clockwise",
+    )
+    assert "give positive as clockwise and counterclockwise" in made_from(
+        mixed
+    )
+    simulated = tmp_path / "simulated"
+    save_run(simulated, "torque_constant", KT, minute=1)
+    assert "positive turn" not in made_from(simulated)
+    assert "Positive torque" not in made_from(simulated)
 
 
 def test_a_motor_without_published_values_still_gets_a_datasheet(

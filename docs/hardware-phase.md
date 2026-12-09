@@ -1,0 +1,68 @@
+# Hardware phase
+
+What motorbench needs before, and on, the first day with the rig (audit items COM-5 and RIG-3 to RIG-5). The tests, the safety layer and the window run on the rig unchanged once each device has an adapter; this page lists what is left, in the order to do it.
+
+## 1. Decide and buy
+
+| Item | Why | Finding |
+| --- | --- | --- |
+| The absorber's fast link: an analog torque command from the hub or the AD3, with the drive's current monitor read by the hub; or a drive with CANopen or EtherCAT; or the absorber at 10 ms | Modbus RTU can't carry a command and a reading every 1 ms (`timing.md`, Bus load). Choose before buying the absorber's drive | F34 |
+| A low-pass filter below 500 Hz in front of the hub's load-cell ADC, or faster sampling | A cradle mode above 500 Hz would alias into the band the resonance test reads | F25 |
+| The cradle's 150 mm arm, or a longer one, for the current step | 15 A makes about 14 N·m, more than the 200 N cells' ±10 N·m at 50 mm | F32 |
+| The voltage and current probes' calibrations, with their uncertainties | No interval holds the probes' gains yet: the back-EMF constant's and the current step's would grow by them | COM-5 |
+| Absorber module B, the 4:1 gearbox, for loads above module A's 7.17 N·m | The loaded tests are capped at module A's torque | COM-5 |
+| A second CAN bus, only if a second ODrive joins | One ODrive at 1 ms fills 36 to 43% of the bus; two would fill 71 to 87% | RT-7 |
+
+## 2. Write the adapters
+
+Each adapter implements its interface in `interfaces.py` and gets a contract test against a stand-in device, a virtual CAN bus or a recorded serial stream, so CI tests it without the rig (RIG-3).
+
+| Adapter | Interfaces | Through | What it must do |
+| --- | --- | --- | --- |
+| ODrive S1 | `MotorDrive` | python-can, CAN at 1 Mbit/s | Set `encoder_msg_rate_ms` and `iq_msg_rate_ms` to 1 for the 1 ms tests, bus voltage and current and temperature to 10 ms (`timing.md`); time-stamp each message on the run's clock |
+| Hub (STM32) | `TorqueSensor`, `ShaftEncoder`, `Interlocks` | USB serial, frames at 1 kHz with a checksum | Time-stamp at the source; drop the drives' enables itself on the E-stop, the guard or a lost heartbeat (`failure-modes.md`, Not covered yet) |
+| AD3 | `VoltageSensor`, `CurrentProbe` | pydwf | Record the back-EMF at 4 kHz or more for its THD at 200 rpm (F3) |
+| Absorber drive | `MotorDrive` | As F34 decides | The same safety layer holds it (decision 007) |
+| Clock | `Clock` | `WallClock`, already built | Measured on the rig's computer (below) |
+
+## 3. Before rig day
+
+1. **Timing (RT-5).** On the rig's computer, with the window open and a browser running: `uv run python scripts/measure_timing.py --seconds 600`. Decision 029's budget: 99.99% of 1 ms ticks within one period, none later than 0.5 s. If it isn't met, the 1 ms waveforms move to the hub.
+2. **The rig file.** Copy `rig_files/simulated.toml` and give the real arm, load cells and serial numbers, full scale, supply window and absorber limits, with `interlocks = true` and the 100 ms `reading_timeout_s` (decisions 031 and 032). Start the window with `--rig` and the file.
+3. **The motor file.** The BotWheel's ships with motorbench; another motor needs its own, with each published value's convention (decision 030).
+
+## 4. Rig day, in order
+
+The window lists the tests in this order (decision 026). Each step needs the one before it (RIG-4).
+
+1. **Interlocks.** With the drives unpowered, start a locked test with the shaft lock out, then a free test with the guard open: each must be refused, saying which switch to set.
+2. **Direction (F19).** After ODrive's calibration, command a slow positive speed from `odrivetool` and watch the shaft from its end. Write what you see in the rig file as `positive = "counterclockwise"` or `"clockwise"`; every run then records it, and the datasheet states it.
+3. **Rig check, locked.** All 10 checks pass: each stream's clock and rate, the cradle's zero, and its torque per amp in sign and scale.
+4. **Cradle calibration.** Then compare its resolution with the 25 mN·m cogging the BotWheel should show; if the resolution is not well below it, use the smaller load-cell pair for the cogging test (F30).
+5. **Cradle resonance.** The flat band must cover what the torque tests read; a mode near 500 Hz needs F25's filter first.
+6. **The locked and free tests,** top to bottom in the window. The thermal test ends the locked group because it leaves the motor hot.
+7. **Rig check, driven,** once the absorber is coupled. All 13 checks pass: the encoder's and the voltage probe's rate, clock, sign and scale.
+8. **The absorber's tests,** turning and then loading the motor, and then the datasheet.
+
+## 5. What carries over from the simulator
+
+On the rig no result has a known truth, so the software-in-the-loop tolerances give way to agreement between independent measurements (RIG-5).
+
+| Check | On the simulator (v0.25.0) | On the rig, passes when |
+| --- | --- | --- |
+| Rig checks | All 10 and all 13 pass | All pass |
+| Kt from torque against Kt from back-EMF | E_n = 0.14 | \|E_n\| ≤ 1 |
+| Km from Kt and R against Km from the shorted drag | E_n = 0.38 | \|E_n\| ≤ 1 |
+| Kt against ODrive's published 0.951 N·m/A | +0.0099% | Reported, not judged: ODrive calls its figures approximate |
+| Run timing | No tick late | Within decision 029's budget, from each `run.json` |
+| Safety trips (`failure-modes.md`) | Each shown by a test | Repeat the E-stop, guard and silent-drive cases by hand once |
+
+## 6. After the first rig day
+
+- **LR-2,** the current loop's frequency response, needs a current reference faster than CAN, such as the AD3 driving an analog input (decision 023).
+- **The live angle** while relocking the rotor (F27), and a finer angle reading in the locked setup (F28).
+- **Intervals** for the efficiency map, the nominal speed, BWPI and UBUL (F24).
+- **Other motors and drives:** a simulator built from any motor file (F10), drives that lack a feature such as `measure_phase` (MOT-3), gearboxes (MOT-4) and each motor's ranges (MOT-5).
+- **Cart emulation,** the rig plan's E1 (F17).
+
+AI usage: drafted with Claude; reviewed and edited by me.
