@@ -63,6 +63,11 @@ class RigFile:
         max_bus_v: Its highest.
         absorber: The absorber's name, or None without one.
         absorber_limits: What the safety layer holds the absorber to.
+        interlocks: Whether the bench has the hub's E-stop, guard and
+            shaft-lock switches, which every run must then read
+            (decision 032).
+        reading_timeout_s: How old a drive's newest reading, or the
+            cradle's newest sample, may be before the run stops.
         sha256: The file's SHA-256.
     """
 
@@ -72,6 +77,8 @@ class RigFile:
     max_bus_v: float
     absorber: str | None
     absorber_limits: SafetyLimits | None
+    interlocks: bool = True
+    reading_timeout_s: float = 0.1
     sha256: str = ""
 
     def motor_limits(self, limits: SafetyLimits) -> SafetyLimits:
@@ -131,7 +138,8 @@ def load_rig(path: Path | Traversable) -> RigFile:
 
 def _rig_from(data: dict[str, Any]) -> RigFile:
     """Build a rig from a parsed file, checking every value."""
-    unknown = sorted(set(data) - {"name", "cradle", "supply", "absorber"})
+    known = {"name", "cradle", "supply", "safety", "absorber"}
+    unknown = sorted(set(data) - known)
     if unknown:
         raise RigFileError(f"unknown entries {unknown}")
     name = text(data, "name")
@@ -154,6 +162,14 @@ def _rig_from(data: dict[str, Any]) -> RigFile:
     high = float(number(supply["max_bus_v"], "'max_bus_v'"))
     if not 0.0 <= low < high:
         raise RigFileError("the bus window needs 0 <= min_bus_v < max_bus_v")
+    safety = _table(data, "safety", ("interlocks", "reading_timeout_s"))
+    if not isinstance(safety["interlocks"], bool):
+        raise RigFileError("'interlocks' must be true or false")
+    timeout_s = float(
+        number(safety["reading_timeout_s"], "'reading_timeout_s'")
+    )
+    if timeout_s <= 0.0:
+        raise RigFileError("'reading_timeout_s' must be above zero")
     absorber, limits = None, None
     if "absorber" in data:
         table = _table(data, "absorber", ("name", "limits"))
@@ -161,7 +177,16 @@ def _rig_from(data: dict[str, Any]) -> RigFile:
         if not isinstance(table["limits"], dict):
             raise RigFileError("[absorber.limits] must be a table")
         limits = limits_from(table["limits"], "[absorber.limits]")
-    return RigFile(name, setup, low, high, absorber, limits)
+    return RigFile(
+        name,
+        setup,
+        low,
+        high,
+        absorber,
+        limits,
+        interlocks=safety["interlocks"],
+        reading_timeout_s=timeout_s,
+    )
 
 
 def _table(

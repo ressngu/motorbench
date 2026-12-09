@@ -34,6 +34,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [028](028-bus-voltage-of-the-efficiency-map.md) | Bus voltage of the efficiency map | 2026-12-07 | 1 |
 | [029](029-timing-of-periodic-loops.md) | Timing of periodic loops | 2026-12-08 | |
 | [030](030-motor-values-in-test-settings.md) | Motor values in test settings | 2026-12-08 | |
-| [031](031-rig-files.md) | Rig files | 2026-12-08 | |
+| [031](031-rig-files.md) | Rig files | 2026-12-08 | 1 |
+| [032](032-interlocks-and-silent-devices.md) | Interlocks and silent devices | 2026-12-08 | |
 
 AI usage: drafted with Claude; reviewed and edited by me.

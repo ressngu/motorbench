@@ -36,6 +36,7 @@ INTERFACES = (
     "TestProcedure",
     "Operator",
     "CurrentProbe",
+    "Interlocks",
 )
 """Every class that implements one of these must be in a diagram."""
 

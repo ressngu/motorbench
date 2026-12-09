@@ -22,14 +22,18 @@ What can go wrong during a run, how motorbench notices, what it does, and the te
 | The rotor relocked too near another angle, or not turned at all (decision 027) | The drive's angle reading after each relock | Asked again until it is within half a spacing of the angle; the reading is kept in the run folder | `test_a_rotor_left_where_it_was_is_asked_for_again` |
 | The lock moved while the drive is on | The simulated operator | Refused | `test_the_operator_moves_the_lock_only_with_the_drive_off` |
 | The current probe is on a phase that carries no current | Its share of the step below 0.3 | The test stops and says to move it | `test_a_probe_on_a_phase_that_carries_nothing_stops_it` (SIL) |
+| The cradle near its load cells' range (decision 031) | Every raw torque block, against 90% of the rig file's full scale | Every drive off; the run stops with the reading | `test_a_sample_past_90_percent_trips_the_run_and_raises`, `test_the_rig_file_narrows_the_bus_guards_the_cradle_and_is_named` |
+| The E-stop pressed, the guard open or the shaft lock wrong at the start (decision 032) | `check_rig()` reads the hub's switches | Refused before a run folder is made | `test_a_start_the_switches_dont_allow_is_refused` |
+| A rig file says the bench has interlocks, but the rig gives none | `Run`, before anything moves | Refused | `test_a_rig_file_with_interlocks_needs_a_rig_that_reads_them` |
+| A drive goes silent: its newest reading older than the rig file's timeout | Every reading of an enabled drive | Stop at that reading | `test_a_silent_drive_stops_the_run` |
+| The hub goes silent: the cradle's newest sample too old | Every torque block | Every drive off; the run stops | `test_a_silent_cradle_trips_the_run` |
+| A setting above the motor's limits, such as a current over its continuous rating (decision 030) | `Run`, before anything moves | Refused, naming the setting and the limit | `test_a_setting_above_the_motors_limit_is_refused_before_a_folder` |
 
 ## Not covered yet
 
 | Failure | Plan | Finding |
 | --- | --- | --- |
-| The cradle near its load cells' range | Stop at 90% of full scale, read on every torque block | F8, SAF-2 |
-| E-stop, guard or shaft lock open | Read from the hub; a locked test refuses to start without the lock | F8, SAF-3 |
-| A sensor stream goes silent | Trip when the hub or a drive is silent past a timeout | SAF-4 |
+| A switch opened during a run, such as the guard | The hub drops the drives' enables itself; software checks only at the start | SAF-3, rig |
 | The PC stops entirely | The hub's heartbeat drops the drives' enables after 100 ms; ODrive's own watchdog | RT-10, rig |
 
 AI usage: drafted with Claude; reviewed and edited by me.

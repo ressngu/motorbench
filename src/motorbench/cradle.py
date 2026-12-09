@@ -19,7 +19,7 @@ from typing import Any, Self
 import numpy as np
 from numpy.typing import NDArray
 
-from motorbench.interfaces import TorqueSensor, TorqueSeries
+from motorbench.interfaces import Clock, TorqueSensor, TorqueSeries
 from motorbench.safety import SafetyStopError
 
 
@@ -148,6 +148,8 @@ class GuardedTorqueSensor(TorqueSensor):
         sensor: TorqueSensor,
         full_scale_nm: float,
         trip: Callable[[str], None],
+        clock: Clock | None = None,
+        timeout_s: float = math.inf,
     ) -> None:
         """Wrap a cradle.
 
@@ -157,11 +159,16 @@ class GuardedTorqueSensor(TorqueSensor):
                 their arm.
             trip: Stops the run with a reason, such as the safety
                 latch's ``trip()``.
+            clock: The run's clock, to judge a block's age.
+            timeout_s: How old a block's newest sample may be before
+                the cradle counts as silent (decision 032).
         """
         self.sensor = sensor
         self.limit_nm = OVERLOAD_SHARE * full_scale_nm
         self._full_scale_nm = full_scale_nm
         self._trip = trip
+        self._clock = clock
+        self._timeout_s = timeout_s
 
     def tare(self) -> None:
         """Zero the cradle."""
@@ -171,9 +178,19 @@ class GuardedTorqueSensor(TorqueSensor):
         """Return the cradle's samples, after checking each one.
 
         Raises:
-            SafetyStopError: If a sample is past the limit.
+            SafetyStopError: If a sample is past the limit, or the
+                newest sample is too old.
         """
         block = self.sensor.read_block(duration_s)
+        if self._clock is not None and block.t_s.size:
+            age_s = self._clock.now_s() - float(block.t_s[-1])
+            if age_s > self._timeout_s:
+                reason = (
+                    f"cradle silent: its newest sample is {age_s:.3f} s old"
+                    f" (limit {self._timeout_s:g} s)"
+                )
+                self._trip(reason)
+                raise SafetyStopError(reason)
         peak = float(np.max(np.abs(block.torque_nm), initial=0.0))
         if peak > self.limit_nm:
             reason = (

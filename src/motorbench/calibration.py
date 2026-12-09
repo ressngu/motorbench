@@ -265,6 +265,7 @@ class CalibrationTest(
     )
     configuration = Configuration.FREE
     needs_operator = True
+    turns_shaft = False  # the drives stay off; the masses go on by hand
     trace = "temp_c"
 
     @classmethod

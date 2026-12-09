@@ -37,7 +37,7 @@ Decision 019's classes for the calibration also lived in the calibration test's 
 - A calibration made before this version records no rig file, so it applies only to runs without one; in the window, calibrate once again.
 - On the rig, the current step's top step needs the 150 mm arm or a lower top current; on the 50 mm arm the guard stops it at its first block above 9 N·m.
 - The cogging test wants the smaller load-cell pair (decision 008); its rig file names that pair, and its calibration is then that pair's (F30).
-- What the rig file doesn't hold yet: the voltage probe's ratio and the shaft encoder's counts, which come with the adapters (RIG-3), and the interlocks (SAF-3).
+- What the rig file doesn't hold yet: the voltage probe's ratio and the shaft encoder's counts, which come with the adapters (RIG-3), and the interlocks (SAF-3). (Added 2026-12-08: decision 032 adds a `[safety]` table, with the interlocks and how old a reading may be.)
 
 ## References
 

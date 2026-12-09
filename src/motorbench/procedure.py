@@ -27,6 +27,8 @@ from motorbench.events import NULL_SINK, EventSink
 from motorbench.interfaces import (
     Clock,
     CurrentProbe,
+    Interlocks,
+    InterlockState,
     MotorDrive,
     Operator,
     ShaftEncoder,
@@ -102,6 +104,8 @@ class Rig:
             masses (decision 018).
         current_probe: A fast probe on a phase lead, if fitted
             (decision 023).
+        interlocks: The hub's E-stop, guard and shaft-lock switches,
+            if the rig has them (decision 032).
     """
 
     drive: MotorDrive
@@ -113,6 +117,7 @@ class Rig:
     encoder: ShaftEncoder | None = None
     operator: Operator | None = None
     current_probe: CurrentProbe | None = None
+    interlocks: Interlocks | None = None
 
     def __post_init__(self) -> None:
         """Check that the absorber matches the configuration.
@@ -222,6 +227,11 @@ class TestProcedure[DataT, ResultT](ABC):
 
     needs_operator: ClassVar[bool] = False
     """Whether the test asks the operator to act (decision 018)."""
+
+    turns_shaft: ClassVar[bool] = True
+    """Whether the shaft turns when the rig isn't locked, so the guard
+    must be closed (decision 032); False for a test whose drives stay
+    off, such as the cradle calibration."""
 
     needs_current_probe: ClassVar[bool] = False
     """Whether the test reads a phase's current fast (decision 023)."""
@@ -359,6 +369,33 @@ class TestProcedure[DataT, ResultT](ABC):
                 f"{self.title} needs an operator at the rig, but there is"
                 " none to ask."
             )
+        if rig.interlocks is not None:
+            self.check_interlocks(rig.interlocks.read())
+
+    def check_interlocks(self, switches: InterlockState) -> None:
+        """Refuse to start unless the switches allow this test.
+
+        The E-stop must be out. A locked test needs the shaft lock in;
+        a test that turns the shaft needs the lock out and the guard
+        closed (decision 032; audit item SAF-3).
+
+        Raises:
+            ValueError: If a switch is wrong, saying which.
+        """
+        if not switches.e_stop_released:
+            raise ValueError(f"Release the E-stop before {self.title}.")
+        if self.configuration is Configuration.LOCKED:
+            if not switches.shaft_locked:
+                raise ValueError(
+                    f"{self.title} needs the shaft lock in: put it in."
+                )
+            return
+        if switches.shaft_locked:
+            raise ValueError(
+                f"{self.title} turns the shaft: take the shaft lock out."
+            )
+        if self.turns_shaft and not switches.guard_closed:
+            raise ValueError(f"{self.title} turns the shaft: close the guard.")
 
     def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
         """Return this test's safety limits: the motor's, or stricter.

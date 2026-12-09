@@ -402,6 +402,8 @@ uv run motorbench --rig my_rig.toml
 | `[cradle] full_scale_nm` | The cells' full scale as a torque at that arm. A run stops when the cradle reads more than 90% of it |
 | `[cradle] recalibrate_days` | How old a calibration may be and still apply |
 | `[supply] min_bus_v`, `max_bus_v` | The supply's bus window; a run holds each drive to the stricter of this and its own file's |
+| `[safety] interlocks` | Whether the bench has the hub's E-stop, guard and shaft-lock switches. Each test then checks them before it starts (decision 032) |
+| `[safety] reading_timeout_s` | How old a drive's newest reading, or the cradle's newest sample, may be before the run stops as silent; 0.1 s, the rig plan's heartbeat timeout |
 | `[absorber] name`, `[absorber.limits]` | The absorber and what the safety layer holds it to |
 
 Every run's `run.json` names the rig file, with its hash and the cradle's arm and cells. Change the file whenever the arm or the load cells change: the next cradle test then asks for a new calibration.
@@ -425,6 +427,9 @@ Kt, Kv, R and L each state their convention, and motorbench converts them to its
 | --- | --- |
 | `Stopped: STOP pressed` | Start a new run when ready. |
 | `Stopped:` and a limit, such as `temperature 100.20 °C is above 100 °C` | Find out why the limit was crossed before running again. `run.json` keeps the reason. A reason that starts with `absorber:` came from the absorber's drive. |
+| `Release the E-stop before …`, `… needs the shaft lock in`, `… turns the shaft: take the shaft lock out` or `… close the guard` | Set the switch as it says, then start again. A locked test needs the lock in; a test that turns the shaft needs it out and the guard closed (decision 032). |
+| `Stopped: drive silent …` or `Stopped: cradle silent …` | A drive or the hub stopped sending. Check its cable and power, and that its timestamps are on the run's clock. |
+| `The rig file … says the bench has interlocks, but the rig gives none: connect the hub.` | Connect the hub, or use a rig file whose `[safety] interlocks` is false. |
 | `Stopped: cradle … N·m is above … N·m, 90% of its … N·m full scale` | The cradle neared its load cells' rating, and every drive is off. Move the cells to a longer arm, or use a smaller current, and say so in the rig file (decision 031). |
 | `The run … is in format …, newer than this motorbench's …: update motorbench to read it.` | The folder was made by a newer motorbench. Update this one before making the datasheet from it. |
 | `Stopped: error:` and a description | Something unexpected happened. The run folder keeps the data up to the error. |
