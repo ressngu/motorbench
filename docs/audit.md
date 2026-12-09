@@ -75,6 +75,8 @@ The run folders and datasheet of this baseline are the reference for every later
 | F31 | DOC | S4 | P0 | Fixed (PR 9) | The decisions index's count of dated notes had fallen behind for seven records (001, 004, 005, 008, 009, 011, 012, and 027 and 028 showed none). A documentation test now counts them |
 | F32 | RIG, SAF | S2 | P1 | Documented (PR 11) | The current step's 15 A top step, 14 N·m on the BotWheel, is more than the rig plan's ±10 N·m at the 50 mm arm. On the rig, run it with the cells at 150 mm or a lower top current; on the 50 mm arm the overload guard stops it (decision 031) |
 | F28 | UNC, RIG | S4 | P2 | Open | The drive's angle reading, 3200 counts a turn on the simulated BotWheel, is most of Kt's interval: ±0.00080 N·m/A, where the slopes alone give ±0.00012. A finer angle reading in the locked setup, such as the rig's 14-bit shaft encoder (decision 008), would cut that part about fivefold |
+| F33 | PER | S4 | P2 | Accepted: the price of decision 029's ticks (PER-1) | Since v0.21.0 the speed loop does 3.5% more work on the simulator, counted in instructions: 2.6% from PR 9, mostly in the ticker that times each 1 ms tick, and 0.9% from PRs 10 to 12. The writer thread also switches threads about 5,000 times in a speed-loop run. Wall times on the cloud machine scatter by up to 15% from run to run, so decision 029's 33.6 s before and 34.5 s after could not show it |
+| F34 | RT, RIG | S2 | P1 | Open: decide with the absorber's drive (`timing.md`, Bus load) | Decision 014 commands and reads the absorber every 1 ms, but the rig plan's absorber drive talks Modbus RTU, whose guide asks for 1.75 ms of silence after every frame above 19,200 baud: a command and a reading take more than 3.5 ms. The loaded loop tests and the disturbance test can't keep their 1 ms period on that link |
 
 ## Results by item
 
@@ -200,8 +202,8 @@ Every goal has code, a decision, tests and a sample run. `scripts/run_every_test
 
 ### COM-3: the course's conditions
 
-- Every change since the repository was made went through a pull request: `main` holds 48 commits, GitHub's initial commit and squash merges #1 to #47, numbered without a gap.
-- Every version on `main` has its tag at the commit that set it, v0.1.0 (lightweight) to v0.17.0. v0.17.1 and v0.18.0 still need theirs.
+- Every change since the repository was made went through a pull request: `main` holds 53 commits, GitHub's initial commit and squash merges #1 to #52, numbered without a gap (checked 2026-12-09).
+- Every version on `main` has its tag at the commit that set it, all 22 from v0.1.0 (lightweight) to v0.20.0 (checked 2026-12-09).
 - Both CI checks are required by the ruleset on `main` (decision 003). On Dec 7, GitHub stopped starting pull-request workflows for about an hour; the checks ran once it recovered, and nothing merged without them.
 
 ### COM-4: deliverables for Dec 20
@@ -211,7 +213,7 @@ Every goal has code, a decision, tests and a sample run. `scripts/run_every_test
 | The report, about 10 pages | Ress | From Dec 9 |
 | `docs/sprints.md` | Done in PR 3 | Dec 7 |
 | Screenshots or a recording of the window | Ress, on Windows | Before the report's draft |
-| Tags v0.17.1 and v0.18.0 | Ress | Now |
+| Tags v0.17.1 and v0.18.0 | Ress | Done (checked 2026-12-09) |
 | v1.0.0, with release notes | Ress tags; Claude drafts the notes | Dec 20 |
 
 ### DOC-3 and DOC-5: form, AI usage and releases
@@ -307,14 +309,14 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 389 in 28 files | Each module alone, with test doubles |
-| Window | 18 in `test_app.py` | The window, on real Qt in CI |
-| Documents | 9 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table |
+| Unit | 464 in 31 files | Each module alone, with test doubles |
+| Window | 23 in `test_app.py` | The window, on real Qt in CI |
+| Documents | 10 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table |
 | Architecture | 6 in `test_architecture.py` | The dependency rules (DES-1) |
-| Scripts | 2 in `test_scripts.py` | The scripts run as documented |
-| Software in the loop | 67 in 18 files | Each test's analysis on the simulator against the model |
+| Scripts | 3 in `test_scripts.py` | The scripts run as documented |
+| Software in the loop | 70 in 18 files | Each test's analysis on the simulator against the model |
 
-With parameters, pytest collects about 650. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-09, after PR 13: 576 test functions; with parameters, pytest collects 808 (it collected about 650 at v0.18.0). `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI for v0.18.0 is 98% overall (5,038 statements, 750 branches). Three modules are under 95%:
 
@@ -342,6 +344,39 @@ PR 5 also tests the three motor-file errors `motors.py` didn't reach. Two lines 
 
 Each step updates the drives before the shaft, so their coupling lags one step. Against Lecture 20's ω·T of 0.2 to 0.6, every loop here is sampled finely. F11, the hold's phase, is settled: the hold is in the loop. F14, aliasing, stays open.
 
+### PER-1: run time
+
+All 18 tests at their defaults, then the datasheet, took 2 min 4 s on 2026-12-09, against 2 min 2 s at the baseline. On the shared cloud machine, though, the same run's wall time varied by up to 15% within an hour, too much to see a few percent. Valgrind's cachegrind counts the instructions a run executes, which doesn't vary from run to run. The speed loop at its defaults, seed 1, took 60.88 billion instructions on v0.21.0, 62.32 billion on v0.22.0 and 62.81 billion on v0.25.0, about 6.1 billion of each in starting Python and importing. In a shortened speed loop, plain waits in place of the ticker took away 45 of the 75 million instructions that PR 9 added. F33 records the 3.5% and accepts it. Later changes are compared by instruction count.
+
+### TST-3: mutation spot checks
+
+Twelve deliberate errors, each put alone into a copy of the code, with the module's unit and software-in-the-loop tests run on it. A mutation is caught when a test fails.
+
+| Analysis | Mutation | Tests that failed |
+| --- | --- | --- |
+| Back-EMF | Kt = ke_ll, without the √3/2 | 3, the check against the torque constant among them |
+| Back-EMF | The FFT's amplitude without its factor 2 | 7 |
+| Cogging | The directions' difference taken for the cogging, not their mean | 9 |
+| Cogging | The drag without its half | 3 |
+| Torque constant | The ripple fitted at the 5th harmonic, not the 6th | 6 |
+| Torque constant | The sign of the angle term in Kt's interval flipped | None; now `test_each_angles_term_is_how_far_its_error_moves_kt` |
+| Loop response | The phase margin 180° minus the phase | 5 |
+| Thermal | Copper's temperature term reversed in the continuous current | 5 |
+| Datasheet | E_n adding the shared calibration's covariance instead of taking it out | 2 |
+| Datasheet | Km without the 1.5 | 3 |
+| Safety | I²t without the continuous allowance | 5 |
+| Intervals | Student's t at 90%, not 95% | 3 |
+
+The survivor changed the size of Kt's interval but not its value. The only test of the angle terms used a ripple with no sine part, for which the flipped sign leaves every term's size the same. The new test uses both parts at uneven angles, and checks each angle's term against how far Kt moves when that angle moves.
+
+### RT-7: bus load
+
+`timing.md` counts the frames. The motor's drive at 1 ms fills 36 to 43% of a 1 Mbit/s CAN bus, inside Lecture 21's 50 to 70%; a second ODrive would need its own bus. The absorber is on Modbus RTU, which can't carry a command and a reading every 1 ms: F34.
+
+### DOC-6: the report's evidence map
+
+Updated to v0.25.0 on 2026-12-09, outside the repository, with the report: for each part, what it can claim, the evidence and where it lives, its figures, and the numbers it quotes with their sources. The numbers come from `scripts/run_every_test.py`, which now runs each test with the BotWheel's motor file and the simulated rig's file, as the window does, so each `run.json` names both (DAT-4). The results are the same as before.
+
 ## Log
 
 - 2026-12-07: baseline; F1 to F11 triaged; COM-2, RES-1 (part), RES-2, RES-3 and SIM-1 done; F12 to F22 found; F3 and F20 fixed.
@@ -356,5 +391,6 @@ Each step updates the drives before the shaft, so their coupling lags one step. 
 - 2026-12-08, PR 10: F2, F7 and F29 fixed; MOT-1, DES-4 and DAT-4 done, MOT-2 but for rated speeds (decision 030; v0.23.0).
 - 2026-12-08, PR 11: F1, F6 and F23 fixed, F8 half; RIG-1, RIG-2, SAF-2, SAF-5 and DAT-1 done; F32 found (decision 031; v0.24.0).
 - 2026-12-08, PR 12: F8 fixed; SAF-3 and SAF-4 done (decision 032; v0.25.0).
+- 2026-12-09, PR 13: PER-1, TST-3, RT-7 and DOC-6 done; COM-3 and TST-1 brought up to date; F33 and F34 found, F33 accepted.
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
