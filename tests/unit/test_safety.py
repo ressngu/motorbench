@@ -228,6 +228,27 @@ def test_long_gap_between_calls_stops_an_enabled_drive() -> None:
         safe.read_state()
 
 
+def test_a_silent_drive_stops_the_run() -> None:
+    # Decision 032, audit item SAF-4: a drive whose newest reading is
+    # older than the rig file's timeout has gone quiet, on CAN or in
+    # its firmware, and nothing it reports can be trusted.
+    clock = SimClock(lambda dt_s: None, dt_s=0.01)
+    drive = Mock(spec=MotorDrive)
+    safe = SafeDrive(drive, clock, BOTWHEEL_LIMITS, reading_timeout_s=0.1)
+    report(drive, clock)
+    safe.enable()
+    clock.wait(0.2)
+    safe.read_state()  # fresh: timestamped now
+    stuck_s = clock.now_s()
+    drive.read_state.side_effect = lambda: DriveState(t_s=stuck_s, **NORMAL)
+    clock.wait(0.1)
+    safe.read_state()  # 0.1 s old: at the limit, still allowed
+    clock.wait(0.02)
+    with pytest.raises(SafetyStopError, match=r"silent: .* 0\.120 s old"):
+        safe.read_state()
+    drive.disable.assert_called()
+
+
 # The latch
 
 

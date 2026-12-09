@@ -38,6 +38,9 @@ def test_the_simulated_rig_holds_what_the_code_held() -> None:
     )
     assert (SIMULATED_RIG.min_bus_v, SIMULATED_RIG.max_bus_v) == (32.0, 40.0)
     assert SIMULATED_RIG.absorber_limits == ABSORBER_LIMITS
+    # Decision 032: the hub's switches, and the rig plan's 100 ms.
+    assert SIMULATED_RIG.interlocks
+    assert SIMULATED_RIG.reading_timeout_s == 0.1
     digest = hashlib.sha256(TEXT.encode("utf-8")).hexdigest()
     assert SIMULATED_RIG.sha256 == digest
 
@@ -69,6 +72,9 @@ def test_a_run_records_the_file_and_the_cradles_setup() -> None:
         ("min_bus_v = 32.0", "min_bus_v = 45.0", "bus window"),
         ("full_scale_nm = 30.0", 'full_scale_nm = "30"', "must be a number"),
         ("max_call_gap_s = 0.5", "", "[absorber.limits] misses max_call_gap"),
+        ("interlocks = true", "interlocks = 1", "must be true or false"),
+        ("reading_timeout_s = 0.1", "reading_timeout_s = 0", "above zero"),
+        ("interlocks = true\n", "", "[safety] misses interlocks"),
         ("[supply]", "[suply]", "unknown entries ['suply']"),
     ],
 )

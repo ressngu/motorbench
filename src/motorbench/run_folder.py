@@ -21,6 +21,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import csv
 import json
+import math
 import platform
 import queue
 import subprocess
@@ -342,9 +343,22 @@ class Run[DataT, ResultT]:
                 absorber_limits = rig_file.absorber_limits
         self.limits = limits.strictest(procedure.safety_limits(limits))
         procedure.check_limits(self.limits)
+        timeout_s = (
+            math.inf if rig_file is None else rig_file.reading_timeout_s
+        )
+        if rig_file is not None and rig_file.interlocks:
+            if rig.interlocks is None:
+                raise ValueError(
+                    f"The rig file {rig_file.name!r} says the bench has"
+                    " interlocks, but the rig gives none: connect the hub."
+                )
         self.latch = SafetyLatch()
         self.drive = SafeDrive(
-            rig.drive, rig.clock, self.limits, latch=self.latch
+            rig.drive,
+            rig.clock,
+            self.limits,
+            latch=self.latch,
+            reading_timeout_s=timeout_s,
         )
         self.absorber_limits: SafetyLimits | None = None
         absorber: SafeDrive | None = None
@@ -362,6 +376,7 @@ class Run[DataT, ResultT]:
                 self.absorber_limits,
                 latch=self.latch,
                 name="absorber",
+                reading_timeout_s=timeout_s,
             )
         cradle = None if rig_file is None else rig_file.cradle
         self.calibration: CradleCalibration | None = None
@@ -372,7 +387,11 @@ class Run[DataT, ResultT]:
         torque = rig.torque
         if cradle is not None:
             torque = GuardedTorqueSensor(
-                torque, cradle.full_scale_nm, self.latch.trip
+                torque,
+                cradle.full_scale_nm,
+                self.latch.trip,
+                rig.clock,
+                timeout_s,
             )
         if self.calibration is not None:
             torque = CalibratedTorqueSensor(torque, self.calibration)

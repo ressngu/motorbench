@@ -95,6 +95,11 @@ classDiagram
         +carry_out(step)*
     }
     class SimOperator
+    class Interlocks {
+        <<abstract>>
+        +read()* InterlockState
+    }
+    class SimInterlocks
     class CalibratedTorqueSensor {
         +calibration : CradleCalibration
     }
@@ -127,6 +132,8 @@ classDiagram
     Ticker --> Clock : waits until each tick
     Rig o-- "0..1" Operator : operator
     Operator <|-- SimOperator
+    Rig o-- "0..1" Interlocks : interlocks
+    Interlocks <|-- SimInterlocks
     SafeDrive o-- "1" MotorDrive : protects
     CalibratedTorqueSensor o-- "1" TorqueSensor : corrects
     CalibratedTorqueSensor --> CradleCalibration : divides by
@@ -470,7 +477,7 @@ No shared module imports a test's module, except `controller.py`, which lists th
 
 | Module | What it holds |
 | --- | --- |
-| `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`, `CurrentSeries`), `state_values()`, which lists a reading's values, the operator's steps (`HangMasses`, `ShortPhases`, `RelockRotor`), and `Ticker` and `Lateness`, a periodic loop's ticks and how late each woke |
+| `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`, `CurrentSeries`), `state_values()`, which lists a reading's values, the operator's steps (`HangMasses`, `ShortPhases`, `RelockRotor`), `Interlocks`, the hub's E-stop, guard and shaft lock (decision 032), and `Ticker` and `Lateness`, a periodic loop's ticks and how late each woke |
 | `wall_clock.py` | `WallClock`, the computer's monotonic clock, for runs on the rig: it sleeps until each tick and notices STOP within 10 ms (decision 029) |
 | `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). Shorted, the motor's phases carry the current their back-EMF drives (decision 021). The cradle can be given a mode of its own (decision 022). The locked bench has a fast probe on phase A (decision 023). |
 | `procedure.py` | `TestProcedure`, `Rig` (with `tare()`, the start of every cradle test), `LivePlot` and `DatasheetRow`; the lock-slip speed limit every locked test gets |

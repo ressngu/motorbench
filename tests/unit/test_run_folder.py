@@ -43,6 +43,7 @@ from motorbench.interfaces import (
     TorqueSeries,
     VoltageSeries,
 )
+from motorbench.loop_response import SpeedLoopTest
 from motorbench.motors import BOTWHEEL as BOTWHEEL_FILE
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
@@ -785,3 +786,72 @@ def test_a_run_says_its_format_and_a_newer_one_is_refused(
     (path / "run.json").write_text(json.dumps(info), encoding="utf-8")
     with pytest.raises(ValueError, match="newer than this motorbench's"):
         completed_runs(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("test", "switches", "message"),
+    [
+        (
+            TorqueConstantTest(QUICK),
+            {"e_stop_released": False},
+            "Release the E-stop before",
+        ),
+        (
+            TorqueConstantTest(QUICK),
+            {"shaft_locked": False},
+            "needs the shaft lock in",
+        ),
+        (SpeedLoopTest(), {"shaft_locked": True}, "take the shaft lock out"),
+        (SpeedLoopTest(), {"guard_closed": False}, "close the guard"),
+    ],
+    ids=["e-stop", "lock out", "lock in", "guard open"],
+)
+def test_a_start_the_switches_dont_allow_is_refused(
+    tmp_path: Path,
+    test: TestProcedure[object, object],
+    switches: dict[str, bool],
+    message: str,
+) -> None:
+    # Decision 032, audit item SAF-3: checked before a folder is made.
+    bench = SimBench(seed=1, configuration=test.configuration)
+    bench.interlocks.state = replace(bench.interlocks.state, **switches)
+    with pytest.raises(ValueError, match=message):
+        Run(
+            test,
+            bench.rig(),
+            tmp_path,
+            rig_info=bench.describe(),
+            limits=BOTWHEEL_LIMITS,
+        )
+    assert not list(tmp_path.iterdir())
+
+
+def test_the_calibration_runs_with_the_guard_open(tmp_path: Path) -> None:
+    # Its drives stay off and the masses go on by hand.
+    bench = SimBench(seed=1, configuration=CalibrationTest.configuration)
+    bench.interlocks.state = replace(
+        bench.interlocks.state, guard_closed=False
+    )
+    Run(
+        CalibrationTest(),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+    )
+
+
+def test_a_rig_file_with_interlocks_needs_a_rig_that_reads_them(
+    tmp_path: Path,
+) -> None:
+    bench = SimBench(seed=1)
+    without = replace(bench.rig(), interlocks=None)
+    with pytest.raises(ValueError, match="gives none: connect the hub"):
+        Run(
+            TorqueConstantTest(QUICK),
+            without,
+            tmp_path,
+            rig_info=bench.describe(),
+            limits=BOTWHEEL_LIMITS,
+            rig_file=SIMULATED_RIG,
+        )

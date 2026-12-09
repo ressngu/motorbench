@@ -103,6 +103,7 @@ class SafeDrive(MotorDrive):
         *,
         latch: SafetyLatch | None = None,
         name: str = "",
+        reading_timeout_s: float = math.inf,
     ) -> None:
         """Wrap a drive. The drive should be disabled.
 
@@ -114,11 +115,15 @@ class SafeDrive(MotorDrive):
                 drives; by default, one of its own.
             name: Put before the reason when this drive trips, such as
                 ``"absorber"``; empty for the motor under test.
+            reading_timeout_s: How old a reading may be, by the run's
+                clock, before the drive counts as silent (decision
+                032); no limit by default.
         """
         self._drive = drive
         self._clock = clock
         self.limits = limits
         self.name = name
+        self._reading_timeout_s = reading_timeout_s
         self._latch = SafetyLatch() if latch is None else latch
         self._lock = self._latch.lock  # stop() may come from the GUI
         self._latch.add(self)
@@ -327,6 +332,12 @@ class SafeDrive(MotorDrive):
         lim = self.limits
         if any(map(math.isnan, state_values(state))):
             self._trip(f"missing reading (NaN) in {state}")
+        age_s = self._clock.now_s() - state.t_s
+        if age_s > self._reading_timeout_s:
+            self._trip(
+                f"drive silent: its newest reading is {age_s:.3f} s old"
+                f" (limit {self._reading_timeout_s:g} s)"
+            )
         if state.temp_c > lim.max_temp_c:
             self._trip(
                 f"temperature {state.temp_c:.2f} °C"

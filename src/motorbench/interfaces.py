@@ -501,6 +501,35 @@ type OperatorStep = HangMasses | ShortPhases | RelockRotor
 """Every step a test can ask the operator for."""
 
 
+@dataclass(frozen=True)
+class InterlockState:
+    """The hub's safety switches at one instant (decision 032).
+
+    Attributes:
+        e_stop_released: The E-stop is out, so the drives may be
+            powered.
+        guard_closed: The guard over the shaft and coupling is closed.
+        shaft_locked: The shaft lock is in, so the rotor can't turn.
+    """
+
+    e_stop_released: bool
+    guard_closed: bool
+    shaft_locked: bool
+
+
+class Interlocks(ABC):
+    """The rig's interlock switches, read through the hub.
+
+    The hub drops the drives' enables itself when the E-stop is
+    pressed or the heartbeat stops; software only refuses to start a
+    test the switches don't allow (decision 032).
+    """
+
+    @abstractmethod
+    def read(self) -> InterlockState:
+        """Return the switches' present state."""
+
+
 class Operator(ABC):
     """The person at the rig, for steps only a person can do.
 

@@ -23,6 +23,15 @@ recalibrate_days = 30.0
 min_bus_v = 32.0
 max_bus_v = 40.0
 
+# The hub's safety inputs and how long a device may stay silent
+# (decision 032).
+[safety]
+# The E-stop, guard and shaft-lock switches, read through the hub.
+interlocks = true
+# The rig plan's 100 ms heartbeat timeout: a drive's newest reading, or
+# the cradle's newest sample, older than this stops the run.
+reading_timeout_s = 0.1
+
 [absorber]
 name = "StepperOnline DSY80-750L2B2M17S, module A (simulated)"
 

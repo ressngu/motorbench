@@ -47,6 +47,8 @@ from motorbench.interfaces import (
     CurrentSeries,
     DriveState,
     HangMasses,
+    Interlocks,
+    InterlockState,
     MotorDrive,
     Operator,
     OperatorStep,
@@ -1315,6 +1317,7 @@ class SimBench:
         self.shaft_encoder: SimShaftEncoder | None = None
         # Only the locked rotor gets the probe: its current changes only
         # when a command does, so it keeps few segments.
+        self.interlocks = SimInterlocks(configuration)
         self.current_probe: SimCurrentProbe | None = None
         if configuration is Configuration.LOCKED:
             self.current_probe = SimCurrentProbe(
@@ -1347,6 +1350,7 @@ class SimBench:
             encoder=self.shaft_encoder,
             operator=SimOperator(self),
             current_probe=self.current_probe,
+            interlocks=self.interlocks,
         )
 
     def describe(self) -> dict[str, object]:
@@ -1396,6 +1400,27 @@ class SimBench:
 
 GRAVITY_M_S2 = 9.81
 """Local gravity at the simulated rig, in Vancouver (decision 018)."""
+
+
+class SimInterlocks(Interlocks):
+    """The simulated hub's switches, set as the configuration needs.
+
+    The E-stop is out and the guard closed; the shaft lock is in only
+    on a locked bench (decision 032). A test can change any of them to
+    see a start refused.
+    """
+
+    def __init__(self, configuration: Configuration) -> None:
+        """Set the switches for a bench's configuration."""
+        self.state = InterlockState(
+            e_stop_released=True,
+            guard_closed=True,
+            shaft_locked=configuration is Configuration.LOCKED,
+        )
+
+    def read(self) -> InterlockState:
+        """Return the switches' state."""
+        return self.state
 
 
 class SimOperator(Operator):
