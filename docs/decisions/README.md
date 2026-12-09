@@ -17,7 +17,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [011](011-thermal-test.md) | Thermal test | 2026-12-03 | 2 |
 | [012](012-loop-response-tests.md) | Speed-loop and position-loop tests | 2026-12-03 | 3 |
 | [013](013-inertia-and-friction.md) | Inertia and friction test | 2026-12-03 | 1 |
-| [014](014-loaded-tests.md) | Loaded configuration and load tests | 2026-12-04 | 3 |
+| [014](014-loaded-tests.md) | Loaded configuration and load tests | 2026-12-04 | 4 |
 | [015](015-disturbance-and-load-robustness.md) | Disturbance rejection and load robustness | 2026-12-04 | 2 |
 | [016](016-rig-dependent-tests.md) | Rig-dependent tests: the electrical model and the plan | 2026-12-04 | 7 |
 | [017](017-phase-resistance-and-inductance.md) | Phase resistance and inductance | 2026-12-04 | 1 |
@@ -32,7 +32,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [026](026-test-groups-in-the-window.md) | Test groups in the window | 2026-12-07 | |
 | [027](027-torque-constant-across-rotor-angles.md) | Torque constant across rotor angles | 2026-12-07 | 1 |
 | [028](028-bus-voltage-of-the-efficiency-map.md) | Bus voltage of the efficiency map | 2026-12-07 | 1 |
-| [029](029-timing-of-periodic-loops.md) | Timing of periodic loops | 2026-12-08 | |
+| [029](029-timing-of-periodic-loops.md) | Timing of periodic loops | 2026-12-08 | 1 |
 | [030](030-motor-values-in-test-settings.md) | Motor values in test settings | 2026-12-08 | |
 | [031](031-rig-files.md) | Rig files | 2026-12-08 | 1 |
 | [032](032-interlocks-and-silent-devices.md) | Interlocks and silent devices | 2026-12-08 | |

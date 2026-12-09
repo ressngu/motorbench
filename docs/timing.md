@@ -30,9 +30,32 @@ The simulator samples every sensor at 1 kHz with no anti-aliasing filter. On the
 
 ## On the rig
 
-- **CAN rates.** ODrive sends the encoder's estimate every 10 ms by default (`encoder_msg_rate_ms`), and the q-axis current not at all (`iq_msg_rate_ms`). The 1 ms tests need both at 1 ms on the motor's drive, and the loaded tests on the absorber's too (decisions 012, 013 and 016). The bus load this makes is audit item RT-7.
+- **CAN rates.** ODrive sends the encoder's estimate every 10 ms by default (`encoder_msg_rate_ms`), and the q-axis current not at all (`iq_msg_rate_ms`). The 1 ms tests need both at 1 ms on the motor's drive (decisions 012, 013 and 016). The bus load this makes is below.
 - **Delay.** Each setpoint is held for 1 ms, which adds about half a period of delay, 18° of phase at 100 Hz (Lecture 20, slide 13). The hold is inside the loop, so the loop tests' margins rightly include it; a delay outside the loop is taken out by their "Delay outside the loop" setting (F11).
 - **The PC isn't real-time.** Windows is a general-purpose system, built for average performance rather than for meeting every deadline (Lecture 20, slide 9). Decision 029 keeps the periodic loops on the PC, waking at absolute times, with each tick's lateness in `run.json` and the files written by another thread.
+
+## Bus load
+
+Audit item RT-7. Lecture 21 (slide 10) keeps a shared link to 50 to 70% of its capacity, so a burst or a retry still fits.
+
+**The motor's drive: CAN at 1 Mbit/s.** In a 1 ms test it carries:
+
+| Frame | Period | Frames a second |
+| --- | --- | --- |
+| The command: `Set_Input_Vel`, `Set_Input_Pos` or `Set_Input_Torque` | 1 ms | 1,000 |
+| `Get_Encoder_Estimates`: angle and speed | 1 ms | 1,000 |
+| `Get_Iq`: the q-axis current | 1 ms | 1,000 |
+| `Get_Bus_Voltage_Current` and `Get_Temperature`, for the safety layer | 10 ms each | 200 |
+| `Heartbeat` | 100 ms, ODrive's default | 10 |
+| Total | | 3,210 |
+
+Every payload fits in 8 bytes. With an 11-bit identifier and 8 data bytes, a frame is 111 bits, and up to 135 with the most stuff bits and the gap after it (Davis et al. 2007, Sec. 2.1.3, Eq. 2). The bus is 36 to 43% busy, inside the budget. A second ODrive on the same bus would make it 71 to 87%, over the budget, so a second drive on CAN needs its own bus.
+
+**The absorber: Modbus RTU over RS485.** Decision 014 commands and reads the absorber every 1 ms in the loaded loop tests and the disturbance test. The rig plan's absorber drive talks Modbus RTU, and the Modbus serial-line guide asks for 1.75 ms of silence after every frame at any rate above 19,200 baud (Modbus Organization 2006, Sec. 2.5.1.1). A command and a reading take two exchanges, four frames, so more than 7 ms; even function 23, which writes and reads in one exchange, takes more than 3.5 ms. The absorber can't keep a 1 ms period over Modbus (audit F34). The ways out, to choose with the absorber's drive before the rig:
+
+- **An analog torque command,** from the hub or the AD3's waveform generator, with the drive's analog current monitor read by the hub at 1 kHz. Timed by hardware; the PC sets the waveform and reads the hub's frames.
+- **A drive with a faster fieldbus,** such as CANopen on a second CAN bus, or EtherCAT.
+- **The absorber every 10 ms.** Load steps and holds still work; the disturbance test's sines stop near 10 Hz, at 10 samples a period.
 
 ## Where each periodic job runs
 

@@ -3,9 +3,11 @@
 Usage: uv run python scripts/run_every_test.py [FOLDER] [--only NAME]
 
 Each test runs as fast as the computer allows, on a bench set up the
-way it needs, and saves a run folder (decision 005). The datasheet is
-then written from the folders (decision 009). The audit's baseline was
-made this way (docs/audit.md), so anyone can make it again.
+way it needs, with the BotWheel's motor file and the simulated rig's
+file, as the window runs it, and saves a run folder (decision 005). The
+datasheet is then written from the folders (decision 009). The audit's
+baseline and the report's numbers are made this way (docs/audit.md), so
+anyone can make them again.
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -18,8 +20,9 @@ from pathlib import Path
 
 from motorbench.controller import TESTS
 from motorbench.datasheet import BOTWHEEL_PUBLISHED, write_datasheet
+from motorbench.motors import BOTWHEEL
+from motorbench.rigs import SIMULATED_RIG
 from motorbench.run_folder import record_run
-from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
 
 
@@ -54,8 +57,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             bench.rig(),
             args.folder,
             rig_info=bench.describe(),
-            limits=BOTWHEEL_LIMITS,
-            absorber_limits=ABSORBER_LIMITS,
+            limits=BOTWHEEL.limits,
+            motor=BOTWHEEL,
+            rig_file=SIMULATED_RIG,
         )
         took_s = time.perf_counter() - start_s
         print(f"{test.title}, {took_s:.1f} s: {test.headline(result)}")

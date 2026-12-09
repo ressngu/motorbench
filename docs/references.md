@@ -21,6 +21,7 @@ Every source the decision records cite, in one list, with what each is cited for
 | Armstrong-Hélouvry, B., Dupont, P., & Canudas de Wit, C. (1994). A survey of models, analysis tools and compensation methods for the control of machines with friction. *Automatica*, 30(7), 1083–1138. | 013 | The Stribeck region near standstill | Exists 2026-12-08 (Automatica 30(7), 1083–1138, doi:10.1016/0005-1098(94)90209-7; the section not re-read) |
 | Welch, P. D. (1967). The use of fast Fourier transform for the estimation of power spectra. *IEEE Transactions on Audio and Electroacoustics*, 15(2), 70–73. | 022 | Averaged spectra | Checked 2026-12-08 (sectioning the record and averaging modified periodograms; 15(2), 70–73, doi:10.1109/TAU.1967.1161901) |
 | Braun, S. (1975). The extraction of periodic waveforms by time domain averaging. *Acustica*, 32(2). | 008 | Averaging in angle | Checked 2026-12-08 (coherent averaging of a periodically repeating signal, analysed as a comb filter; Acustica 32(2)) |
+| Davis, R. I., Burns, A., Bril, R. J., & Lukkien, J. J. (2007). Controller Area Network (CAN) schedulability analysis: refuted, revisited and revised. *Real-Time Systems*, 35(3), 239–272. https://doi.org/10.1007/s11241-007-9012-7 | `timing.md` (audit RT-7) | A frame's longest transmission, 55 + 10 bits a data byte for 11-bit identifiers, stuff bits and the gap after it included (Sec. 2.1.3, Eqs. 1 and 2) | Checked 2026-12-09 |
 
 ## Standards, metrology guides and handbooks
 
@@ -37,6 +38,7 @@ Every source the decision records cite, in one list, with what each is cited for
 | IEC 60050-411, IEV 411-51-08, thermal equilibrium. | 011 | Rises varying by no more than 2 K per hour | Checked 2026-12-07 |
 | IEEE Std 1812, *Guide for Testing Permanent Magnet Machines* (2014; revised 2023). | 007, 008, 011 | Open-circuit and cogging tests, through Rallabandi et al. and Taran et al. | Exists 2026-12-08: 1812-2014 was a trial-use guide (doi:10.1109/IEEESTD.2015.7047988), superseded by 1812-2023. Its clauses not read (paywalled); cited through the papers |
 | ISO 13850 and IEC 60204-1 (stop categories, through Schneider Electric's summary). | 006 | Emergency stop; stop category 0 | Checked 2026-12-08 through Schneider Electric's FAQ (stop category 0: immediate removal of power to the actuators) |
+| Modbus Organization (2006). *MODBUS over Serial Line: Specification and Implementation Guide*, V1.02. | 014 (added 2026-12-09), `timing.md` | Above 19,200 baud, 1.750 ms between frames and 0.750 ms between characters (Sec. 2.5.1.1) | Checked 2026-12-09 |
 
 ## Books
 

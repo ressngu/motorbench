@@ -62,7 +62,7 @@ The run writing nothing caught one pause of the shared machine itself, 41 ms; th
 ## Consequences
 
 - Every simulated result and file is byte-identical: the simulated clock wakes each tick at the time the old waits reached. Only `run.json` gains its `timing`.
-- The simulator runs as fast as before: the speed loop, position loop and loaded speed loop together took 33.6 s before and 34.5 s after, averaged over three runs of each taken in turn, inside the cloud machine's scatter.
+- The simulator runs as fast as before: the speed loop, position loop and loaded speed loop together took 33.6 s before and 34.5 s after, averaged over three runs of each taken in turn, inside the cloud machine's scatter. (Added 2026-12-09: that scatter hid a real cost. Counted in instructions, which don't scatter, the speed loop does 2.6% more work on the simulator after this decision, mostly in the ticker; audit F33.)
 - On the rig, a loop keeps its period whatever its work costs, and each run says how well it kept time.
 - The longest write no longer holds the drives unchecked; the test's thread only queues the event.
 - A new periodic loop must use a ticker; a plain wait inside a loop drifts again on the rig.

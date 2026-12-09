@@ -200,6 +200,37 @@ def test_the_angles_resolution_widens_kts_interval() -> None:
     assert kt_ci == pytest.approx(1.95996 * u_kt, rel=1e-5)  # Type B only
 
 
+def test_each_angles_term_is_how_far_its_error_moves_kt() -> None:
+    # A ripple with both a cosine and a sine part, at uneven angles, so
+    # each angle's weight and gradient differ. Each angle's term must be
+    # how far an error in that angle moves Kt, found here by moving the
+    # angle the slope was read at (audit TST-3: a sign flipped in the
+    # gradient changed the interval and no test failed).
+    def kt_at(e_deg: float) -> float:
+        six_e = math.radians(6 * e_deg)
+        return 0.9 + 0.03 * math.cos(six_e) + 0.04 * math.sin(six_e)
+
+    angles = (0.0, 15.0, 40.0)
+    u_deg, h_deg = 0.5, 1e-3
+
+    def kt_read(moved: int, by_deg: float) -> float:
+        fits = [
+            fit(n, e, kt_at(e + (by_deg if n == moved else 0.0)), 0.0)
+            for n, e in enumerate(angles, start=1)
+        ]
+        return without_ripple(fits)[0]
+
+    sensitivities = [
+        (kt_read(n, h_deg) - kt_read(n, -h_deg)) / (2 * h_deg)
+        for n in range(1, len(angles) + 1)
+    ]
+    exact = [fit(n, e, kt_at(e), 0.0) for n, e in enumerate(angles, start=1)]
+    kt, kt_ci, _, _ = without_ripple(exact, u_deg)
+    u_kt = math.hypot(*(s * u_deg for s in sensitivities))
+    assert kt == pytest.approx(0.9)
+    assert kt_ci == pytest.approx(1.95996 * u_kt, rel=1e-5)  # Type B only
+
+
 def test_the_angles_uncertainty_is_half_a_count_either_way() -> None:
     # 15 pole pairs x 0.1125° = 1.6875° electrical a count, so the true
     # angle is within 0.84375° of the reading: u = 0.84375 / sqrt(3).

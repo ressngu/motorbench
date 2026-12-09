@@ -23,7 +23,7 @@ The plan's scope was four test procedures. Once those were in, the rest of the r
 | Dec 4 | #32–#35 | Absorber readings, the drive's voltage limit, phase resistance and inductance, operator steps and the cradle calibration |
 | Dec 6–7 | #36–#40 | Calibrated cradle readings, efficiency map, shorted-phase drag, cradle resonance, current-loop step |
 | Dec 7 | #41–#45 | Form precision, speed, motor files, shared modules, rig checks |
-| Dec 7 | #46–#47 | The audit before v1.0.0 (docs/audit.md) |
+| Dec 7 | #46–#52 | The audit before v1.0.0 (`docs/audit.md`): its records, settings declared once, Kt at three rotor angles, and each result's conditions named on the datasheet |
 
 ## What changed and why
 
