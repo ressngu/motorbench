@@ -40,7 +40,7 @@ Testing another motor should therefore need a file, not a change to the code. Th
 - Every result is unchanged: the file holds the values the code held, and a test checks them one by one.
 - A new motor needs one file. Its limits must be checked against decision 006's reasoning (the drive's own limits outside the software's, and a speed below the one where the back-EMF reaches the bus) before its first run.
 - On the rig, the bench's description in `run.json` must name the motor as its file does, so the datasheet's check applies. The simulator's description doesn't, which is why its runs pass unchecked.
-- Each test's settings, such as the inertia test's torque constant and the shorted drag's pole pairs, still default to the BotWheel's. Filling them from the motor file is a later step if testing other motors shows the need.
+- Each test's settings, such as the inertia test's torque constant and the shorted drag's pole pairs, still default to the BotWheel's. Filling them from the motor file is a later step if testing other motors shows the need. (Added 2026-12-08: decision 030 fills them from the motor file, adds each value's convention and a `[motor]` table, and refuses a run whose settings are above the motor's limits.)
 
 ## References
 

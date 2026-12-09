@@ -6,34 +6,36 @@ source = "ODrive Robotics, ODrive Motors, BotWheel table (https://docs.odriverob
 
 # What the maker publishes, in the order the datasheet lists it. Each
 # key is the datasheet row the value is compared with (decision 009).
+# Kt, Kv, R and L state their convention, and motorbench converts them
+# to its own when it reads them (decision 030); ODrive's are motorbench's.
 
 [[published]]
 key = "kt_nm_a"
 label = "Torque constant"
 value = 0.951
 unit = "N·m/A"
-note = "phase amplitude"
+convention = "per peak amp"
 
 [[published]]
 key = "kv_rpm_v"
 label = "Speed constant"
 value = 8.7
 unit = "rpm/V"
-note = "line-to-line amplitude"
+convention = "line-to-line peak"
 
 [[published]]
 key = "phase_resistance_ohm"
 label = "Phase resistance"
 value = 0.8
 unit = "Ω"
-note = "phase to neutral"
+convention = "phase to neutral"
 
 [[published]]
 key = "phase_inductance_mh"
 label = "Phase inductance"
 value = 1.7
 unit = "mH"
-note = "phase to neutral"
+convention = "phase to neutral"
 
 [[published]]
 key = "pole_pairs"
@@ -54,6 +56,17 @@ label = "Peak current"
 value = 15.0
 unit = "A"
 note = "for 3 s"
+
+# What the tests need to know about the motor besides (decision 030).
+
+[motor]
+# ODrive Motors table: "Hall Sensors + 3200CPR Incremental Encoder",
+# read by the drive; 0.1125° a count (decision 027).
+encoder_counts = 3200
+# Direct drive: the motor turns the shaft itself.
+gear_ratio = 1.0
+# ODrive Motors table: "NTC 20k 3950", read by the drive (decision 006).
+thermistor = true
 
 # What the safety layer holds the motor to (decision 006, which gives
 # the evidence for each). Currents are peak phase current (ODrive's

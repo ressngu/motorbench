@@ -116,6 +116,7 @@ def build_datasheet(
     lines += measured_table(rows, published)
     lines += notes(runs, published)
     lines += cross_checks(rows, published)
+    lines += inertia_kt(rows)
     lines += load_robustness(rows)
     lines += motor_constant(rows)
     lines += cogging_less_drag(rows)
@@ -612,7 +613,58 @@ def notes(
             " about 5 to 10% above what a datasheet's constant implied.",
             "",
         ]
+        converted = [v for v in published.values if v.as_published]
+        if converted:
+            lines += [
+                "Converted to these conventions from the maker's"
+                " (decision 030): "
+                + "; ".join(
+                    f"{v.label} from {v.as_published:g} {v.unit}"
+                    f" {v.convention}"
+                    for v in converted
+                )
+                + ".",
+                "",
+            ]
     return lines
+
+
+def inertia_kt(rows: Sequence[tuple[SavedRun, DatasheetRow]]) -> list[str]:
+    """Return the Kt the inertia and friction run used, against Kt's.
+
+    That test's torque is its current times a Kt setting, so its J,
+    both frictions and what uses them scale with the setting (decision
+    030; audit F29). Shown when an inertia and friction run is here
+    with its settings.
+    """
+    run = next(
+        (run for run, _ in rows if run.test == "inertia_friction"), None
+    )
+    settings = run.info.get("settings") if run is not None else None
+    if not isinstance(settings, dict) or "kt_nm_a" not in settings:
+        return []
+    setting = float(settings["kt_nm_a"])
+    text = (
+        "J and both frictions are torques over speeds, each torque the"
+        " inertia and friction run's current times its Kt setting,"
+        f" {setting:g} N·m/A, so they scale with it."
+    )
+    measured = next(
+        (
+            row
+            for run, row in rows
+            if run.test == "torque_constant" and row.key == "kt_nm_a"
+        ),
+        None,
+    )
+    if measured is not None:
+        apart = percent_difference(setting, measured.value)
+        text += (
+            " The torque-constant test measured"
+            f" {with_interval(measured.value, measured.u95)} N·m/A, so the"
+            f" setting is {apart} from it."
+        )
+    return [text, ""]
 
 
 def unmeasured_table(
@@ -634,7 +686,8 @@ def unmeasured_table(
         "| Quantity | Published | Unit | Defined as |",
         "| --- | --- | --- | --- |",
         *(
-            f"| {v.label} | {v.value:g} | {v.unit} | {v.note} |"
+            f"| {v.label} | {v.value:g} | {v.unit}"
+            f" | {v.convention or v.note} |"
             for v in missing
         ),
         "",

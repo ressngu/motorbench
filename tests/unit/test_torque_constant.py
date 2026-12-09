@@ -20,6 +20,7 @@ from motorbench.interfaces import (
     RelockRotor,
     TorqueSensor,
 )
+from motorbench.motors import BOTWHEEL as BOTWHEEL_MOTOR
 from motorbench.params import ParamField
 from motorbench.procedure import Rig
 from motorbench.safety import BOTWHEEL_LIMITS
@@ -342,3 +343,21 @@ def test_shortest_allowed_window_still_holds_a_drive_reading() -> None:
     count = round(trial_s / period_s)
     reading_s = np.arange(1, count + 1, dtype=np.float64) * period_s
     assert in_window(reading_s, settings).sum() >= 1
+
+
+def test_another_motors_currents_span_its_continuous_current() -> None:
+    # Decision 030: 11 currents from minus to plus the continuous
+    # current, as Lee et al.'s 1 A steps span the BotWheel's 5 A.
+    motor = replace(
+        BOTWHEEL_MOTOR.values,
+        continuous_current_a=8.0,
+        pole_pairs=7,
+        angle_resolution_deg=360.0 / 16384,
+    )
+    settings = TorqueConstantTest.for_motor(motor)
+    assert settings.levels_a == pytest.approx(
+        [-8.0, -6.4, -4.8, -3.2, -1.6, 0.0, 1.6, 3.2, 4.8, 6.4, 8.0]
+    )
+    assert settings.current_limit_a == 8.0
+    assert settings.pole_pairs == 7
+    assert settings.angle_resolution_deg == 0.022  # the box's 4 decimals

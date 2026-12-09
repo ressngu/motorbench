@@ -8,6 +8,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 import csv
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -29,8 +30,11 @@ from motorbench.controller import (
     TESTS,
     RunController,
 )
-from motorbench.datasheet import BOTWHEEL_PUBLISHED, DATASHEET_NAME
+from motorbench.datasheet import DATASHEET_NAME
+from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.loop_response import SpeedLoopTest
+from motorbench.motors import BOTWHEEL
+from motorbench.run_folder import record_run
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
 from motorbench.torque_constant import TorqueConstantTest
@@ -49,7 +53,7 @@ def window(qtbot: QtBot, tmp_path: Path) -> MainWindow:
         lambda speed, configuration: SimBench(
             configuration=configuration, speed=speed
         ),
-        BOTWHEEL_PUBLISHED,
+        BOTWHEEL,
     )
     qtbot.addWidget(window)  # closed after the test, which stops a run
     window.show()
@@ -471,3 +475,27 @@ def test_make_datasheet_writes_it_and_opens_it(
     assert opened == [QUrl.fromLocalFile(str(path.resolve()))]
     text = path.read_text(encoding="utf-8")
     assert "| Torque constant, Kt |" in text
+
+
+def test_the_inertia_test_starts_from_the_measured_kt(
+    window: MainWindow,
+) -> None:
+    # Decision 030, audit F29: once a torque-constant run has completed
+    # on this bench and motor, the tests that turn current into torque
+    # start from its Kt, as the box can hold it.
+    window.select_test(InertiaFrictionTest)
+    assert window.param_boxes["kt_nm_a"].value() == 0.951  # published
+    bench = SimBench()
+    settings = replace(TorqueConstantTest.defaults(), trials=1, lock_angles=1)
+    result, _ = record_run(
+        TorqueConstantTest(settings),
+        bench.rig(),
+        window.controller.root,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+    )
+    window.select_test(TorqueConstantTest)  # the form is built anew
+    window.select_test(InertiaFrictionTest)
+    measured = round(result.kt_nm_a, 4)  # Kt at one lock angle: 0.9319
+    assert measured != 0.951
+    assert window.param_boxes["kt_nm_a"].value() == measured

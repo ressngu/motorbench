@@ -123,7 +123,7 @@ The rotor is locked, and the drive measures the motor's phases itself, as ODrive
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Calibration current | 0.5 to 5 A | 2.5 A | The drive's measuring current: about half the continuous current, as ODrive advises. The safety layer refuses more than the continuous current. |
+| Calibration current | 0.5 to 50 A | 2.5 A | The drive's measuring current: half the motor's continuous current, as ODrive advises. A run above the continuous current is refused before it starts. |
 | Trials | 2 to 20 | 5 | Number of measurements |
 
 On the rig, set the drive's `resistance_calib_max_voltage` a little above 1.5 × the calibration current × the phase resistance, and below half the bus voltage (ODrive, motor calibration parameters).
@@ -137,6 +137,7 @@ The absorber spins the motor with its phases open, from 25 to 200 rpm in 25 rpm 
 | Trials at each speed | 1 to 10 | 3 | How many times each speed is run, each way |
 | Settling time | 0.5 to 10 s | 2 s | Time at each speed before recording |
 | Recording time | 0.5 to 30 s | 3 s | Time recorded at each speed |
+| Pole pairs | 1 to 50 | 15 | The motor's, to find the electrical frequency the back-EMF's fundamental and harmonics are at |
 | Trial order seed | 0 to 999999 | 0 | Sets the random trial order, so the same order can be run again |
 
 ### Cogging torque
@@ -173,10 +174,10 @@ The rotor is locked, and the drive holds a constant current until the winding ha
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Heating current | 0.5 to 5 A | 3.5 A | Current held while heating; keep it under the motor's continuous rating |
+| Heating current | 0.5 to 50 A | 3.5 A | Current held while heating: 70% of the motor's continuous current, so I²t never builds up. A run above the continuous current is refused |
 | Heating time | 5 to 240 min | 60 min | Longest heating time |
 | Cooling time | 0 to 240 min | 30 min | Time with no current after heating |
-| Highest temperature | 40 to 95 °C | 90 °C | Heating ends early if the winding reaches it, before the 100 °C safety limit |
+| Highest temperature | 40 to 145 °C | 90 °C | Heating ends early if the winding reaches it: 10 K under the motor's temperature limit, 100 °C for the BotWheel, so heating ends before a trip |
 | Phase resistance at 25 °C | 0.01 to 10 Ω | 0.8 Ω | Phase to neutral: the motor's published value, or the drive's own measurement. Only the thermal resistances depend on it, not the continuous current. |
 | Rated winding temperature | 60 to 155 °C | 100 °C | The winding temperature the continuous current is for |
 
@@ -219,7 +220,7 @@ Nothing is attached to the shaft. The speed loop holds 25 to 200 rpm in 25 rpm s
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Torque constant | 0.01 to 10 N·m/A | 0.951 N·m/A | Turns current into torque: the published value, or better, the torque-constant test's result. The results scale with it. |
+| Torque constant | 0.01 to 10 N·m/A | 0.951 N·m/A | Turns current into torque. It starts at the latest torque-constant run's Kt on this bench and motor, or the motor file's. The results scale with it, and the datasheet names it. |
 | Trials | 2 to 10 | 3 | How many times each speed is held, and how many times the sines are swept |
 | Trial order seed | 0 to 999999 | 0 | Sets the random order of the speeds, so the same order can be run again |
 
@@ -282,7 +283,7 @@ The absorber is coupled to the motor and holds each speed in turn, from the lowe
 | Speed step | 5 to 100 rpm | 20 rpm | Between speeds |
 | Current step | 0.1 to 5 A | 1 A | Between currents, from one step up |
 | Top current | 0.5 to 15 A | 6 A | The largest current asked for. The absorber must hold its torque: 6 A is 5.7 N·m, under its 7.17 N·m peak. |
-| Continuous current | 0.5 to 15 A | 5 A | The motor's continuous current, which sets the nominal point; ODrive publishes 5 A for the BotWheel |
+| Continuous current | 0.5 to 50 A | 5 A | The motor's continuous current, which sets the nominal point; ODrive publishes 5 A for the BotWheel |
 | Settling time | 0.1 to 10 s | 0.5 s | Time at each current before recording |
 | Recording time | 0.2 to 10 s | 1 s | Time averaged for each point |
 | Rest between points | 0 to 60 s | 4 s | Time at zero current after each point, so the absorber's I²t and the winding recover |
@@ -324,7 +325,7 @@ The rotor is locked, and a fast current probe is clamped on one of the motor's p
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Top current | 1 to 15 A | 15 A | The largest step: the BotWheel's peak current |
+| Top current | 1 to 50 A | 15 A | The largest step: the motor's peak current, 15 A for the BotWheel |
 | Steps | 1 to 5 | 3 | Levels in equal parts up to the top |
 | Hold | 0.05 to 1 s | 0.25 s | Time each level is held, Torres et al.'s 0.25 s |
 | Rest | 0.5 to 10 s | 2 s | Time at zero current before each step |
@@ -351,7 +352,7 @@ Run this with the absorber coupled, after the locked check (decision 025). The m
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
 | Speed | 5 to 60 rpm | 30 rpm | Speed the absorber turns the shaft at |
-| Expected back-EMF constant | 0.001 to 10 V·s/rad | 1.0977 V·s/rad | Line-to-line, from the motor's published Kv: 60 / (2π Kv) |
+| Expected back-EMF constant | 0.001 to 10 V·s/rad | 1.0976 V·s/rad | Line-to-line, from the motor's published Kv: 60 / (2π Kv) |
 | Voltage tolerance | 5 to 40 % | 30 % | How far the voltage may be from it |
 | Settling time | 0.5 to 10 s | 2 s | Time at speed before recording |
 | Recording time | 0.5 to 10 s | 2 s | Recording time |
@@ -389,14 +390,16 @@ It takes the latest completed run of each test on the motor tested last and writ
 
 ## Another motor
 
-A motor file holds a motor's published values and its safety limits, in TOML (decision 024). The BotWheel's is `src/motorbench/motor_files/botwheel.toml`; copy it as a start for another motor, and give each limit a reason in a comment, as decision 006 does. Give the file with `--motor`:
+A motor file holds a motor's published values and its safety limits, in TOML (decision 024), and what the tests start from (decision 030). The BotWheel's is `src/motorbench/motor_files/botwheel.toml`; copy it as a start for another motor, and give each limit a reason in a comment, as decision 006 does. Give the file with `--motor`:
 
 ```
 uv run motorbench --motor my_motor.toml
 uv run motorbench-datasheet --motor my_motor.toml
 ```
 
-The file is checked before anything runs, and a mistake, such as a misspelt limit or a continuous current above the peak, is named with the file. The simulator models the BotWheel only, so the window takes another motor's file only once the rig is connected; a BotWheel file with other limits, such as a 44 to 49 V bus window for a 48 V supply, works on the simulator too. Each test's settings still start at the BotWheel's values, so set them for the new motor in the form.
+The file is checked before anything runs, and a mistake, such as a misspelt limit or a continuous current above the peak, is named with the file. The simulator models the BotWheel only, so the window takes another motor's file only once the rig is connected; a BotWheel file with other limits, such as a 44 to 49 V bus window for a 48 V supply, works on the simulator too. Each test's settings start from the motor file: its pole pairs, Kt, Kv, phase resistance, the drive encoder's counts, and currents and temperatures as shares of its limits, such as half the continuous current for the phase test. When a torque-constant run on this bench and motor has completed, the tests that turn current into torque start from its Kt instead. A run whose current or temperature is set above the motor's limit is refused before anything moves.
+
+Kt, Kv, R and L each state their convention, and motorbench converts them to its own: Kt `per peak amp` or `per rms amp`, Kv `line-to-line peak` or `line-to-line rms`, R and L `phase to neutral` or `line to line`. The datasheet lists any value it converted. The `[motor]` table gives the drive encoder's `encoder_counts`, a `gear_ratio`, which must be 1 for now, and `thermistor`, which must be true, since the safety layer needs the winding's temperature. Pole pairs, Kt, Kv and the phase resistance are needed; if the maker doesn't publish one, estimate it and say so in its note.
 
 ## Messages
 

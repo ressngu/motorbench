@@ -35,6 +35,7 @@ from motorbench.events import (
 from motorbench.interfaces import CurrentSeries, DriveState, TorqueSeries
 from motorbench.intervals import mean_ci
 from motorbench.params import (
+    FromMotor,
     check_params,
     param,
 )
@@ -98,7 +99,12 @@ class CurrentStepSettings:
     """
 
     top_current_a: float = param(
-        15.0, label="Top current", unit="A", low=1.0, high=15.0
+        15.0,
+        label="Top current",
+        unit="A",
+        low=1.0,
+        high=50.0,
+        motor=FromMotor("peak_current_a"),
     )
     steps: int = param(3, label="Steps", low=1, high=5)
     hold_s: float = param(0.25, label="Hold", unit="s", low=0.05, high=1.0)

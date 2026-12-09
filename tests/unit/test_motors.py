@@ -1,8 +1,10 @@
-"""Unit tests for motor files (decision 024).
+"""Unit tests for motor files (decisions 024 and 030).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import hashlib
+import math
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,7 @@ from motorbench.motors import (
     BOTWHEEL,
     BOTWHEEL_FILE,
     MotorFileError,
+    MotorValues,
     SafetyLimits,
     SpecValue,
     load_motor,
@@ -26,6 +29,33 @@ key = "kt_nm_a"
 label = "Torque constant"
 value = 0.1
 unit = "N·m/A"
+convention = "per rms amp"
+
+[[published]]
+key = "kv_rpm_v"
+label = "Speed constant"
+value = 100.0
+unit = "rpm/V"
+convention = "line-to-line rms"
+
+[[published]]
+key = "phase_resistance_ohm"
+label = "Phase resistance"
+value = 0.2
+unit = "Ω"
+convention = "line to line"
+note = "measured at 20 °C"
+
+[[published]]
+key = "pole_pairs"
+label = "Pole pairs"
+value = 7
+unit = ""
+
+[motor]
+encoder_counts = 16384
+gear_ratio = 1.0
+thermistor = true
 
 [limits]
 peak_current_a = 20.0
@@ -61,28 +91,32 @@ def test_the_botwheel_file_holds_what_the_code_held() -> None:
     )
     assert BOTWHEEL.published.values == (
         SpecValue(
-            "kt_nm_a", "Torque constant", 0.951, "N·m/A", "phase amplitude"
+            "kt_nm_a",
+            "Torque constant",
+            0.951,
+            "N·m/A",
+            convention="per peak amp",
         ),
         SpecValue(
             "kv_rpm_v",
             "Speed constant",
             8.7,
             "rpm/V",
-            "line-to-line amplitude",
+            convention="line-to-line peak",
         ),
         SpecValue(
             "phase_resistance_ohm",
             "Phase resistance",
             0.8,
             "Ω",
-            "phase to neutral",
+            convention="phase to neutral",
         ),
         SpecValue(
             "phase_inductance_mh",
             "Phase inductance",
             1.7,
             "mH",
-            "phase to neutral",
+            convention="phase to neutral",
         ),
         SpecValue("pole_pairs", "Pole pairs", 15, ""),
         SpecValue(
@@ -94,15 +128,62 @@ def test_the_botwheel_file_holds_what_the_code_held() -> None:
     assert BOTWHEEL_FILE.name == "botwheel.toml"
 
 
+def test_the_botwheels_values_are_what_its_tests_start_from() -> None:
+    # Decision 030: ODrive's table, in motorbench's conventions already.
+    assert BOTWHEEL.values == MotorValues(
+        pole_pairs=15,
+        kt_nm_a=0.951,
+        ke_v_s_rad=60.0 / (2.0 * math.pi * 8.7),
+        phase_resistance_ohm=0.8,
+        encoder_counts=3200,
+        angle_resolution_deg=0.1125,
+        continuous_current_a=5.0,
+        peak_current_a=15.0,
+        max_temp_c=100.0,
+    )
+    text = BOTWHEEL_FILE.read_text(encoding="utf-8").encode("utf-8")
+    assert BOTWHEEL.sha256 == hashlib.sha256(text).hexdigest()
+
+
 def test_another_motor_needs_only_its_file(tmp_path: Path) -> None:
     motor = load_motor(write(tmp_path, OTHER))
     assert motor.name == "Example motor"
     assert motor.published.motor == "Example motor"
-    assert motor.published.get("kt_nm_a") == SpecValue(
-        "kt_nm_a", "Torque constant", 0.1, "N·m/A"
-    )
     assert motor.limits.min_bus_v == 44.0
     assert isinstance(motor.limits.peak_time_s, float)
+
+
+def test_published_values_are_converted_to_motorbenchs_conventions(
+    tmp_path: Path,
+) -> None:
+    # Torque is Kt_rms I_rms and I_rms = I_peak / sqrt 2, so Kt per
+    # peak amp is Kt per rms amp over sqrt 2; Kv the same; R measured
+    # line to line is twice the phase's.
+    motor = load_motor(write(tmp_path, OTHER))
+    kt = motor.published.get("kt_nm_a")
+    assert kt == SpecValue(
+        "kt_nm_a",
+        "Torque constant",
+        pytest.approx(0.1 / math.sqrt(2.0)),  # type: ignore[arg-type]
+        "N·m/A",
+        convention="per rms amp",
+        as_published=0.1,
+    )
+    r = motor.published.get("phase_resistance_ohm")
+    assert r is not None
+    assert (r.value, r.note, r.as_published) == (0.1, "measured at 20 °C", 0.2)
+    kv_peak = 100.0 / math.sqrt(2.0)
+    assert motor.values == MotorValues(
+        pole_pairs=7,
+        kt_nm_a=pytest.approx(0.1 / math.sqrt(2.0)),  # type: ignore[arg-type]
+        ke_v_s_rad=pytest.approx(60.0 / (2.0 * math.pi * kv_peak)),  # type: ignore[arg-type]
+        phase_resistance_ohm=0.1,
+        encoder_counts=16384,
+        angle_resolution_deg=360.0 / 16384,
+        continuous_current_a=8.0,
+        peak_current_a=20.0,
+        max_temp_c=90.0,
+    )
 
 
 @pytest.mark.parametrize(
@@ -120,9 +201,19 @@ def test_another_motor_needs_only_its_file(tmp_path: Path) -> None:
         ("max_speed_rad_s = 300.0", "max_speed_rad_s = inf", "finite"),
         ("[limits]", "[limitz]", "no [limits] table"),
         ("name = ", "name ", "not valid TOML"),
-        ("[[published]]", "published = 1\n[[other]]", "must be a list"),
-        ("[[published]]", "published = [1]\n[[other]]", "must be a [[pub"),
-        ('unit = "N·m/A"', "unit = 1", "'unit' and 'note' must be text"),
+        ('unit = "N·m/A"', "unit = 1", "must be text"),
+        ('"per rms amp"', '"per amp"', "'kt_nm_a' needs its convention, one"),
+        ('convention = "per rms amp"\n', "", "'kt_nm_a' needs its convention"),
+        ('value = 7\nunit = ""', 'value = 7\nconvention = "rms"', "takes no"),
+        ('key = "pole_pairs"', 'key = "poles"', "'pole_pairs' is needed"),
+        ("value = 7\n", "value = 7.5\n", "'pole_pairs' must be a whole"),
+        ("value = 0.2\n", "value = -0.2\n", "'phase_resistance_ohm' must be"),
+        ("[motor]", "[motr]", "no [motor] table"),
+        ("encoder_counts = 16384\n", "", "[motor] misses encoder_counts"),
+        ("thermistor = true", "thermistor = true\nrpm = 1", "[motor] has unk"),
+        ("encoder_counts = 16384", "encoder_counts = 0", "whole number above"),
+        ("gear_ratio = 1.0", "gear_ratio = 6.0", "'gear_ratio' must be 1"),
+        ("thermistor = true", "thermistor = false", "'thermistor' must be"),
     ],
 )
 def test_a_wrong_file_is_refused_saying_where(
@@ -135,8 +226,23 @@ def test_a_wrong_file_is_refused_saying_where(
     assert message in str(error.value)
 
 
+@pytest.mark.parametrize(
+    ("published", "message"),
+    [("published = 1", "must be a list"), ("published = [1]", r"be a \[\[")],
+)
+def test_published_values_must_be_tables(
+    tmp_path: Path, published: str, message: str
+) -> None:
+    text = 'name = "Example motor"\nsource = "Example"\n' + published + "\n"
+    with pytest.raises(MotorFileError, match=message):
+        load_motor(write(tmp_path, text))
+
+
 def test_a_published_key_given_twice_is_refused(tmp_path: Path) -> None:
-    again = '[[published]]\nkey = "kt_nm_a"\nlabel = "Again"\nvalue = 0.2\n\n'
+    again = (
+        '[[published]]\nkey = "kt_nm_a"\nlabel = "Again"\nvalue = 0.2\n'
+        'convention = "per peak amp"\n\n'
+    )
     twice = OTHER.replace("[limits]", again + "[limits]")
     with pytest.raises(MotorFileError, match="'kt_nm_a' is given twice"):
         load_motor(write(tmp_path, twice))

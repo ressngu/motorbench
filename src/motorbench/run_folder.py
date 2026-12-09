@@ -29,6 +29,7 @@ import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
+from importlib import metadata
 from itertools import islice
 from pathlib import Path
 from typing import Any, TextIO, cast
@@ -52,6 +53,7 @@ from motorbench.events import (
     VoltageSamples,
 )
 from motorbench.interfaces import STATE_FIELDS, state_values
+from motorbench.motors import MotorFile, MotorValues
 from motorbench.procedure import Rig, TestProcedure
 from motorbench.safety import SafeDrive, SafetyLatch, SafetyLimits
 
@@ -296,6 +298,7 @@ class Run[DataT, ResultT]:
         limits: SafetyLimits,
         absorber_limits: SafetyLimits | None = None,
         sinks: Sequence[EventSink] = (),
+        motor: MotorFile | None = None,
     ) -> None:
         """Prepare the run. Nothing moves until ``execute()``.
 
@@ -309,14 +312,18 @@ class Run[DataT, ResultT]:
             absorber_limits: The absorber's safety limits, needed if
                 the rig has one. The test may tighten them too.
             sinks: Extra listeners, such as the GUI.
+            motor: The motor file the limits came from, named in
+                ``run.json`` with its hash (audit item DAT-4).
 
         Raises:
-            ValueError: If the rig isn't set up for the test, or has an
-                absorber but no limits for it. No folder is made.
+            ValueError: If the rig isn't set up for the test, has an
+                absorber but no limits for it, or a setting is above the
+                motor's limits. No folder is made.
         """
         procedure.check_rig(rig)
         self.procedure = procedure
         self.limits = limits.strictest(procedure.safety_limits(limits))
+        procedure.check_limits(self.limits)
         self.latch = SafetyLatch()
         self.drive = SafeDrive(
             rig.drive, rig.clock, self.limits, latch=self.latch
@@ -351,6 +358,7 @@ class Run[DataT, ResultT]:
         self._root = root
         self._rig_info = dict(rig_info)
         self._sinks = tuple(sinks)
+        self._motor = motor
 
     def execute(self) -> tuple[ResultT, Path]:
         """Run the test, saving everything to a new run folder.
@@ -378,8 +386,14 @@ class Run[DataT, ResultT]:
             "motorbench_version": __version__,
             "git_commit": git_commit(),
             "python_version": platform.python_version(),
+            "packages": package_versions(),
             "started": started.isoformat(timespec="seconds"),
         }
+        if self._motor is not None:
+            info["motor_file"] = {
+                "name": self._motor.name,
+                "sha256": self._motor.sha256,
+            }
         if procedure.calibrated_cradle:
             info["cradle_calibration"] = (
                 None if self.calibration is None else asdict(self.calibration)
@@ -437,6 +451,7 @@ def record_run[DataT, ResultT](
     limits: SafetyLimits,
     absorber_limits: SafetyLimits | None = None,
     sinks: Sequence[EventSink] = (),
+    motor: MotorFile | None = None,
 ) -> tuple[ResultT, Path]:
     """Run a procedure safely and save everything to a new run folder.
 
@@ -453,8 +468,24 @@ def record_run[DataT, ResultT](
         limits=limits,
         absorber_limits=absorber_limits,
         sinks=sinks,
+        motor=motor,
     )
     return run.execute()
+
+
+PACKAGES = ("numpy", "scipy", "matplotlib", "pyside6-essentials", "pyqtgraph")
+"""The packages motorbench runs on, whose versions each run records."""
+
+
+def package_versions() -> dict[str, str]:
+    """Return the installed version of each package in ``PACKAGES``."""
+    versions = {}
+    for name in PACKAGES:
+        try:
+            versions[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            versions[name] = "not installed"
+    return versions
 
 
 def git_commit() -> str:
@@ -562,6 +593,44 @@ def latest_calibration(
         The calibration, or None if no completed one in ``root`` was
         made on the same kind of bench with the same motor.
     """
+    run = latest_run(root, rig_info, CalibrationTest.name)
+    if run is None:
+        return None
+    return CradleCalibration.from_run(
+        run.folder.name, run.info["settings"], run.summary
+    )
+
+
+def with_measured_kt(
+    motor: MotorValues, root: Path, rig_info: Mapping[str, object]
+) -> MotorValues:
+    """Return the motor's values with its latest measured Kt, if any.
+
+    The tests that turn current into torque, such as the inertia and
+    friction test, then start from the torque-constant test's Kt on
+    this rig and motor rather than the published one (decision 030;
+    audit F29).
+    """
+    run = latest_run(root, rig_info, "torque_constant")
+    if run is None or "kt_nm_a" not in run.summary:
+        return motor
+    return replace(motor, kt_nm_a=float(run.summary["kt_nm_a"]))
+
+
+def latest_run(
+    root: Path, rig_info: Mapping[str, object], test: str
+) -> SavedRun | None:
+    """Return the newest completed run of a test on this rig and motor.
+
+    Args:
+        root: The runs folder.
+        rig_info: The rig's description, as a run records it.
+        test: The test's short name, such as ``"torque_constant"``.
+
+    Returns:
+        The run, or None if no completed one in ``root`` was made on
+        the same kind of bench with the same motor.
+    """
     if not root.is_dir():
         return None
     # Through JSON, as run.json saved them, so that tuples are lists.
@@ -569,11 +638,9 @@ def latest_calibration(
     for run in reversed(completed_runs(root)):
         rig = run.info.get("rig")
         if (
-            run.test == CalibrationTest.name
+            run.test == test
             and isinstance(rig, dict)
             and all(rig.get(k) == wanted[k] for k in SAME_CRADLE)
         ):
-            return CradleCalibration.from_run(
-                run.folder.name, run.info["settings"], run.summary
-            )
+            return run
     return None

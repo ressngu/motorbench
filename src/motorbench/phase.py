@@ -22,6 +22,7 @@ from matplotlib.figure import Figure
 from motorbench.events import DriveStates, EventSink, Progress, TrialRow
 from motorbench.intervals import mean_ci
 from motorbench.params import (
+    FromMotor,
     check_params,
     param,
 )
@@ -47,7 +48,12 @@ class PhaseSettings:
     """
 
     current_a: float = param(
-        2.5, label="Calibration current", unit="A", low=0.5, high=5.0
+        2.5,
+        label="Calibration current",
+        unit="A",
+        low=0.5,
+        high=50.0,
+        motor=FromMotor("continuous_current_a", scale=0.5),
     )
     trials: int = param(5, label="Trials", low=2, high=20)
 

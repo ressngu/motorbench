@@ -64,8 +64,11 @@ def test_settings_follow_decision_17() -> None:
     names = [row.name for row in PhaseTest.params()]
     assert names == ["current_a", "trials"]
     assert PhaseTest().settings_dict()["current_a"] == 2.5
-    with pytest.raises(ValueError, match="Calibration current"):
-        PhaseSettings(current_a=6.0)
+    # Decision 030: the motor's continuous current, not the form,
+    # bounds it, and a run above it is refused before anything moves.
+    with pytest.raises(ValueError, match="at most 5 A, the motor's cont"):
+        PhaseTest(PhaseSettings(current_a=6.0)).check_limits(BOTWHEEL_LIMITS)
+    PhaseTest(PhaseSettings(current_a=5.0)).check_limits(BOTWHEEL_LIMITS)
 
 
 def test_the_rotor_must_stay_locked() -> None:

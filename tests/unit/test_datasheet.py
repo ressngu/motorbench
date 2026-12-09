@@ -8,6 +8,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import json
 import math
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -74,6 +75,7 @@ def save_run(
     motor: object = BOTWHEEL,
     bench: str = "simulator",
     cradle: dict[str, object] | None = None,
+    settings: dict[str, object] | None = None,
 ) -> Path:
     """Write a run folder as ``record_run()`` would, minus the data."""
     started = datetime(2026, 12, 1, 14, minute).astimezone()
@@ -91,6 +93,8 @@ def save_run(
     }
     if cradle is not None:
         info["cradle_calibration"] = cradle
+    if settings is not None:
+        info["settings"] = settings
     (folder / "run.json").write_text(json.dumps(info), encoding="utf-8")
     if summary is not None:
         (folder / "summary.json").write_text(
@@ -556,8 +560,20 @@ def test_another_motors_runs_need_its_motor_file(
     assert main([str(tmp_path)]) == 1
     assert "Give its motor file" in capsys.readouterr().err
     motor_file = tmp_path / "example.toml"
+    published = "".join(
+        f'[[published]]\nkey = "{key}"\nlabel = "{key}"\nvalue = {value}\n'
+        + (f'convention = "{convention}"\n' if convention else "")
+        for key, value, convention in (
+            ("kt_nm_a", 0.1, "per peak amp"),
+            ("kv_rpm_v", 100.0, "line-to-line peak"),
+            ("phase_resistance_ohm", 0.1, "phase to neutral"),
+            ("pole_pairs", 7, ""),
+        )
+    )
     motor_file.write_text(
         'name = "Example motor"\nsource = "Example datasheet"\n'
+        + published
+        + "[motor]\nencoder_counts = 4096\ngear_ratio = 1\nthermistor = true\n"
         "[limits]\npeak_current_a = 20.0\ncontinuous_current_a = 8.0\n"
         "peak_time_s = 2.0\nmax_temp_c = 90.0\nmax_speed_rad_s = 300.0\n"
         "min_bus_v = 44.0\nmax_bus_v = 49.0\nmax_call_gap_s = 0.5\n",
@@ -566,3 +582,61 @@ def test_another_motors_runs_need_its_motor_file(
     assert main([str(tmp_path), "--motor", str(motor_file)]) == 0
     sheet = (tmp_path / DATASHEET_NAME).read_text(encoding="utf-8")
     assert sheet.startswith("# Datasheet: Example motor")
+
+
+def test_the_inertia_runs_kt_setting_is_named_beside_the_measured_kt(
+    tmp_path: Path,
+) -> None:
+    # Audit F29: J and both frictions scale with the Kt the inertia
+    # and friction run used, so the datasheet says which it was.
+    friction = {
+        "viscous_friction_nm_s_rad": 0.0025,
+        "viscous_friction_ci95_nm_s_rad": 0.0001,
+        "coulomb_friction_nm": 0.06,
+        "coulomb_friction_ci95_nm": 0.001,
+        "inertia_kg_m2": 0.004,
+        "inertia_ci95_kg_m2": 0.000005,
+    }
+    bare = tmp_path / "bare"
+    save_run(bare, "inertia_friction", friction, minute=1, settings={})
+    assert "Kt setting" not in made_from(bare)  # a run that didn't say
+    save_run(
+        tmp_path,
+        "inertia_friction",
+        friction,
+        minute=2,
+        settings={"kt_nm_a": 0.951, "trials": 3, "seed": 0},
+    )
+    sheet = made_from(tmp_path)
+    assert "current times its Kt setting, 0.951 N·m/A, so they scale" in sheet
+    assert "measured" not in sheet.split("Kt setting")[1].split("\n")[0]
+    save_run(tmp_path, "torque_constant", KT, minute=3)
+    sheet = made_from(tmp_path)
+    # (0.951 - 0.9509) / 0.9509 = +0.0105%
+    assert (
+        "The torque-constant test measured 0.9509 ± 0.0027 N·m/A, so the"
+        " setting is +0.011% from it."
+    ) in sheet
+
+
+def test_values_converted_from_the_makers_conventions_are_listed(
+    tmp_path: Path,
+) -> None:
+    rms = BOTWHEEL_PUBLISHED.values[0]
+    converted = replace(
+        rms,
+        value=0.951 / math.sqrt(2.0),
+        convention="per rms amp",
+        as_published=0.951,
+    )
+    published = replace(
+        BOTWHEEL_PUBLISHED,
+        values=(converted, *BOTWHEEL_PUBLISHED.values[1:]),
+    )
+    save_run(tmp_path, "back_emf", BACK_EMF, minute=1)
+    sheet = build_datasheet(latest_runs(tmp_path), published, MADE)
+    assert (
+        "Converted to these conventions from the maker's (decision 030):"
+        " Torque constant from 0.951 N·m/A per rms amp."
+    ) in sheet
+    assert "Converted" not in made_from(tmp_path)  # the BotWheel's file

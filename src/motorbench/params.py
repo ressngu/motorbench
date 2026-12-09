@@ -3,17 +3,44 @@
 A test's settings declare each parameter once with ``param()``: its
 label, unit and limits. The window builds its form from them and the
 settings check them, so the limits live in one place (decision 004;
-Lecture 19, slides 17 and 20).
+Lecture 19, slides 17 and 20). A setting that belongs to the motor,
+such as its pole pairs, also names the motor value its default comes
+from, with ``FromMotor`` (decision 030).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
+
+    from motorbench.motors import MotorValues
+
+
+@dataclass(frozen=True)
+class FromMotor:
+    """Where a setting's default comes from in the motor file.
+
+    The default is ``scale`` times the motor value ``name``, plus
+    ``offset``: the phase test's current, for one, is half the
+    continuous current (decision 030).
+
+    Attributes:
+        name: A field of ``MotorValues``, such as ``"pole_pairs"``.
+        scale: Multiplies the motor value.
+        offset: Is added after.
+    """
+
+    name: str
+    scale: float = 1.0
+    offset: float = 0.0
+
+    def value(self, motor: MotorValues) -> float:
+        """Return the default for this motor."""
+        return self.scale * float(getattr(motor, self.name)) + self.offset
 
 
 @dataclass(frozen=True)
@@ -45,16 +72,55 @@ def param[T](
     low: float,
     high: float,
     decimals: int = 2,
+    motor: FromMotor | None = None,
 ) -> T:
     """Declare a settings field as a parameter the window shows.
 
     Use it in place of a plain default in a frozen dataclass, and call
-    ``check_params()`` from the dataclass's ``__post_init__``.
+    ``check_params()`` from the dataclass's ``__post_init__``. The
+    default is the BotWheel's; with ``motor``, ``for_motor()`` takes it
+    from another motor's file.
     """
-    return field(
-        default=default,
-        metadata={"param": Param(label, unit, low, high, decimals)},
-    )
+    metadata: dict[str, Any] = {
+        "param": Param(label, unit, low, high, decimals)
+    }
+    if motor is not None:
+        metadata["motor"] = motor
+    return field(default=default, metadata=metadata)
+
+
+def from_motor[T](default: T, motor: FromMotor, *, label: str) -> T:
+    """Declare a field the window doesn't show, but the motor sets.
+
+    The label names it in a message, such as a setting above the
+    motor's limit.
+    """
+    return field(default=default, metadata={"motor": motor, "label": label})
+
+
+def for_motor[S: DataclassInstance](settings: S, motor: MotorValues) -> S:
+    """Return ``settings`` with each motor's value taken from ``motor``.
+
+    A parameter's value is rounded to its box's decimals, as the
+    window would; a whole number stays whole.
+
+    Raises:
+        ValueError: If a value falls outside its parameter's limits:
+            the motor needs another protocol, set in the form.
+    """
+    changes: dict[str, object] = {}
+    for f in fields(settings):
+        source = f.metadata.get("motor")
+        if source is None:
+            continue
+        value = source.value(motor)
+        if isinstance(f.default, int):
+            changes[f.name] = round(value)
+        elif "param" in f.metadata:
+            changes[f.name] = round(value, f.metadata["param"].decimals)
+        else:
+            changes[f.name] = value
+    return replace(settings, **changes)
 
 
 @dataclass(frozen=True)
@@ -86,6 +152,46 @@ def param_fields(settings: DataclassInstance) -> list[ParamField]:
         for f in fields(settings)
         if "param" in f.metadata
     ]
+
+
+MOTOR_LIMITS = {
+    "continuous_current_a": ("continuous current", "A"),
+    "peak_current_a": ("peak current", "A"),
+    "max_temp_c": ("temperature limit", "°C"),
+}
+"""Motor values that are also safety limits: what each is, and its unit.
+
+A setting taken from one of them may be set lower, but never above
+the limit itself (decision 030).
+"""
+
+
+def check_motor_limits(settings: DataclassInstance, limits: object) -> None:
+    """Check each setting taken from a safety limit against that limit.
+
+    Args:
+        settings: A test's settings.
+        limits: The run's safety limits, with the names in
+            ``MOTOR_LIMITS``.
+
+    Raises:
+        ValueError: If a setting is above its limit, naming both, so a
+            run is refused before anything moves.
+    """
+    for f in fields(settings):
+        source = f.metadata.get("motor")
+        if source is None or source.name not in MOTOR_LIMITS:
+            continue
+        value = float(getattr(settings, f.name))
+        limit = float(getattr(limits, source.name))
+        if value > limit:
+            p = f.metadata.get("param")
+            label = p.label if p else f.metadata["label"]
+            what, unit = MOTOR_LIMITS[source.name]
+            raise ValueError(
+                f"{label} must be at most {limit:g} {unit}, the motor's"
+                f" {what}."
+            )
 
 
 def check_params(settings: DataclassInstance) -> None:

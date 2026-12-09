@@ -19,6 +19,7 @@ Every result motorbench reports depends on a few conventions: which current, whi
 | Flux linkage, ψ | ψ = Kt / (1.5 · p), with p pole pairs | From Kt = 1.5 · p · ψ | 021 |
 | Resistance against temperature | R(T) = R₂₅ · (1 + 0.0039 · (T − 25 °C)) | Copper's 0.00393 /K at 20 °C (NBS Handbook 100, p. 4), referred to 25 °C | 006, 011 |
 | Bus current, `ibus_a` | Positive while the drive draws power from the supply, negative while it returns power | ODrive's `ibus` | 016 |
+| A maker's other conventions | Converted when the motor file is read: Kt per rms amp over √2; Kv against line-to-line rms over √2; R and L line to line over 2. Each published Kt, Kv, R and L must state its convention | So a published value is compared in motorbench's conventions, and a missing convention is refused rather than guessed | 030 |
 
 ## Mechanical quantities and signs
 
