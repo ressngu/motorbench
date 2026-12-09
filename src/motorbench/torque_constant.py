@@ -17,7 +17,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -35,8 +35,12 @@ from motorbench.events import (
 )
 from motorbench.interfaces import RelockRotor
 from motorbench.intervals import combined_u95, t95
+from motorbench.motors import MotorValues
 from motorbench.params import (
+    FromMotor,
     check_params,
+    for_motor,
+    from_motor,
     param,
 )
 from motorbench.procedure import (
@@ -66,7 +70,9 @@ class TorqueConstantSettings:
     sets them.
 
     Attributes:
-        levels_a: Currents to test: -5 A to +5 A in 1 A steps.
+        levels_a: Currents to test: 11, evenly from minus to plus the
+            continuous current; -5 A to +5 A in 1 A steps for the
+            BotWheel, as Lee et al.'s protocol.
         trials: Trials at each current.
         settle_s: Time discarded at the start of each trial.
         record_s: Time averaged in each trial.
@@ -99,15 +105,25 @@ class TorqueConstantSettings:
         1.0, label="Discarded time at the end", unit="s", low=0.0, high=5.0
     )
     state_period_s: float = 0.1
-    current_limit_a: float = 5.0
+    # The motor's continuous current (decision 030).
+    current_limit_a: float = from_motor(
+        5.0, FromMotor("continuous_current_a"), label="Largest current"
+    )
     seed: int = param(0, label="Trial order seed", low=0, high=999_999)
     # Three cancel the ripple's 6th and 12th harmonics; up to six for
     # a finer look at it.
     lock_angles: int = param(3, label="Lock angles", low=1, high=6)
-    # The BotWheel's; the same limits as the shorted-drag test's.
-    pole_pairs: int = param(15, label="Pole pairs", low=1, high=50)
-    # 360° over the simulated BotWheel's 3200 counts a revolution
-    # (decision 015); 0 leaves the angles' uncertainty out.
+    # The motor file's (decision 030); the same limits as the
+    # shorted-drag test's.
+    pole_pairs: int = param(
+        15,
+        label="Pole pairs",
+        low=1,
+        high=50,
+        motor=FromMotor("pole_pairs"),
+    )
+    # 360° over the drive encoder's counts a revolution, 3200 on the
+    # BotWheel (decision 015); 0 leaves the angles' uncertainty out.
     angle_resolution_deg: float = param(
         0.1125,
         label="Angle resolution",
@@ -115,6 +131,7 @@ class TorqueConstantSettings:
         low=0.0,
         high=2.0,
         decimals=4,
+        motor=FromMotor("angle_resolution_deg"),
     )
 
     def __post_init__(self) -> None:
@@ -259,6 +276,23 @@ class TorqueConstantTest(
     def defaults(cls) -> TorqueConstantSettings:
         """Return the settings of Lee et al.'s protocol."""
         return DEFAULT_SETTINGS
+
+    @classmethod
+    def for_motor(cls, motor: MotorValues | None) -> TorqueConstantSettings:
+        """Return the protocol for a motor (decision 030).
+
+        Its 11 currents span the motor's continuous current, as Lee et
+        al.'s 1 A steps span the BotWheel's 5 A, and its pole pairs and
+        angle resolution are the motor file's.
+        """
+        if motor is None:
+            return DEFAULT_SETTINGS
+        limit_a = motor.continuous_current_a
+        levels = tuple(limit_a * i / 5.0 for i in range(-5, 6))
+        settings = replace(
+            DEFAULT_SETTINGS, levels_a=levels, current_limit_a=limit_a
+        )
+        return for_motor(settings, motor)
 
     def plan(self) -> list[float]:
         """Return every trial's current, in a seeded random order."""

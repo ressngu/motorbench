@@ -6,12 +6,19 @@ the limits the safety layer holds it to. The BotWheel's file ships in
 the package; another motor's can be given on the command line, with
 no change to the code.
 
+Decision 030 adds what the tests start from: each published value
+states its convention, and is converted to motorbench's when read; a
+``[motor]`` table gives the drive's encoder counts, the gear ratio and
+the thermistor; and ``MotorValues`` collects the values the tests'
+settings take their defaults from.
+
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import hashlib
 import math
 import tomllib
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from pathlib import Path
@@ -88,6 +95,72 @@ class SpecValue:
     value: float
     unit: str
     note: str = ""
+    convention: str = ""
+    as_published: float | None = None
+
+
+CONVENTIONS: dict[str, dict[str, float]] = {
+    "kt_nm_a": {"per peak amp": 1.0, "per rms amp": 1.0 / math.sqrt(2.0)},
+    "kv_rpm_v": {
+        "line-to-line peak": 1.0,
+        "line-to-line rms": 1.0 / math.sqrt(2.0),
+    },
+    "phase_resistance_ohm": {"phase to neutral": 1.0, "line to line": 0.5},
+    "phase_inductance_mh": {"phase to neutral": 1.0, "line to line": 0.5},
+}
+"""Each convention a published value may state, and its factor to ours.
+
+motorbench uses ODrive's conventions (decision 006, ``conventions.md``):
+Kt per amp of peak phase current, Kv against the line-to-line peak
+voltage, R and L phase to neutral. Torque is Kt_rms I_rms, and
+I_rms = I_peak / sqrt 2, so Kt per peak amp is Kt per rms amp over
+sqrt 2; likewise Kv. Measured line to line, a star winding's R and L
+are twice its phase's, and a delta winding's equivalent star gives the
+same factor.
+"""
+
+REQUIRED_PUBLISHED = (
+    "kt_nm_a",
+    "kv_rpm_v",
+    "phase_resistance_ohm",
+    "pole_pairs",
+)
+"""Published values every motor file needs: the tests start from them.
+
+A maker that doesn't publish one leaves the operator to estimate it,
+and the file says so in its note.
+"""
+
+
+@dataclass(frozen=True)
+class MotorValues:
+    """The values the tests' settings start from (decision 030).
+
+    In motorbench's conventions. Currents and the temperature are the
+    safety limits', since every test must stay inside them.
+
+    Attributes:
+        pole_pairs: Pole pairs.
+        kt_nm_a: Torque constant, per amp of peak phase current.
+        ke_v_s_rad: Back-EMF constant, line-to-line peak volts per
+            rad/s: 60 / (2 pi Kv).
+        phase_resistance_ohm: Phase resistance, phase to neutral.
+        encoder_counts: Counts a turn of the drive's encoder.
+        angle_resolution_deg: One count of it, in degrees.
+        continuous_current_a: The continuous current limit.
+        peak_current_a: The peak current limit.
+        max_temp_c: The winding's temperature limit.
+    """
+
+    pole_pairs: int
+    kt_nm_a: float
+    ke_v_s_rad: float
+    phase_resistance_ohm: float
+    encoder_counts: int
+    angle_resolution_deg: float
+    continuous_current_a: float
+    peak_current_a: float
+    max_temp_c: float
 
 
 @dataclass(frozen=True)
@@ -117,11 +190,15 @@ class MotorFile:
         name: The motor's name, as the rig's description gives it.
         published: What its maker publishes.
         limits: What the safety layer holds it to.
+        values: What the tests' settings start from.
+        sha256: The file's SHA-256, so a run can name the exact file.
     """
 
     name: str
     published: PublishedSpec
     limits: SafetyLimits
+    values: MotorValues
+    sha256: str = ""
 
 
 BOTWHEEL_FILE: Traversable = (
@@ -131,6 +208,9 @@ BOTWHEEL_FILE: Traversable = (
 
 LIMIT_NAMES = tuple(f.name for f in fields(SafetyLimits))
 """The limits a motor file must give, all of them and no others."""
+
+MOTOR_ENTRIES = ("encoder_counts", "gear_ratio", "thermistor")
+"""The ``[motor]`` table's entries, all of them and no others."""
 
 
 def load_motor(path: Path | Traversable) -> MotorFile:
@@ -152,9 +232,11 @@ def load_motor(path: Path | Traversable) -> MotorFile:
     except tomllib.TOMLDecodeError as error:
         raise MotorFileError(f"{path.name}: not valid TOML: {error}") from None
     try:
-        return _motor_from(data)
+        motor = _motor_from(data)
     except MotorFileError as error:
         raise MotorFileError(f"{path.name}: {error}") from None
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return replace(motor, sha256=digest)
 
 
 def _motor_from(data: dict[str, Any]) -> MotorFile:
@@ -169,13 +251,23 @@ def _motor_from(data: dict[str, Any]) -> MotorFile:
     for key in keys:
         if keys.count(key) > 1:
             raise MotorFileError(f"published value '{key}' is given twice")
+    for key in REQUIRED_PUBLISHED:
+        if key not in keys:
+            raise MotorFileError(
+                f"published value '{key}' is needed: the tests start from"
+                " it (decision 030); estimate it if the maker doesn't give"
+                " it, and say so in its note"
+            )
     table = data.get("limits")
     if not isinstance(table, dict):
         raise MotorFileError("it has no [limits] table")
+    limits = _limits(table)
+    published = PublishedSpec(motor=name, source=source, values=values)
     return MotorFile(
         name=name,
-        published=PublishedSpec(motor=name, source=source, values=values),
-        limits=_limits(table),
+        published=published,
+        limits=limits,
+        values=_values(published, limits, data.get("motor")),
     )
 
 
@@ -201,19 +293,38 @@ def _spec_value(row: object, index: int) -> SpecValue:
     where = f"published value {index + 1}: "
     if not isinstance(row, dict):
         raise MotorFileError(f"{where}must be a [[published]] table")
-    unknown = set(row) - {"key", "label", "value", "unit", "note"}
+    known = {"key", "label", "value", "unit", "note", "convention"}
+    unknown = set(row) - known
     if unknown:
         raise MotorFileError(f"{where}unknown entries {sorted(unknown)}")
     unit = row.get("unit", "")
     note = row.get("note", "")
-    if not isinstance(unit, str) or not isinstance(note, str):
-        raise MotorFileError(f"{where}'unit' and 'note' must be text")
+    convention = row.get("convention", "")
+    if not all(isinstance(text, str) for text in (unit, note, convention)):
+        raise MotorFileError(
+            f"{where}'unit', 'note' and 'convention' must be text"
+        )
+    key = _text(row, "key", where)
+    value = _number(row.get("value"), f"{where}'value'")
+    factors = CONVENTIONS.get(key)
+    if factors is None:
+        if convention:
+            raise MotorFileError(f"{where}'{key}' takes no convention")
+        return SpecValue(key, _text(row, "label", where), value, unit, note)
+    if convention not in factors:
+        raise MotorFileError(
+            f"{where}'{key}' needs its convention, one of"
+            f" {', '.join(repr(name) for name in factors)}"
+        )
+    factor = factors[convention]
     return SpecValue(
-        key=_text(row, "key", where),
+        key=key,
         label=_text(row, "label", where),
-        value=_number(row.get("value"), f"{where}'value'"),
+        value=value * factor,
         unit=unit,
         note=note,
+        convention=convention,
+        as_published=None if factor == 1.0 else value,
     )
 
 
@@ -240,6 +351,56 @@ def _limits(table: dict[str, Any]) -> SafetyLimits:
     if not 0.0 <= limits.min_bus_v < limits.max_bus_v:
         raise MotorFileError("the bus window needs 0 <= min_bus_v < max_bus_v")
     return limits
+
+
+def _values(
+    published: PublishedSpec, limits: SafetyLimits, table: object
+) -> MotorValues:
+    """Return what the tests start from, after checking ``[motor]``."""
+    if not isinstance(table, dict):
+        raise MotorFileError("it has no [motor] table")
+    missing = [name for name in MOTOR_ENTRIES if name not in table]
+    if missing:
+        raise MotorFileError(f"[motor] misses {', '.join(missing)}")
+    unknown = sorted(set(table) - set(MOTOR_ENTRIES))
+    if unknown:
+        raise MotorFileError(f"[motor] has unknown {', '.join(unknown)}")
+    counts = table["encoder_counts"]
+    if isinstance(counts, bool) or not isinstance(counts, int) or counts < 1:
+        raise MotorFileError("'encoder_counts' must be a whole number above 0")
+    if _number(table["gear_ratio"], "'gear_ratio'") != 1:
+        raise MotorFileError(
+            "'gear_ratio' must be 1: the tests assume the motor drives the"
+            " shaft directly (decision 030)"
+        )
+    if table["thermistor"] is not True:
+        raise MotorFileError(
+            "'thermistor' must be true: the safety layer stops a run"
+            " without the winding's temperature (decision 006)"
+        )
+
+    def value(key: str) -> float:
+        spec = published.get(key)
+        assert spec is not None  # REQUIRED_PUBLISHED checked it
+        return spec.value
+
+    pole_pairs = value("pole_pairs")
+    if pole_pairs != int(pole_pairs) or pole_pairs < 1:
+        raise MotorFileError("'pole_pairs' must be a whole number above 0")
+    for key in ("kt_nm_a", "kv_rpm_v", "phase_resistance_ohm"):
+        if value(key) <= 0.0:
+            raise MotorFileError(f"published value '{key}' must be above 0")
+    return MotorValues(
+        pole_pairs=int(pole_pairs),
+        kt_nm_a=value("kt_nm_a"),
+        ke_v_s_rad=60.0 / (2.0 * math.pi * value("kv_rpm_v")),
+        phase_resistance_ohm=value("phase_resistance_ohm"),
+        encoder_counts=counts,
+        angle_resolution_deg=360.0 / counts,
+        continuous_current_a=limits.continuous_current_a,
+        peak_current_a=limits.peak_current_a,
+        max_temp_c=limits.max_temp_c,
+    )
 
 
 BOTWHEEL = load_motor(BOTWHEEL_FILE)

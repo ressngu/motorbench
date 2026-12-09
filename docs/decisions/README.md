@@ -27,11 +27,12 @@ Each record gives a design decision: its context, the options weighed with the e
 | [021](021-drag-with-the-phases-shorted.md) | Drag with the phases shorted | 2026-12-04 | 1 |
 | [022](022-cradle-resonance.md) | Cradle resonance | 2026-12-06 | |
 | [023](023-current-loop-step.md) | Current-loop step | 2026-12-06 | 1 |
-| [024](024-motor-files.md) | Motor files | 2026-12-07 | |
+| [024](024-motor-files.md) | Motor files | 2026-12-07 | 1 |
 | [025](025-rig-checks.md) | Rig checks | 2026-12-07 | 1 |
 | [026](026-test-groups-in-the-window.md) | Test groups in the window | 2026-12-07 | |
 | [027](027-torque-constant-across-rotor-angles.md) | Torque constant across rotor angles | 2026-12-07 | 1 |
 | [028](028-bus-voltage-of-the-efficiency-map.md) | Bus voltage of the efficiency map | 2026-12-07 | 1 |
 | [029](029-timing-of-periodic-loops.md) | Timing of periodic loops | 2026-12-08 | |
+| [030](030-motor-values-in-test-settings.md) | Motor values in test settings | 2026-12-08 | |
 
 AI usage: drafted with Claude; reviewed and edited by me.

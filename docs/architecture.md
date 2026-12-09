@@ -469,7 +469,7 @@ No shared module imports a test's module, except `controller.py`, which lists th
 | `wall_clock.py` | `WallClock`, the computer's monotonic clock, for runs on the rig: it sleeps until each tick and notices STOP within 10 ms (decision 029) |
 | `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). Shorted, the motor's phases carry the current their back-EMF drives (decision 021). The cradle can be given a mode of its own (decision 022). The locked bench has a fast probe on phase A (decision 023). |
 | `procedure.py` | `TestProcedure`, `Rig` (with `tare()`, the start of every cradle test), `LivePlot` and `DatasheetRow`; the lock-slip speed limit every locked test gets |
-| `params.py` | `param()`, which declares a setting's label, unit, limits and decimals once |
+| `params.py` | `param()`, which declares a setting's label, unit, limits and decimals once; `FromMotor`, the motor value a setting starts from; `check_motor_limits()`, which refuses a setting above the motor's limit (decision 030) |
 | `intervals.py` | Student's t intervals for every test: `t95()`, `mean_ci()` and `mean_half_widths()` for error bars |
 | `winding.py` | Copper's temperature coefficient and the 25 °C reference, as the analyses assume them; the simulator keeps its own copy |
 | `rounding.py` | `with_interval()`, which rounds a result with its interval the same way for every headline and the datasheet |
@@ -486,7 +486,7 @@ No shared module imports a test's module, except `controller.py`, which lists th
 | `sweep.py` | Commands sent every period (held, ramped or sine), the rest at each end of a trial, the sine fit and the frequency response, for the tests that read every 1 ms |
 | `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share, the motor's current ramps the efficiency map adds, and the absorber's torque constant and rated load |
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder; `completed_runs()`, which reads run folders back, and `latest_calibration()`, which finds the cradle calibration a run applies |
-| `motors.py` | Motor files: `load_motor()`, which reads and checks one, `MotorFile`, `PublishedSpec` and `SafetyLimits`; the BotWheel's file is `motor_files/botwheel.toml` (decision 024) |
+| `motors.py` | Motor files: `load_motor()`, which reads, checks and converts one, `MotorFile`, `PublishedSpec`, `SafetyLimits` and `MotorValues`, what the tests' settings start from; the BotWheel's file is `motor_files/botwheel.toml` (decisions 024 and 030) |
 | `safety.py` | `SafeDrive`, `SafetyLatch`, and the limits for the BotWheel (from its motor file) and the absorber |
 | `controller.py` | `RunController`; `TESTS`, every test in the datasheet's order; `TEST_GROUPS`, the window's tests under a heading for each setup (decision 026); and the readings in display units |
 | `app.py` | The window, and `TracePoints`, the time plot's points in arrays that grow |

@@ -35,6 +35,7 @@ from motorbench.events import (
 )
 from motorbench.interfaces import DriveState, TorqueSeries
 from motorbench.params import (
+    FromMotor,
     check_params,
     param,
 )
@@ -110,9 +111,14 @@ class EfficiencyMapSettings:
     top_current_a: float = param(
         6.0, label="Top current", unit="A", low=0.5, high=15.0
     )
-    # ODrive's published BotWheel value (decision 009).
+    # The motor file's (decision 030).
     continuous_current_a: float = param(
-        5.0, label="Continuous current", unit="A", low=0.5, high=15.0
+        5.0,
+        label="Continuous current",
+        unit="A",
+        low=0.5,
+        high=50.0,
+        motor=FromMotor("continuous_current_a"),
     )
     settle_s: float = param(
         0.5, label="Settling time", unit="s", low=0.1, high=10.0

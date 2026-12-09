@@ -68,6 +68,7 @@ def test_window_starts_from_decision_007s_protocol() -> None:
         "trials": 3,
         "settle_s": 2.0,
         "record_s": 3.0,
+        "pole_pairs": 15,  # shown since decision 030 (audit F2)
         "seed": 0,
     }
     assert BackEmfTest.from_params(values).settings == DEFAULT_SETTINGS

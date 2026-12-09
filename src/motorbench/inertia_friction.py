@@ -26,6 +26,7 @@ from motorbench.driven import RAMP_RAD_S2, rpm
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.intervals import mean_ci, t95
 from motorbench.params import (
+    FromMotor,
     check_params,
     param,
 )
@@ -85,7 +86,8 @@ class InertiaFrictionSettings:
         seed: Seed for the random order of the speeds.
     """
 
-    # ODrive's published BotWheel value (decision 009).
+    # The motor file's, or the latest torque-constant run's when the
+    # window has one (decision 030; audit F29).
     kt_nm_a: float = param(
         0.951,
         label="Torque constant",
@@ -93,6 +95,7 @@ class InertiaFrictionSettings:
         low=0.01,
         high=10.0,
         decimals=4,
+        motor=FromMotor("kt_nm_a"),
     )
     trials: int = param(3, label="Trials", low=2, high=10)
     seed: int = param(0, label="Trial order seed", low=0, high=999_999)

@@ -72,9 +72,10 @@ from motorbench.controller import (
 from motorbench.datasheet import write_datasheet
 from motorbench.events import DriveStates, Progress, TrialRow
 from motorbench.interfaces import DriveState
-from motorbench.motors import BOTWHEEL, MotorFile, PublishedSpec, load_motor
+from motorbench.motors import BOTWHEEL, MotorFile, MotorValues, load_motor
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration, TestProcedure
+from motorbench.run_folder import with_measured_kt
 from motorbench.safety import ABSORBER_LIMITS
 from motorbench.sim import SimBench
 
@@ -205,7 +206,7 @@ class MainWindow(QMainWindow):
         self,
         controller: RunController,
         make_bench: BenchFactory,
-        published: PublishedSpec | None = None,
+        motor: MotorFile = BOTWHEEL,
     ) -> None:
         """Build the window.
 
@@ -213,13 +214,14 @@ class MainWindow(QMainWindow):
             controller: Runs the tests.
             make_bench: Makes the bench for each run; the simulator
                 for now.
-            published: The motor's published values, for the datasheet
-                (decision 009).
+            motor: The motor file: its published values go on the
+                datasheet (decision 009), and the tests' settings start
+                from its values (decision 030).
         """
         super().__init__()
         self.controller = controller
         self._make_bench = make_bench
-        self._published = published
+        self._motor = motor
         self._folder: Path | None = None
         self._started_s = 0.0
         self.live_points: tuple[list[float], list[float]] = ([], [])
@@ -431,7 +433,7 @@ class MainWindow(QMainWindow):
         while self.form.rowCount():
             self.form.removeRow(0)  # deletes its widgets (slide 27)
         self.param_boxes = {}
-        for row in test_type.params():
+        for row in test_type.params(self.motor_values(test_type)):
             box = make_box(row)
             label = QLabel(row_label(row))
             label.setWordWrap(True)  # a long label takes two lines
@@ -447,12 +449,27 @@ class MainWindow(QMainWindow):
         self.trace_plot.setLabel("left", f"{reading.name} ({reading.unit})")
         self._clear_plots()
 
+    def motor_values(
+        self, test_type: type[TestProcedure[Any, Any]]
+    ) -> MotorValues:
+        """Return what a test's settings start from, for this motor.
+
+        The motor file's values, with Kt from the latest torque-constant
+        run on this bench and motor when there is one (decision 030).
+        """
+        rig_info = self._make_bench(None, test_type.configuration).describe()
+        return with_measured_kt(
+            self._motor.values, self.controller.root, rig_info
+        )
+
     def _start(self) -> None:
         """Start the chosen test with the form's values."""
         test_type = self.chosen_test()
         values = {name: box.value() for name, box in self.param_boxes.items()}
         try:
-            procedure = test_type.from_params(values)
+            procedure = test_type.from_params(
+                values, self.motor_values(test_type)
+            )
         except ValueError as error:
             # Lecture 19, slide 20: the model decides, the GUI explains.
             self._show_status(str(error), error=True)
@@ -492,7 +509,7 @@ class MainWindow(QMainWindow):
     def _make_datasheet(self) -> None:
         """Write the datasheet from the saved runs, then open it."""
         try:
-            path = write_datasheet(self.controller.root, self._published)
+            path = write_datasheet(self.controller.root, self._motor.published)
         except ValueError as error:  # no completed runs yet
             self._show_status(str(error), error=True)
             return
@@ -675,14 +692,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     app = QApplication([sys.argv[0], *qt_args])
     controller = RunController(
-        Path("runs"), motor.limits, absorber_limits=ABSORBER_LIMITS
+        Path("runs"),
+        motor.limits,
+        absorber_limits=ABSORBER_LIMITS,
+        motor=motor,
     )
     window = MainWindow(
         controller,
         lambda speed, configuration: SimBench(
             configuration=configuration, speed=speed
         ),
-        motor.published,
+        motor,
     )
     window.show()
     return app.exec()

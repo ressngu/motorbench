@@ -42,6 +42,7 @@ from motorbench.interfaces import (
     VoltageSeries,
 )
 from motorbench.params import (
+    FromMotor,
     check_params,
     param,
 )
@@ -287,6 +288,7 @@ class LockedCheckSettings:
         low=0.01,
         high=10.0,
         decimals=4,
+        motor=FromMotor("kt_nm_a"),
     )
     tolerance_pct: float = param(
         30.0, label="Torque tolerance", unit="%", low=5.0, high=40.0
@@ -490,13 +492,15 @@ class DrivenCheckSettings:
     speed_rpm: float = param(
         30.0, label="Speed", unit="rpm", low=5.0, high=60.0
     )
+    # 60 / (2 pi Kv), from the motor file's Kv (decision 030).
     ke_v_s_rad: float = param(
-        1.0977,
+        1.0976,
         label="Expected back-EMF constant",
         unit="V·s/rad",
         low=0.001,
         high=10.0,
         decimals=4,
+        motor=FromMotor("ke_v_s_rad"),
     )
     tolerance_pct: float = param(
         30.0, label="Voltage tolerance", unit="%", low=5.0, high=40.0

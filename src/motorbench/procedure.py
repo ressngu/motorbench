@@ -33,7 +33,14 @@ from motorbench.interfaces import (
     TorqueSensor,
     VoltageSensor,
 )
-from motorbench.params import ParamField, param_fields, with_params
+from motorbench.motors import MotorValues
+from motorbench.params import (
+    ParamField,
+    check_motor_limits,
+    for_motor,
+    param_fields,
+    with_params,
+)
 from motorbench.safety import SafetyLimits
 
 if TYPE_CHECKING:
@@ -234,22 +241,37 @@ class TestProcedure[DataT, ResultT](ABC):
     is what a locked test commands.
     """
 
+    def check_limits(self, limits: SafetyLimits) -> None:
+        """Refuse settings the motor's limits don't allow.
+
+        A hook with a default, for a test without settings: nothing to
+        check.
+        """
+        return
+
     @classmethod
-    def params(cls) -> list[ParamField]:
+    def params(cls, motor: MotorValues | None = None) -> list[ParamField]:
         """Return the parameters the window shows, at their defaults.
 
         A hook with a default: no parameters.
+
+        Args:
+            motor: The motor the defaults are for; None for the
+                BotWheel's (decision 030).
         """
         return []
 
     @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
+    def from_params(
+        cls, values: Mapping[str, float], motor: MotorValues | None = None
+    ) -> Self:
         """Make the test from the window's parameter values.
 
         A hook with a default, for a test without parameters.
 
         Args:
             values: Parameter values by name, from ``params()``.
+            motor: The motor the other settings' defaults are for.
 
         Raises:
             ValueError: If a value is refused. The message says why in
@@ -430,22 +452,47 @@ class TestWithSettings[DataT, ResultT, SettingsT: DataclassInstance](
     @classmethod
     @abstractmethod
     def defaults(cls) -> SettingsT:
-        """Return the settings of the test's protocol."""
+        """Return the protocol's settings for the BotWheel."""
 
     @classmethod
-    def params(cls) -> list[ParamField]:
+    def for_motor(cls, motor: MotorValues | None) -> SettingsT:
+        """Return the protocol's settings for a motor (decision 030).
+
+        Each setting declared with ``FromMotor`` takes the motor's
+        value; with no motor, the BotWheel's defaults stand.
+
+        Raises:
+            ValueError: If a motor's value falls outside a setting's
+                limits.
+        """
+        defaults = cls.defaults()
+        return defaults if motor is None else for_motor(defaults, motor)
+
+    @classmethod
+    def params(cls, motor: MotorValues | None = None) -> list[ParamField]:
         """Return the window's settings, at the protocol's values."""
-        return param_fields(cls.defaults())
+        return param_fields(cls.for_motor(motor))
 
     @classmethod
-    def from_params(cls, values: Mapping[str, float]) -> Self:
+    def from_params(
+        cls, values: Mapping[str, float], motor: MotorValues | None = None
+    ) -> Self:
         """Make the test from the window's values; the rest default.
 
         Raises:
             ValueError: If a value is refused, saying why.
         """
-        return cls(with_params(cls.defaults(), values))
+        return cls(with_params(cls.for_motor(motor), values))
 
     def settings_dict(self) -> dict[str, object]:
         """Return the settings, for the run's record."""
         return asdict(self.settings)
+
+    def check_limits(self, limits: SafetyLimits) -> None:
+        """Refuse settings above the motor's limits (decision 030).
+
+        Raises:
+            ValueError: If a current or temperature taken from a safety
+                limit is set above it.
+        """
+        check_motor_limits(self.settings, limits)

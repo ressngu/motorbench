@@ -37,6 +37,7 @@ from motorbench.events import (
 from motorbench.interfaces import DriveState, VoltageSeries
 from motorbench.intervals import t95
 from motorbench.params import (
+    FromMotor,
     check_params,
     param,
 )
@@ -102,7 +103,14 @@ class BackEmfSettings:
     record_s: float = param(
         3.0, label="Recording time", unit="s", low=0.5, high=30.0
     )
-    pole_pairs: int = 15
+    # The motor file's (decision 030; audit F2).
+    pole_pairs: int = param(
+        15,
+        label="Pole pairs",
+        low=1,
+        high=50,
+        motor=FromMotor("pole_pairs"),
+    )
     state_period_s: float = 0.1
     seed: int = param(0, label="Trial order seed", low=0, high=999_999)
 

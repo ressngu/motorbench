@@ -38,6 +38,7 @@ from motorbench.loop_response import (
     PositionLoopTest,
     SpeedLoopTest,
 )
+from motorbench.motors import MotorFile
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Rig, TestProcedure
 from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
@@ -230,6 +231,7 @@ class RunController:
         root: Path,
         limits: SafetyLimits,
         absorber_limits: SafetyLimits | None = None,
+        motor: MotorFile | None = None,
     ) -> None:
         """Create the controller, with no test running.
 
@@ -238,10 +240,13 @@ class RunController:
             limits: The motor's safety limits (decision 006).
             absorber_limits: The absorber's, for tests that use it
                 (decision 007).
+            motor: The motor file the limits came from, which each
+                run names (audit item DAT-4).
         """
         self._root = root
         self._limits = limits
         self._absorber_limits = absorber_limits
+        self._motor = motor
         self._messages: queue.SimpleQueue[Message] = queue.SimpleQueue()
         self._run: Run[Any, Any] | None = None
         self._thread: threading.Thread | None = None
@@ -282,6 +287,7 @@ class RunController:
             limits=self._limits,
             absorber_limits=self._absorber_limits,
             sinks=(_QueueSink(self._messages),),
+            motor=self._motor,
         )
         self._run = run
         self._thread = threading.Thread(

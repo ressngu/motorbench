@@ -28,6 +28,7 @@ from motorbench.events import DriveStates, EventSink, Progress, TrialRow
 from motorbench.interfaces import DriveState
 from motorbench.intervals import t95
 from motorbench.params import (
+    FromMotor,
     check_params,
     param,
 )
@@ -72,9 +73,14 @@ class ThermalSettings:
         state_period_s: Time between drive-state readings.
     """
 
-    # Under the BotWheel's 5 A continuous rating, so I²t never builds.
+    # 70% of the continuous rating, so I²t never builds (decision 030).
     current_a: float = param(
-        3.5, label="Heating current", unit="A", low=0.5, high=5.0
+        3.5,
+        label="Heating current",
+        unit="A",
+        low=0.5,
+        high=50.0,
+        motor=FromMotor("continuous_current_a", scale=0.7),
     )
     # Lee et al. record 65 min; the fit needs a good part of the slow
     # time constant, not equilibrium.
@@ -84,14 +90,15 @@ class ThermalSettings:
     cool_min: int = param(
         30, label="Cooling time", unit="min", low=0, high=240
     )
-    # Below the 100 °C safety limit, so heating ends before a trip.
+    # 10 K below the safety limit, so heating ends before a trip.
     ceiling_c: float = param(
         90.0,
         label="Highest temperature",
         unit="°C",
         low=40.0,
-        high=95.0,
+        high=145.0,
         decimals=0,
+        motor=FromMotor("max_temp_c", offset=-10.0),
     )
     resistance_ohm: float = param(
         0.8,
@@ -100,6 +107,7 @@ class ThermalSettings:
         low=0.01,
         high=10.0,
         decimals=4,
+        motor=FromMotor("phase_resistance_ohm"),
     )
     # The bench's own temperature limit (decision 006).
     rated_c: float = param(
@@ -109,6 +117,7 @@ class ThermalSettings:
         low=60.0,
         high=155.0,
         decimals=0,
+        motor=FromMotor("max_temp_c"),
     )
     # SafeDrive needs a drive call at least every 0.5 s.
     state_period_s: float = 0.25

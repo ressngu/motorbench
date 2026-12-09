@@ -40,6 +40,7 @@ from motorbench.events import (
 from motorbench.interfaces import DriveState, ShortPhases, TorqueSeries
 from motorbench.intervals import t95
 from motorbench.params import (
+    FromMotor,
     check_params,
     param,
 )
@@ -101,8 +102,14 @@ class ShortedDragSettings:
     rest_s: float = param(
         6.0, label="Rest after each point", unit="s", low=0.0, high=60.0
     )
-    # ODrive's published BotWheel value (decision 009).
-    pole_pairs: int = param(15, label="Pole pairs", low=1, high=50)
+    # The motor file's (decision 030).
+    pole_pairs: int = param(
+        15,
+        label="Pole pairs",
+        low=1,
+        high=50,
+        motor=FromMotor("pole_pairs"),
+    )
 
     def __post_init__(self) -> None:
         """Check the settings before anything runs.

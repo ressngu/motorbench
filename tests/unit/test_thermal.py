@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from motorbench.events import DriveStates, ListSink, Progress, TrialRow
+from motorbench.safety import BOTWHEEL_LIMITS
 from motorbench.sim import BOTWHEEL, SimBench
 from motorbench.thermal import (
     HeatRun,
@@ -256,8 +257,12 @@ def test_settings_follow_decision_11() -> None:
         "resistance_ohm",
         "rated_c",
     ]
-    with pytest.raises(ValueError, match="Heating current"):
-        ThermalSettings(current_a=6.0)  # over the continuous rating
+    over = ThermalTest(ThermalSettings(current_a=6.0))  # over the rating
+    with pytest.raises(ValueError, match="Heating current must be at most"):
+        over.check_limits(BOTWHEEL_LIMITS)
+    hot = ThermalTest(ThermalSettings(ceiling_c=105.0, rated_c=110.0))
+    with pytest.raises(ValueError, match="at most 100 °C, the motor's temp"):
+        hot.check_limits(BOTWHEEL_LIMITS)
 
 
 def test_its_datasheet_lines_and_headline() -> None:

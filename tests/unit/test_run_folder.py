@@ -43,9 +43,11 @@ from motorbench.interfaces import (
     TorqueSeries,
     VoltageSeries,
 )
+from motorbench.motors import BOTWHEEL as BOTWHEEL_FILE
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.run_folder import (
+    PACKAGES,
     ROWS_PER_WRITE,
     SWITCH_INTERVAL_S,
     Run,
@@ -53,6 +55,7 @@ from motorbench.run_folder import (
     git_commit,
     latest_calibration,
     record_run,
+    with_measured_kt,
 )
 from motorbench.safety import BOTWHEEL_LIMITS, SafetyLimits, SafetyStopError
 from motorbench.sim import BOTWHEEL, SimBench, SimClock
@@ -606,3 +609,70 @@ def test_a_test_that_doesnt_measure_with_the_cradle_is_left_alone(
         limits=BOTWHEEL_LIMITS,
     )
     assert run.calibration is None
+
+
+def test_a_run_names_its_motor_file_and_package_versions(
+    tmp_path: Path,
+) -> None:
+    # Audit item DAT-4: enough to know exactly what made the run.
+    bench = SimBench(seed=1)
+    _, path = record_run(
+        TorqueConstantTest(QUICK),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+        motor=BOTWHEEL_FILE,
+    )
+    run = read_json(path / "run.json")
+    assert run["motor_file"] == {
+        "name": "ODrive BotWheel",
+        "sha256": BOTWHEEL_FILE.sha256,
+    }
+    packages = run["packages"]
+    assert isinstance(packages, dict)
+    assert set(packages) == set(PACKAGES)
+    assert packages["numpy"] == np.__version__
+
+
+def test_a_setting_above_the_motors_limit_is_refused_before_a_folder(
+    tmp_path: Path,
+) -> None:
+    hot = TorqueConstantTest(
+        replace(QUICK, levels_a=(-6.0, 0.0, 6.0), current_limit_a=6.0)
+    )
+    bench = SimBench(seed=1)
+    with pytest.raises(ValueError, match="at most 5 A"):
+        record_run(
+            hot,
+            bench.rig(),
+            tmp_path,
+            rig_info=bench.describe(),
+            limits=BOTWHEEL_LIMITS,
+        )
+    assert not list(tmp_path.iterdir())
+
+
+def test_the_latest_measured_kt_replaces_the_published_one(
+    tmp_path: Path,
+) -> None:
+    # Decision 030, audit F29: the tests that turn current into torque
+    # start from the torque-constant test's Kt on this rig and motor.
+    bench = SimBench(seed=1)
+    info = bench.describe()
+    assert with_measured_kt(BOTWHEEL_FILE.values, tmp_path, info) == (
+        BOTWHEEL_FILE.values
+    )
+    result, _ = record_run(
+        TorqueConstantTest(QUICK),
+        bench.rig(),
+        tmp_path,
+        rig_info=info,
+        limits=BOTWHEEL_LIMITS,
+    )
+    measured = with_measured_kt(BOTWHEEL_FILE.values, tmp_path, info)
+    assert measured.kt_nm_a == result.kt_nm_a != BOTWHEEL_FILE.values.kt_nm_a
+    other = {**info, "motor": "another motor"}
+    assert with_measured_kt(BOTWHEEL_FILE.values, tmp_path, other) == (
+        BOTWHEEL_FILE.values
+    )
