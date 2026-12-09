@@ -53,6 +53,21 @@ def test_recovers_the_botwheels_cogging(run: Run) -> None:
     assert result.above_band_nm < 0.01 * true_nm  # nothing past the band
 
 
+def test_the_drag_on_the_speed_ripple_is_all_that_reads_low(run: Run) -> None:
+    # Audit F12: the reading is 0.9% low, nearly all from viscous drag
+    # on the speed ripple the cogging makes; adding b times that ripple
+    # back, as phasors, leaves 0.01%.
+    _, result, _ = run
+    true_nm = BOTWHEEL.cogging_amplitude_nm
+    assert result.dominant_amplitude_nm < 0.995 * true_nm
+    ripple = complex(
+        result.speed_ripple_rad_s, result.speed_ripple_quadrature_rad_s
+    )
+    b = BOTWHEEL.viscous_friction_nm_s_rad
+    corrected = abs(result.dominant_amplitude_nm + b * ripple)
+    assert corrected == pytest.approx(true_nm, rel=1e-4)
+
+
 def test_drag_is_the_botwheels_friction_at_1_rpm(run: Run) -> None:
     _, result, _ = run
     friction_nm = BOTWHEEL.coulomb_friction_nm + (

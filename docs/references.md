@@ -2,7 +2,7 @@
 
 Every source the decision records cite, in one list, with what each is cited for and whether this audit checked it (audit item RES-1, December 2026). A decision record keeps its own reference list; this page is the index across them.
 
-**Checked** means the source was opened on the date given and the cited point found in it. **Exists** means the work was found as cited (authors, title, venue) but the cited section was not re-read. **Not re-checked** means this audit did not reach it.
+**Checked** means the source was opened on the date given and the cited point found in it. **Exists** means the work was found as cited (authors, title, venue) but the cited section was not re-read. **Not re-checked** meant this audit had not reached it; since 2026-12-08 no source is left so (audit F22).
 
 ## Papers
 
@@ -16,17 +16,17 @@ Every source the decision records cite, in one list, with what each is cited for
 | Piccoli, M., & Yim, M. (2016). Anticogging: torque ripple suppression, modeling, and parameter selection. *The International Journal of Robotics Research*, 35(1–3), 148–160. https://doi.org/10.1177/0278364915599045 | 008 | Waveforms in both directions; friction in the ripple model | Exists 2026-12-07 |
 | Leitner, S., Krenn, G., Gruebler, H., & Muetze, A. (2020). Rheometer-based cogging and hysteresis torque and iron loss determination of sub-fractional horsepower motors. *IEEE Transactions on Industry Applications*. https://doi.org/10.1109/TIA.2020.2990876 | 008 | Cogging as the mean of the two directions, hysteresis as half the difference | Checked 2026-12-07 in the Anton Paar summary (both equations). The DOI was found; the volume and pages decision 008 gives, 56(4), 3679–3690, were not confirmed |
 | Taran, N., Rallabandi, V., Ionel, D. M., Zhou, P., Thiele, M., & Heins, G. (2019). A systematic study on the effects of dimensional and materials tolerances on permanent magnet synchronous machines based on the IEEE Std 1812. *IEEE Transactions on Industry Applications*, 55(2), 1360–1371. | 008 | IEEE 1812's cogging test; eccentricity as sidebands | Exists 2026-12-07 (decision 008 omits the pages) |
-| Rallabandi, V., Taran, N., Ionel, D. M., & Zhou, P. (2017). Inductance testing according to the new IEEE Std 1812: application and possible extensions for IPM machines. *IEEE ECCE*. | 007 | IEEE 1812's open-circuit test | Not re-checked |
+| Rallabandi, V., Taran, N., Ionel, D. M., & Zhou, P. (2017). Inductance testing according to the new IEEE Std 1812: application and possible extensions for IPM machines. *IEEE ECCE*. | 007 | IEEE 1812's open-circuit test | Checked 2026-12-08 (Sec. II: a drive motor brings the machine to speed and the open-circuit voltage is measured, per IEEE 1812; ECCE 2017, 4302–4308) |
 | Ellis, G., & Lorenz, R. D. (1999). Comparison of motion control loops for industrial applications. *Conference Record of the 1999 IEEE Industry Applications Conference*, vol. 4, 2599–2605. | 015 | Dynamic stiffness, Eq. 9 | Checked 2026-12-07 (Eq. 9, the dynamic stiffness of a PI speed loop) |
-| Armstrong-Hélouvry, B., Dupont, P., & Canudas de Wit, C. (1994). A survey of models, analysis tools and compensation methods for the control of machines with friction. *Automatica*, 30(7), 1083–1138. | 013 | The Stribeck region near standstill | Not re-checked |
-| Welch, P. D. (1967). The use of fast Fourier transform for the estimation of power spectra. *IEEE Transactions on Audio and Electroacoustics*, 15(2), 70–73. | 022 | Averaged spectra | Not re-checked |
-| Braun, S. (1975). The extraction of periodic waveforms by time domain averaging. *Acustica*, 32(2). | 008 | Averaging in angle | Not re-checked |
+| Armstrong-Hélouvry, B., Dupont, P., & Canudas de Wit, C. (1994). A survey of models, analysis tools and compensation methods for the control of machines with friction. *Automatica*, 30(7), 1083–1138. | 013 | The Stribeck region near standstill | Exists 2026-12-08 (Automatica 30(7), 1083–1138, doi:10.1016/0005-1098(94)90209-7; the section not re-read) |
+| Welch, P. D. (1967). The use of fast Fourier transform for the estimation of power spectra. *IEEE Transactions on Audio and Electroacoustics*, 15(2), 70–73. | 022 | Averaged spectra | Checked 2026-12-08 (sectioning the record and averaging modified periodograms; 15(2), 70–73, doi:10.1109/TAU.1967.1161901) |
+| Braun, S. (1975). The extraction of periodic waveforms by time domain averaging. *Acustica*, 32(2). | 008 | Averaging in angle | Checked 2026-12-08 (coherent averaging of a periodically repeating signal, analysed as a comb filter; Acustica 32(2)) |
 
 ## Standards, metrology guides and handbooks
 
 | Source | Cited in | For | Status |
 | --- | --- | --- | --- |
-| JCGM 100:2008, *Guide to the expression of uncertainty in measurement* (GUM). | 017–019, 027 | 5.1.6, relative uncertainty of a product of powers; 5.1.2 and Annex G; 4.3.7, a rectangular distribution's u = a/√3; G.4.1, effective degrees of freedom truncated to the next lower integer (Note 1); G.4.3, ν → ∞ for a Type B term treated as exactly known | The 5.1.6 form checked 2026-12-07 against NIST's summary of the GUM (uc,r² = Σ pᵢ² ur²(xᵢ)); 4.3.7, G.4.1 Note 1 and G.4.3 checked 2026-12-07 against the GUM's text on iso.org |
+| JCGM 100:2008, *Guide to the expression of uncertainty in measurement* (GUM). | 009 (added 2026-12-08), 017–019, 027 | 5.1.6, relative uncertainty of a product of powers; 5.1.2 and Annex G; 4.3.7, a rectangular distribution's u = a/√3; G.4.1, effective degrees of freedom truncated to the next lower integer (Note 1); G.4.3, ν → ∞ for a Type B term treated as exactly known; 5.2.2, Eq. 13, the combined variance with correlated inputs | The 5.1.6 form checked 2026-12-07 against NIST's summary of the GUM (uc,r² = Σ pᵢ² ur²(xᵢ)); 4.3.7, G.4.1 Note 1 and G.4.3 checked 2026-12-07 against the GUM's text on iso.org; 5.2.2 (Eqs. 13 to 16) checked 2026-12-08 in BIPM's JCGM 100:2008 |
 | ISO 13528:2015, *Statistical methods for use in proficiency testing by interlaboratory comparison*, §9.7. | 009, 019, 021 | E_n numbers | Checked 2026-12-07 through NIST's Dataplot ENSCORE page: E_n uses expanded uncertainties, critical value 1 |
 | NIST (2019). GLP 9, *Rounding expanded uncertainties and calibration values*. NISTIR 6969-2019. | 009 | Two significant figures | Checked 2026-12-07 |
 | EURAMET (2007). *Guidelines on the calibration of static torque measuring devices*, cg-14 v.01. | 016, 018, 019 | Calibration procedure (4.4), fit through zero (4.4.6.7), uncertainty (5) | Checked 2026-12-07 |
@@ -35,34 +35,34 @@ Every source the decision records cite, in one list, with what each is cited for
 | OIML R 111-1 (2004). *Weights of classes E1 … M3*, Table 1. | 018 | Class M1: 50 mg in 1 kg | Checked 2026-12-07 |
 | National Bureau of Standards (1966). *Copper Wire Tables*, Handbook 100. | 006, 011 | 0.00393 /K at 20 °C | Checked 2026-12-07 (p. 4, §1.1(b)) |
 | IEC 60050-411, IEV 411-51-08, thermal equilibrium. | 011 | Rises varying by no more than 2 K per hour | Checked 2026-12-07 |
-| IEEE Std 1812, *Guide for Testing Permanent Magnet Machines* (2014; revised 2023). | 007, 008, 011 | Open-circuit and cogging tests, through Rallabandi et al. and Taran et al. | Not re-checked (paywalled; cited through the papers) |
-| ISO 13850 and IEC 60204-1 (stop categories, through Schneider Electric's summary). | 006 | Emergency stop; stop category 0 | Not re-checked |
+| IEEE Std 1812, *Guide for Testing Permanent Magnet Machines* (2014; revised 2023). | 007, 008, 011 | Open-circuit and cogging tests, through Rallabandi et al. and Taran et al. | Exists 2026-12-08: 1812-2014 was a trial-use guide (doi:10.1109/IEEESTD.2015.7047988), superseded by 1812-2023. Its clauses not read (paywalled); cited through the papers |
+| ISO 13850 and IEC 60204-1 (stop categories, through Schneider Electric's summary). | 006 | Emergency stop; stop category 0 | Checked 2026-12-08 through Schneider Electric's FAQ (stop category 0: immediate removal of power to the actuators) |
 
 ## Books
 
 | Source | Cited in | For | Status |
 | --- | --- | --- | --- |
 | Åström, K. J., & Murray, R. M. (2008). *Feedback Systems*. Princeton University Press. | 012, 023, `loop_response.py` | 5.3, rise time, overshoot and settling; 9.3, stability margins | Checked 2026-12-07 (section titles in the contents) |
-| Bendat, J. S., & Piersol, A. G. (2010). *Random Data* (4th ed.). Wiley. | 022 | Ch. 6, the H1 estimate and coherence | Not re-checked |
-| Pintelon, R., & Schoukens, J. (2012). *System Identification: A Frequency Domain Approach* (2nd ed.). Wiley–IEEE. | 012 | 5.2.2, stepped sine against broadband | Not re-checked |
-| Incropera, F. P., et al. *Fundamentals of Heat and Mass Transfer*. | 006 | Table A.1, specific heats | Not re-checked |
-| Gamma, E., Helm, R., Johnson, R., & Vlissides, J. (1994). *Design Patterns*. | 006 | Decorator | Not re-checked |
+| Bendat, J. S., & Piersol, A. G. (2010). *Random Data* (4th ed.). Wiley. | 022 | Ch. 6, the H1 estimate and coherence | Checked 2026-12-08 (contents: Ch. 6, single-input/output relationships, 6.1.2 ordinary coherence functions, 6.1.4 optimum frequency response functions) |
+| Pintelon, R., & Schoukens, J. (2012). *System Identification: A Frequency Domain Approach* (2nd ed.). Wiley–IEEE. | 012 | 5.2.2, stepped sine against broadband | Exists 2026-12-08 (2nd ed., Wiley–IEEE Press, 2012; Ch. 5 is *Design of Excitation Signals*, but the subsection number decision 012 gives, 5.2.2, was not confirmed: cite Ch. 5) |
+| Incropera, F. P., et al. *Fundamentals of Heat and Mass Transfer*. | 006 | Table A.1, specific heats | Checked 2026-12-08 (Table A.1, selected metallic solids: pure copper, 385 J/kg·K at 300 K) |
+| Gamma, E., Helm, R., Johnson, R., & Vlissides, J. (1994). *Design Patterns*. | 006 | Decorator | Checked 2026-12-08 (Decorator, p. 175: attach responsibilities to an object dynamically) |
 
 ## Manufacturers' documents
 
 | Source | Cited in | For | Status |
 | --- | --- | --- | --- |
 | ODrive Robotics. ODrive Motors, BotWheel table. | 006, 009, 024, 025, `botwheel.toml` | Published values; Kv line-to-line, current in phase amplitude | Checked 2026-12-07 |
-| ODrive Robotics. API reference, CAN protocol, hardware configuration, motor parameters, control, component selection, S1 datasheet. | 002, 004, 006, 007, 011–013, 015–017, 023 | Interfaces, limits, conventions | `current_control_bandwidth` checked 2026-12-07; the rest not re-checked |
+| ODrive Robotics. API reference, CAN protocol, hardware configuration, motor parameters, control, component selection, S1 datasheet. | 002, 004, 006, 007, 011–013, 015–017, 023 | Interfaces, limits, conventions | Checked 2026-12-08: `current_control_bandwidth` (2026-12-07); the CAN protocol's defaults (Get_Encoder_Estimates every 10 ms; Get_Iq and Get_Bus_Voltage_Current off); motor calibration (`phase_resistance` is phase-to-neutral; calibration current about 50% of continuous). The rest not re-checked |
 | Bojoi, R., & Armando, E. *Getting the back-EMF voltage constant of permanent magnet motors with just one lap wrist using GEN3i data recorder*. HBM. | 001, 007 | The conventional no-load test; the fundamental only | Checked 2026-12-07 ("must correspond only to the fundamental components") |
 | maxon motor (2009). *maxon DC motor and maxon EC motor: key information*. | 020 | Rated working point, p. 37 | Checked 2026-12-07 |
 | Mayo, S. *Practical understanding of key accelerometer specifications*. Endevco TP 328. | 022 | A ±10% band as a common sensor specification | Checked 2026-12-07 ("typical bands being ±10%, ±1 dB and ±3 dB") |
 | Microchip. AN2590, Sec. 1.7, Space Vector Modulation. | 016 | V_bus / √3 | Checked 2026-12-07: the phase voltage stays sinusoidal up to V_bus / √3, the linear range's limit |
-| Roboteq. Calculating the motor dynamic braking 3-phase short current. | 016, 021 | Shorted-phase current and drag | Not re-checked |
-| Yokogawa. Measuring back EMF; How to make successful harmonic measurements. | 007 | Ke from the fundamental; whole-period windows | Not re-checked |
-| Magtrol CTS 100; FUTEK cogging application page. | 008 | Industry cogging practice | Not re-checked |
-| Digilent Analog Discovery 3 specifications; Allegro ACS724 datasheet; StepperOnline DSY80-750L2B2M17S datasheet. | 007, 014, 016, 023, `sim.py` | Instrument and absorber figures | Not re-checked |
-| Crumlish (2024), Copley Controls, I²t protection; maxon, I²t protection (EPOS4). | 006 | I²t limits | Not re-checked |
+| Roboteq. Calculating the motor dynamic braking 3-phase short current. | 016, 021 | Shorted-phase current and drag | Checked 2026-12-08 (the short current is the back-EMF over the motor's impedance) |
+| Yokogawa. Measuring back EMF; How to make successful harmonic measurements. | 007 | Ke from the fundamental; whole-period windows | Exists 2026-12-08 (both application notes found; the cited points not re-read) |
+| Magtrol CTS 100; FUTEK cogging application page. | 008 | Industry cogging practice | Checked 2026-12-08 (Magtrol: 1 to 10 rpm, CW and CCW, peak to peak, FFT, 5,000-pulse encoder; FUTEK: a rotary torque sensor with an encoder for cogging) |
+| Digilent Analog Discovery 3 specifications; Allegro ACS724 datasheet; StepperOnline DSY80-750L2B2M17S datasheet. | 007, 014, 016, 023, `sim.py` | Instrument and absorber figures | Checked 2026-12-08 (AD3: 14 bits, ±25 V range, 3.36 mV resolution, ±50 V DC protection, 32,768 samples a channel; ACS724: 120 kHz bandwidth, 4 µs response; DSY series: 750 W, 24–70 V, 2.39 N·m at 3000 rpm, 17-bit; the absorber's other figures not re-read) |
+| Crumlish (2024), Copley Controls, I²t protection; maxon, I²t protection (EPOS4). | 006 | I²t limits | Checked 2026-12-08 (Machine Design, May 28, 2024: the I²t limit from the peak and continuous limits and the peak's duration; maxon points to EPOS4's Sec. 3.11.2) |
 
 ## Course material
 

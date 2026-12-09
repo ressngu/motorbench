@@ -199,6 +199,14 @@ class CoggingResult:
             the cogging lies above the cradle's band at this speed,
             and the test should run slower.
         speed_rpm: Mean speed of the passes, from the encoder.
+        speed_ripple_rad_s: The shaft speed's ripple at the dominant
+            order, averaged over the two directions like the torque:
+            its part in phase with the cogging. Viscous drag on it
+            reads as cogging less b times it (audit F12).
+        speed_ripple_ci95_rad_s: Half-width of its 95% interval, from
+            the trials.
+        speed_ripple_quadrature_rad_s: Its part a quarter period out
+            of phase.
     """
 
     angle_deg: NDArray[np.float64]
@@ -217,6 +225,9 @@ class CoggingResult:
     above_band_order: int
     above_band_nm: float
     speed_rpm: float
+    speed_ripple_rad_s: float
+    speed_ripple_ci95_rad_s: float
+    speed_ripple_quadrature_rad_s: float
 
 
 class CoggingTest(
@@ -386,6 +397,11 @@ class CoggingTest(
             "above_band_order": float(result.above_band_order),
             "above_band_nm": result.above_band_nm,
             "speed_rpm": result.speed_rpm,
+            "speed_ripple_rad_s": result.speed_ripple_rad_s,
+            "speed_ripple_ci95_rad_s": result.speed_ripple_ci95_rad_s,
+            "speed_ripple_quadrature_rad_s": (
+                result.speed_ripple_quadrature_rad_s
+            ),
         }
 
     @classmethod
@@ -473,6 +489,31 @@ def angle_profile(record: Pass, revolutions: int) -> NDArray[np.float64]:
         ValueError: If an angle bin has no samples: the pass is short
             of whole revolutions, or the encoder is too coarse.
     """
+    return binned(record, revolutions, record.torque.torque_nm)
+
+
+def speed_profile(record: Pass, revolutions: int) -> NDArray[np.float64]:
+    """Return a pass's mean shaft speed in each angle bin.
+
+    The speed is the encoder's angle differentiated over its own
+    samples, then taken at the torque's timestamps and binned as the
+    torque is. One count per sample or less makes each sample coarse,
+    but the bins average it, and the cogging order averages the bins.
+    """
+    t_s, angle_rad = record.angle.t_s, record.angle.angle_rad
+    speed_rad_s = np.gradient(angle_rad, t_s)
+    at_torque = np.interp(record.torque.t_s, t_s, speed_rad_s)
+    return binned(record, revolutions, at_torque)
+
+
+def binned(
+    record: Pass, revolutions: int, values: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Return the mean by angle bin of values at the torque's times.
+
+    Raises:
+        ValueError: If an angle bin has no samples.
+    """
     angle_rad = np.interp(
         record.torque.t_s, record.angle.t_s, record.angle.angle_rad
     )
@@ -486,9 +527,7 @@ def angle_profile(record: Pass, revolutions: int) -> NDArray[np.float64]:
             "An angle bin has no samples: record whole revolutions, with"
             f" an encoder of at least {ANGLE_BINS} counts."
         )
-    sums = np.bincount(
-        index, weights=record.torque.torque_nm[keep], minlength=ANGLE_BINS
-    )
+    sums = np.bincount(index, weights=values[keep], minlength=ANGLE_BINS)
     return sums / counts
 
 
@@ -506,6 +545,11 @@ def order_amplitudes(profile: NDArray[np.float64]) -> NDArray[np.float64]:
     amplitude = 2.0 * np.abs(np.fft.rfft(profile)) / profile.size
     amplitude[0] /= 2.0
     return amplitude
+
+
+def order_phasor(profile: NDArray[np.float64], order: int) -> complex:
+    """Return one order's amplitude (peak) and phase, as a phasor."""
+    return complex(2.0 * np.fft.rfft(profile)[order] / profile.size)
 
 
 def pass_speed_rpm(record: Pass) -> float:
@@ -538,21 +582,32 @@ def analyze_cogging(
     """Average the passes by angle, then split cogging from drag.
 
     The dominant order's interval uses each trial's average of its two
-    passes, with Student's t on n - 1 degrees of freedom.
+    passes, with Student's t on n - 1 degrees of freedom; so does the
+    speed ripple's, each trial's ripple projected on the cogging's
+    phase over all trials (audit F12).
     """
     max_order = settings.max_order
     profiles = [angle_profile(p, settings.revolutions) for p in passes]
+    speeds = [speed_profile(p, settings.revolutions) for p in passes]
 
     def mean_profile(
-        direction: int, trial: int | None = None
+        direction: int,
+        trial: int | None = None,
+        of: Sequence[NDArray[np.float64]] = profiles,
     ) -> NDArray[np.float64]:
         """Average the profiles of one direction (and trial)."""
         chosen = [
             profile
-            for p, profile in zip(passes, profiles, strict=True)
+            for p, profile in zip(passes, of, strict=True)
             if p.direction == direction and (trial is None or p.trial == trial)
         ]
         return np.mean(chosen, axis=0)
+
+    def both_ways(
+        trial: int | None, of: Sequence[NDArray[np.float64]]
+    ) -> NDArray[np.float64]:
+        """Average the two directions, as the cogging is."""
+        return (mean_profile(1, trial, of) + mean_profile(-1, trial, of)) / 2.0
 
     forward = mean_profile(1)
     reverse = mean_profile(-1)
@@ -574,6 +629,15 @@ def analyze_cogging(
         ]
     )
     _, ci95 = mean_ci(per_trial.tolist()) or (math.nan, math.nan)
+    # The speed ripple at the dominant order, on the cogging's phase.
+    unit = order_phasor(average, dominant)
+    unit /= abs(unit)
+    ripple = order_phasor(both_ways(None, speeds), dominant) / unit
+    per_trial_ripple = [
+        (order_phasor(both_ways(t, speeds), dominant) / unit).real
+        for t in trials
+    ]
+    _, ripple_ci95 = mean_ci(per_trial_ripple) or (math.nan, math.nan)
     return CoggingResult(
         angle_deg=(np.arange(ANGLE_BINS) + 0.5) * 360.0 / ANGLE_BINS,
         cogging_nm=cogging,
@@ -591,6 +655,9 @@ def analyze_cogging(
         above_band_order=max_order + 1 + int(np.argmax(above)),
         above_band_nm=float(above.max()),
         speed_rpm=float(np.mean([abs(pass_speed_rpm(p)) for p in passes])),
+        speed_ripple_rad_s=ripple.real,
+        speed_ripple_ci95_rad_s=ripple_ci95,
+        speed_ripple_quadrature_rad_s=ripple.imag,
     )
 
 

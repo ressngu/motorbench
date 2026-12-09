@@ -99,6 +99,8 @@ class LoopPlan:
         amplitude: The sine's amplitude.
         frequencies_hz: The test frequencies, in order.
         trials: Number of trials.
+        outside_delay_ms: Delay between the command and the reading
+            that lies outside the loop, taken out before the margins.
         hold_s: How long the step is held.
         load_nm: Torque the absorber holds against the step, or 0 for
             none (decision 014).
@@ -107,6 +109,8 @@ class LoopPlan:
         load_hold_s: How long the step is held again once the load is
             on, to see the loop recover; 0 for no such hold.
         rest_s: How long each trial holds its start before the step.
+        outside_delay_s: Delay outside the loop, taken out of the
+            response before the margins (audit F11).
     """
 
     step: float
@@ -119,6 +123,7 @@ class LoopPlan:
     load_on_s: float = math.inf
     load_hold_s: float = 0.0
     rest_s: float = REST_S
+    outside_delay_s: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -134,6 +139,8 @@ class SpeedLoopSettings:
         high_hz: Highest test frequency.
         points: Number of test frequencies, spaced on a log scale.
         trials: Number of trials.
+        outside_delay_ms: Delay between the command and the reading
+            that lies outside the loop, taken out before the margins.
     """
 
     # About 40% of the BotWheel's no-load speed at 36 V, so the current
@@ -159,6 +166,11 @@ class SpeedLoopSettings:
     points: int = param(20, label="Frequencies", low=5, high=50)
     # Lee et al. repeat each test five times.
     trials: int = param(5, label="Trials", low=2, high=10)
+    # The simulator has none; on the rig, the command's CAN latency and
+    # the drive's speed filter (audit F11, decision 012's note).
+    outside_delay_ms: float = param(
+        0.0, label="Delay outside the loop", unit="ms", low=0.0, high=20.0
+    )
 
     def __post_init__(self) -> None:
         """Check the settings before anything runs.
@@ -196,6 +208,8 @@ class PositionLoopSettings:
         high_hz: Highest test frequency.
         points: Number of test frequencies, spaced on a log scale.
         trials: Number of trials.
+        outside_delay_ms: Delay between the command and the reading
+            that lies outside the loop, taken out before the margins.
     """
 
     # Torres et al. step π rad; Lee et al. step 180°, 360° and 720°.
@@ -215,6 +229,11 @@ class PositionLoopSettings:
     )
     points: int = param(20, label="Frequencies", low=5, high=50)
     trials: int = param(5, label="Trials", low=2, high=10)
+    # The simulator has none; on the rig, the command's CAN latency and
+    # the drive's speed filter (audit F11, decision 012's note).
+    outside_delay_ms: float = param(
+        0.0, label="Delay outside the loop", unit="ms", low=0.0, high=20.0
+    )
 
     def __post_init__(self) -> None:
         """Check the settings before anything runs.
@@ -278,6 +297,8 @@ class LoadedSpeedLoopSettings:
         high_hz: Highest test frequency.
         points: Number of test frequencies, spaced on a log scale.
         trials: Number of trials.
+        outside_delay_ms: Delay between the command and the reading
+            that lies outside the loop, taken out before the margins.
     """
 
     step_rpm: float = param(
@@ -300,6 +321,11 @@ class LoadedSpeedLoopSettings:
     )
     points: int = param(20, label="Frequencies", low=5, high=50)
     trials: int = param(5, label="Trials", low=2, high=10)
+    # The simulator has none; on the rig, the command's CAN latency and
+    # the drive's speed filter (audit F11, decision 012's note).
+    outside_delay_ms: float = param(
+        0.0, label="Delay outside the loop", unit="ms", low=0.0, high=20.0
+    )
 
     def __post_init__(self) -> None:
         """Check the settings before anything runs.
@@ -325,6 +351,8 @@ class LoadedPositionLoopSettings:
         high_hz: Highest test frequency.
         points: Number of test frequencies, spaced on a log scale.
         trials: Number of trials.
+        outside_delay_ms: Delay between the command and the reading
+            that lies outside the loop, taken out before the margins.
     """
 
     step_deg: float = param(
@@ -346,6 +374,11 @@ class LoadedPositionLoopSettings:
     )
     points: int = param(20, label="Frequencies", low=5, high=50)
     trials: int = param(5, label="Trials", low=2, high=10)
+    # The simulator has none; on the rig, the command's CAN latency and
+    # the drive's speed filter (audit F11, decision 012's note).
+    outside_delay_ms: float = param(
+        0.0, label="Delay outside the loop", unit="ms", low=0.0, high=20.0
+    )
 
     def __post_init__(self) -> None:
         """Check the settings before anything runs.
@@ -396,10 +429,13 @@ class LoopRun:
     Attributes:
         trials: The trials, in order.
         field: The ``DriveState`` field the loop controls.
+        outside_delay_s: Delay outside the loop, to take out before
+            the margins.
     """
 
     trials: tuple[LoopTrial, ...]
     field: str
+    outside_delay_s: float = 0.0
 
 
 @dataclass(frozen=True, eq=False)
@@ -575,7 +611,7 @@ class LoopResponseTest[SettingsT: DataclassInstance](
             PERIOD_S,
             unloaded,
         )
-        return LoopRun(trials, self.field)
+        return LoopRun(trials, self.field, plan.outside_delay_s)
 
     def _trial(
         self,
@@ -684,6 +720,7 @@ class LoopResponseTest[SettingsT: DataclassInstance](
         plan = self.plan()
         out["sine_amplitude"] = plan.amplitude * self.scale
         out["step_size"] = plan.step * self.scale
+        out["outside_delay_ms"] = plan.outside_delay_s * 1000.0
         if plan.load_nm > 0.0:
             out["load_nm"] = plan.load_nm
         return out
@@ -698,21 +735,26 @@ class LoopResponseTest[SettingsT: DataclassInstance](
         friction they change the results (F18); runs from before that
         keep their labels.
         """
-        sines = steps = ""
+        sines = steps = removed = ""
         dip, recovery = "dip as the load comes on", "recovery from the load"
         if "sine_amplitude" in summary:
             amplitude = f"{summary['sine_amplitude']:g}"
             step = f"{summary['step_size']:g}"
             sines = f", ±{with_unit(amplitude, cls.unit)} sines"
             steps = f", {with_unit(step, cls.unit)} step"
+        if summary.get("outside_delay_ms", 0.0) > 0.0:
+            removed = (
+                f", {summary['outside_delay_ms']:g} ms outside the loop"
+                " taken out"
+            )
         if "load_nm" in summary:
             load = f"{summary['load_nm']:g} N·m load"
             dip = f"dip as a {load} comes on"
             recovery = f"recovery from the {load}"
         rows = [
             ("bandwidth", "hz", f"bandwidth (-3 dB){sines}", "Hz"),
-            ("phase_margin", "deg", f"phase margin{sines}", "°"),
-            ("gain_margin", "db", f"gain margin{sines}", "dB"),
+            ("phase_margin", "deg", f"phase margin{sines}{removed}", "°"),
+            ("gain_margin", "db", f"gain margin{sines}{removed}", "dB"),
             ("rise_time", "s", f"step rise time (10% to 90%){steps}", "s"),
             ("overshoot", "pct", f"step overshoot{steps}", "%"),
             ("load_dip", cls.si_unit, dip, ""),
@@ -796,6 +838,7 @@ class SpeedLoopTest(LoopResponseTest[SpeedLoopSettings]):
                 log_frequencies(s.low_hz, s.high_hz, s.points)
             ),
             trials=s.trials,
+            outside_delay_s=s.outside_delay_ms / 1000.0,
             hold_s=s.hold_s,
         )
 
@@ -840,6 +883,7 @@ class PositionLoopTest(LoopResponseTest[PositionLoopSettings]):
                 log_frequencies(s.low_hz, s.high_hz, s.points)
             ),
             trials=s.trials,
+            outside_delay_s=s.outside_delay_ms / 1000.0,
             hold_s=s.hold_s,
         )
 
@@ -888,6 +932,7 @@ class LoadedSpeedLoopTest(LoopResponseTest[LoadedSpeedLoopSettings]):
                 log_frequencies(s.low_hz, s.high_hz, s.points)
             ),
             trials=s.trials,
+            outside_delay_s=s.outside_delay_ms / 1000.0,
             hold_s=s.hold_s,
             load_nm=s.load_nm,
             load_on_s=REST_S + s.hold_s,
@@ -939,6 +984,7 @@ class LoadedPositionLoopTest(LoopResponseTest[LoadedPositionLoopSettings]):
                 log_frequencies(s.low_hz, s.high_hz, s.points)
             ),
             trials=s.trials,
+            outside_delay_s=s.outside_delay_ms / 1000.0,
             hold_s=s.hold_s,
             load_nm=s.load_nm,
             load_on_s=POSITION_LOAD_ON_S,
@@ -968,7 +1014,15 @@ def _load(plan: LoopPlan, elapsed_s: float) -> Callable[[float], float] | None:
 
 
 def analyze_loop(run: LoopRun) -> LoopResult:
-    """Find each trial's frequency response, margins and step."""
+    """Find each trial's frequency response, margins and step.
+
+    A delay outside the loop, between the command and the reading,
+    lags T's phase without changing its gain. It leaves the bandwidth
+    alone but would bias L = T / (1 - T): on the simulated speed loop,
+    2 ms takes the phase margin from 75.5° to 70.1° and makes up a
+    20 dB gain margin. So it is taken out of T before the margins
+    (audit F11).
+    """
     frequencies = np.array([f for f, _ in run.trials[0].sines])
     fits = [
         [response(record, f, run.field) for f, record in trial.sines]
@@ -978,6 +1032,7 @@ def analyze_loop(run: LoopRun) -> LoopResult:
     r2 = np.array([[fit for _, fit in row] for row in fits])
     kept = (r2 >= MIN_FIT_R2).all(axis=0)
     f_kept = frequencies[kept]
+    undelayed = t * np.exp(2j * math.pi * frequencies * run.outside_delay_s)
     return LoopResult(
         frequencies_hz=frequencies,
         response=t,
@@ -987,7 +1042,7 @@ def analyze_loop(run: LoopRun) -> LoopResult:
             bandwidth_hz(f_kept, 20.0 * np.log10(np.abs(row[kept])))
             for row in t
         ),
-        margins=tuple(margins(f_kept, row[kept]) for row in t),
+        margins=tuple(margins(f_kept, row[kept]) for row in undelayed),
         steps=tuple(step_response(trial, run.field) for trial in run.trials),
         loads=tuple(
             load_response(trial, run.field)

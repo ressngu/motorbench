@@ -79,6 +79,7 @@ Two constraints shape the answers:
   - The peak-to-peak value reads 2.5% high, from noise. More revolutions or trials lower it.
 
   On the rig, a stiffer absorber speed loop shrinks the swing and the viscous error with it.
+- (Added 2026-12-08: audit F12. The test now also records the shaft's speed ripple at the dominant order, in phase with the cogging and in quadrature with it, from the encoder's angle differentiated and binned as the torque is. The cradle reads the cogging less b times that ripple, so the datasheet adds it back, with b from the inertia and friction test, in a section of its own; the summary keeps the amplitude as read. On the simulator the ripple is 0.0871 rad/s, 83% of the 1 rpm speed, and the amplitude goes from 0.024782 to 0.025000 N·m. The bins take off 0.07 to 0.09%, not the 0.2% above: that figure holds for an even speed, and with the speed swinging, each bin's samples crowd toward its slower side. This run's noise happens to add about as much, inside the interval.)
 - Hardware phase:
   - The shaft encoder needs at least 8,192 counts per revolution, so every bin gets samples; 14 bits gives two counts per bin. The hub reads it in the same frame as the load cells.
   - At 1 kHz, a sample must move less than a bin, which limits the speed to about 5 rpm.
