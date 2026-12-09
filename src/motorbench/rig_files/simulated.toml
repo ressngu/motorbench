@@ -1,0 +1,44 @@
+# Rig file (decision 031): the simulated bench, set up as the rig plan
+# sets up the BotWheel's rig.
+# AI usage: drafted with Claude; reviewed and edited by me.
+
+name = "Simulated bench"
+
+# The cradle as calibrated: a calibration applies only to runs on the
+# same arm and load cells (audit F1).
+[cradle]
+# The rig plan's arm positions are 50, 150 and 300 mm. At 50 mm the
+# 200 N cells give about ±10 N·m, less than the current step's 15 A
+# needs (14 N·m), so the simulated cradle is on the 150 mm arm.
+arm_mm = 150.0
+load_cells = "200 N pair (simulated)"
+# The rig plan's ±30 N·m for 200 N cells at 150 mm.
+full_scale_nm = 30.0
+# Recalibrate at least monthly, and whenever the arm or cells change.
+recalibrate_days = 30.0
+
+# The bus the drives share, which bounds every drive's bus window.
+[supply]
+# 36 V supply; the brake resistor works from 38 V to 42 V (decision 006).
+min_bus_v = 32.0
+max_bus_v = 40.0
+
+[absorber]
+name = "StepperOnline DSY80-750L2B2M17S, module A (simulated)"
+
+# What the safety layer holds the absorber to (decision 007).
+[absorber.limits]
+# The 750 W servo's datasheet: 18.5 A rms rated and 7.17 N·m peak at
+# 0.129 N·m/A rms, as peak phase current. Assumed: 3 s at peak, as for
+# the motor.
+peak_current_a = 78.6
+continuous_current_a = 26.2
+peak_time_s = 3.0
+# Class F insulation allows 155 °C; the motor's margin is kept.
+max_temp_c = 100.0
+# The shaft's limit: the absorber turns the motor under test.
+max_speed_rad_s = 30.0
+# The same 36 V bus as the motor.
+min_bus_v = 32.0
+max_bus_v = 40.0
+max_call_gap_s = 0.5

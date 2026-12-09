@@ -98,6 +98,9 @@ classDiagram
     class CalibratedTorqueSensor {
         +calibration : CradleCalibration
     }
+    class GuardedTorqueSensor {
+        +limit_nm : float
+    }
     class CradleCalibration {
         +correct(torque_nm) ndarray
     }
@@ -114,6 +117,8 @@ classDiagram
     MotorDrive <|-- SafeDrive
     TorqueSensor <|-- SimTorqueSensor
     TorqueSensor <|-- CalibratedTorqueSensor
+    TorqueSensor <|-- GuardedTorqueSensor
+    GuardedTorqueSensor o-- "1" TorqueSensor : stops at 90% of full scale
     VoltageSensor <|-- SimVoltageSensor
     ShaftEncoder <|-- SimShaftEncoder
     Clock <|-- SimClock
@@ -461,7 +466,7 @@ Each test's module builds on the shared modules below and never imports another 
 - Only `app.py` chooses the simulator, so the tests and analyses run unchanged on the rig.
 - `sim.py` builds only on the device interfaces and `procedure.py`. If it shared code with an analysis, the two could agree by construction, and the software-in-the-loop tests would prove nothing.
 
-No shared module imports a test's module, except `controller.py`, which lists the tests, and `run_folder.py`, which applies the cradle's calibration from `calibration.py` (audit finding F23).
+No shared module imports a test's module, except `controller.py`, which lists the tests. The cradle's calibration, which the run folder applies, lives in `cradle.py` (audit finding F23).
 
 | Module | What it holds |
 | --- | --- |
@@ -476,7 +481,8 @@ No shared module imports a test's module, except `controller.py`, which lists th
 | `torque_constant.py`, `phase.py`, `back_emf.py`, `cogging.py`, `thermal.py` | One test each: its settings, protocol, analysis and plot |
 | `loop_response.py` | The speed-loop and position-loop tests, free and under load: their settings, protocol, analysis and plot |
 | `inertia_friction.py` | The inertia and friction test: its settings, protocol, analysis and plot |
-| `calibration.py` | The cradle calibration: its settings, protocol, analysis and plot; `CradleCalibration`, what a saved one found; and `CalibratedTorqueSensor`, which applies it (decision 019) |
+| `calibration.py` | The cradle calibration: its settings, protocol, analysis and plot |
+| `cradle.py` | The cradle in use: `CradleCalibration`, what a saved calibration found; `CalibratedTorqueSensor`, which applies it (decision 019); and `GuardedTorqueSensor`, which stops a run at 90% of the load cells' full scale (decision 031) |
 | `disturbance.py` | The disturbance rejection test: its settings, protocol, analysis and plot |
 | `efficiency_map.py` | The efficiency map and envelope: its settings, protocol, analysis and plot (decision 020) |
 | `shorted_drag.py` | The drag with the phases shorted: its settings, protocol, analysis and plot (decision 021) |
@@ -486,6 +492,7 @@ No shared module imports a test's module, except `controller.py`, which lists th
 | `sweep.py` | Commands sent every period (held, ramped or sine), the rest at each end of a trial, the sine fit and the frequency response, for the tests that read every 1 ms |
 | `driven.py` | `AbsorberSpeed`, the speed ramps the driven tests share, the motor's current ramps the efficiency map adds, and the absorber's torque constant and rated load |
 | `events.py`, `run_folder.py` | The events, the sinks, and `Run`, which records a protected run in its folder; `completed_runs()`, which reads run folders back, and `latest_calibration()`, which finds the cradle calibration a run applies |
+| `rigs.py` | Rig files: `load_rig()`, `RigFile` and `CradleSetup`, the bench's cradle, supply and absorber; the simulated bench's file is `rig_files/simulated.toml` (decision 031) |
 | `motors.py` | Motor files: `load_motor()`, which reads, checks and converts one, `MotorFile`, `PublishedSpec`, `SafetyLimits` and `MotorValues`, what the tests' settings start from; the BotWheel's file is `motor_files/botwheel.toml` (decisions 024 and 030) |
 | `safety.py` | `SafeDrive`, `SafetyLatch`, and the limits for the BotWheel (from its motor file) and the absorber |
 | `controller.py` | `RunController`; `TESTS`, every test in the datasheet's order; `TEST_GROUPS`, the window's tests under a heading for each setup (decision 026); and the readings in display units |

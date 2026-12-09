@@ -83,10 +83,10 @@ def test_the_simulator_builds_only_on_the_device_contracts() -> None:
 
 
 def test_shared_modules_dont_import_a_test_module() -> None:
-    # The controller lists the tests. The run folder applies the
-    # cradle's calibration, whose types live with its test (audit
-    # finding F23).
-    allowed = {"controller", "run_folder"}
+    # The controller lists the tests. The cradle's calibration, which
+    # the run folder applies, lives in its own module since the audit's
+    # finding F23.
+    allowed = {"controller"}
     for name in sorted(MODULES - TEST_MODULES - allowed):
         found = imported_modules(name) & TEST_MODULES
         assert not found, f"{name} imports {sorted(found)}"

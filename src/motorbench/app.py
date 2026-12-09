@@ -75,8 +75,8 @@ from motorbench.interfaces import DriveState
 from motorbench.motors import BOTWHEEL, MotorFile, MotorValues, load_motor
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration, TestProcedure
+from motorbench.rigs import SIMULATED_RIG, load_rig
 from motorbench.run_folder import with_measured_kt
-from motorbench.safety import ABSORBER_LIMITS
 from motorbench.sim import SimBench
 
 POLL_MS = 50
@@ -676,7 +676,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Open the window on the simulated bench.
 
     ``--motor`` gives a motor file for the published values and the
-    limits (decision 024). Options this doesn't know go to Qt.
+    limits (decision 024), and ``--rig`` a rig file for the bench's
+    setup (decision 031). Options this doesn't know go to Qt.
     """
     parser = argparse.ArgumentParser(
         prog="motorbench", description="Open the motorbench window."
@@ -684,18 +685,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--motor", type=Path, help="motor file (default: the BotWheel's)"
     )
+    parser.add_argument(
+        "--rig",
+        type=Path,
+        help="rig file (default: the simulated bench's)",
+    )
     args, qt_args = parser.parse_known_args(argv)
     try:
         motor = simulated_motor(args.motor)
+        rig_file = SIMULATED_RIG if args.rig is None else load_rig(args.rig)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
     app = QApplication([sys.argv[0], *qt_args])
     controller = RunController(
-        Path("runs"),
-        motor.limits,
-        absorber_limits=ABSORBER_LIMITS,
-        motor=motor,
+        Path("runs"), motor.limits, motor=motor, rig_file=rig_file
     )
     window = MainWindow(
         controller,

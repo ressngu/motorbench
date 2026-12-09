@@ -222,27 +222,27 @@ def load_motor(path: Path | Traversable) -> MotorFile:
             all hold. The message names the file and the value.
     """
     try:
-        text = path.read_text(encoding="utf-8")
+        content = path.read_text(encoding="utf-8")
     except OSError as error:
         raise MotorFileError(
             f"{path.name}: can't be read ({error.strerror})"
         ) from None
     try:
-        data = tomllib.loads(text)
+        data = tomllib.loads(content)
     except tomllib.TOMLDecodeError as error:
         raise MotorFileError(f"{path.name}: not valid TOML: {error}") from None
     try:
         motor = _motor_from(data)
     except MotorFileError as error:
         raise MotorFileError(f"{path.name}: {error}") from None
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
     return replace(motor, sha256=digest)
 
 
 def _motor_from(data: dict[str, Any]) -> MotorFile:
     """Build a motor from a parsed file, checking every value."""
-    name = _text(data, "name")
-    source = _text(data, "source")
+    name = text(data, "name")
+    source = text(data, "source")
     rows = data.get("published", [])
     if not isinstance(rows, list):
         raise MotorFileError("'published' must be a list of [[published]]")
@@ -261,7 +261,7 @@ def _motor_from(data: dict[str, Any]) -> MotorFile:
     table = data.get("limits")
     if not isinstance(table, dict):
         raise MotorFileError("it has no [limits] table")
-    limits = _limits(table)
+    limits = limits_from(table)
     published = PublishedSpec(motor=name, source=source, values=values)
     return MotorFile(
         name=name,
@@ -271,7 +271,7 @@ def _motor_from(data: dict[str, Any]) -> MotorFile:
     )
 
 
-def _text(table: dict[str, Any], key: str, where: str = "") -> str:
+def text(table: dict[str, Any], key: str, where: str = "") -> str:
     """Return a string that must be there and not be empty."""
     value = table.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -279,7 +279,7 @@ def _text(table: dict[str, Any], key: str, where: str = "") -> str:
     return value
 
 
-def _number(value: object, what: str) -> float:
+def number(value: object, what: str) -> float:
     """Return a finite number, keeping a whole number whole."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise MotorFileError(f"{what} must be a number")
@@ -300,17 +300,17 @@ def _spec_value(row: object, index: int) -> SpecValue:
     unit = row.get("unit", "")
     note = row.get("note", "")
     convention = row.get("convention", "")
-    if not all(isinstance(text, str) for text in (unit, note, convention)):
+    if not all(isinstance(item, str) for item in (unit, note, convention)):
         raise MotorFileError(
             f"{where}'unit', 'note' and 'convention' must be text"
         )
-    key = _text(row, "key", where)
-    value = _number(row.get("value"), f"{where}'value'")
+    key = text(row, "key", where)
+    value = number(row.get("value"), f"{where}'value'")
     factors = CONVENTIONS.get(key)
     if factors is None:
         if convention:
             raise MotorFileError(f"{where}'{key}' takes no convention")
-        return SpecValue(key, _text(row, "label", where), value, unit, note)
+        return SpecValue(key, text(row, "label", where), value, unit, note)
     if convention not in factors:
         raise MotorFileError(
             f"{where}'{key}' needs its convention, one of"
@@ -319,7 +319,7 @@ def _spec_value(row: object, index: int) -> SpecValue:
     factor = factors[convention]
     return SpecValue(
         key=key,
-        label=_text(row, "label", where),
+        label=text(row, "label", where),
         value=value * factor,
         unit=unit,
         note=note,
@@ -328,16 +328,21 @@ def _spec_value(row: object, index: int) -> SpecValue:
     )
 
 
-def _limits(table: dict[str, Any]) -> SafetyLimits:
-    """Return the [limits] table as ``SafetyLimits``, after checks."""
+def limits_from(
+    table: dict[str, Any], where: str = "[limits]"
+) -> SafetyLimits:
+    """Return a limits table as ``SafetyLimits``, after checks.
+
+    Shared with rig files, whose absorber has its own limits.
+    """
     missing = [name for name in LIMIT_NAMES if name not in table]
     if missing:
-        raise MotorFileError(f"[limits] misses {', '.join(missing)}")
+        raise MotorFileError(f"{where} misses {', '.join(missing)}")
     unknown = sorted(set(table) - set(LIMIT_NAMES))
     if unknown:
-        raise MotorFileError(f"[limits] has unknown {', '.join(unknown)}")
+        raise MotorFileError(f"{where} has unknown {', '.join(unknown)}")
     values = {
-        name: float(_number(table[name], f"limit '{name}'"))
+        name: float(number(table[name], f"limit '{name}'"))
         for name in LIMIT_NAMES
     }
     for name, value in values.items():
@@ -368,7 +373,7 @@ def _values(
     counts = table["encoder_counts"]
     if isinstance(counts, bool) or not isinstance(counts, int) or counts < 1:
         raise MotorFileError("'encoder_counts' must be a whole number above 0")
-    if _number(table["gear_ratio"], "'gear_ratio'") != 1:
+    if number(table["gear_ratio"], "'gear_ratio'") != 1:
         raise MotorFileError(
             "'gear_ratio' must be 1: the tests assume the motor drives the"
             " shaft directly (decision 030)"

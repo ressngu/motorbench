@@ -27,6 +27,7 @@ from motorbench.interfaces import (
 )
 from motorbench.motors import BOTWHEEL
 from motorbench.motors import SafetyLimits as SafetyLimits
+from motorbench.rigs import SIMULATED_RIG
 
 
 class SafetyStopError(Exception):
@@ -39,23 +40,12 @@ BOTWHEEL_LIMITS = BOTWHEEL.limits
 Decision 006 gives the evidence for each limit.
 """
 
-ABSORBER_LIMITS = SafetyLimits(
-    # The 750 W servo's datasheet (DSY80-750L2B2M17S): 18.5 A rms
-    # rated and 7.17 N*m peak at 0.129 N*m/A rms, as peak phase
-    # current. Assumed: 3 s at peak, as for the motor.
-    peak_current_a=78.6,
-    continuous_current_a=26.2,
-    peak_time_s=3.0,
-    # Class F insulation allows 155 °C; the motor's margin is kept.
-    max_temp_c=100.0,
-    # The shaft's limit: the absorber turns the motor under test.
-    max_speed_rad_s=30.0,
-    # The same 36 V bus as the motor.
-    min_bus_v=32.0,
-    max_bus_v=40.0,
-    max_call_gap_s=0.5,
-)
-"""The rig's absorber, coupled to the BotWheel (decision 007)."""
+assert SIMULATED_RIG.absorber_limits is not None  # its file has them
+ABSORBER_LIMITS: SafetyLimits = SIMULATED_RIG.absorber_limits
+"""The simulated rig's absorber, from its rig file (decisions 007, 031).
+
+The rig file gives the evidence for each limit.
+"""
 
 
 class SafetyLatch:
