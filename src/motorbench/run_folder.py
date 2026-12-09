@@ -8,6 +8,10 @@ everything up to that point is already on disk, and ``run.json`` says
 how it ended. Every recorded run goes through ``SafeDrive`` (decision
 006). ``completed_runs()`` reads the folders back.
 
+A writer thread saves the events, so the test's loops never wait for
+the disk, and ``run.json`` records how late the loops' ticks woke
+(decision 029).
+
 A test whose cradle readings come corrected reads them through the
 latest cradle calibration on the same rig and motor, and ``run.json``
 says which (decision 019).
@@ -18,12 +22,16 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import csv
 import json
 import platform
+import queue
 import subprocess
-from collections.abc import Iterable, Mapping, Sequence
+import sys
+import threading
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
+from itertools import islice
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, TextIO, cast
 
 from motorbench import __version__
 from motorbench.calibration import (
@@ -39,7 +47,6 @@ from motorbench.events import (
     Event,
     EventSink,
     FanOut,
-    Progress,
     TorqueSamples,
     TrialRow,
     VoltageSamples,
@@ -54,11 +61,51 @@ CURRENT_CONVENTION = "ODrive: q-axis current equals the peak phase current"
 STATE_COLUMNS = STATE_FIELDS
 
 
+WRITE_QUEUE_EVENTS = 256
+"""Events waiting for the writer before ``emit()`` waits for it.
+
+Bounded, as Lecture 21 (slide 13) bounds a logger's ring buffer, so a
+slow disk slows the test rather than filling the memory.
+"""
+
+ROWS_PER_WRITE = 50
+"""Rows the writer formats between chances for the test to run.
+
+Python runs one thread at a time. A 60,000-row block written at once
+held the test's thread for 0.13 to 0.3 s; in pieces of 50 rows, with
+``SWITCH_INTERVAL_S``, the writer runs between the test's 1 ms ticks
+without making them later (decision 029).
+"""
+
+SWITCH_INTERVAL_S = 1e-4
+"""Python's thread switch interval during a real-time run, in seconds.
+
+Python's default, 5 ms, lets the writer keep a waking test waiting
+that long: 1 ms ticks then woke up to 54 ms late. At 0.1 ms they woke
+no later than with nothing written (decision 029). A simulated run
+going as fast as it can keeps the default: its ticks can't be late,
+and the extra switching would slow it.
+"""
+
+_CLOSE = object()
+"""Put on the queue to end the writer."""
+
+type _Job = tuple[str, tuple[str, ...], Callable[[], Iterable[Iterable[Any]]]]
+"""A CSV file's name, its columns, and how to make the rows to add."""
+
+
 class RunFolder(EventSink):
-    """Saves each event to a CSV file in one run's folder."""
+    """Saves each event to a CSV file in one run's folder.
+
+    The test's thread only queues each event; a writer thread formats
+    and writes it, so the disk's delays and the formatting stay out of
+    the test's loops (Lecture 21, slides 11 and 13; decision 029).
+    Files are written in the order the events came, and flushed after
+    each, so a crash still leaves what came before on disk.
+    """
 
     def __init__(self, path: Path) -> None:
-        """Create the folder.
+        """Create the folder and start its writer.
 
         Raises:
             FileExistsError: If the folder already exists, so an
@@ -68,66 +115,32 @@ class RunFolder(EventSink):
         self.path = path
         self._files: dict[str, TextIO] = {}
         self._columns: dict[str, tuple[str, ...]] = {}
+        self._queue: queue.Queue[_Job | object] = queue.Queue(
+            maxsize=WRITE_QUEUE_EVENTS
+        )
+        self._error: BaseException | None = None
+        self._writer = threading.Thread(
+            target=self._write_all, name=f"writer {path.name}", daemon=True
+        )
+        self._writer.start()
 
     def emit(self, event: Event) -> None:
-        """Append the event's data to the matching CSV file."""
-        match event:
-            case TorqueSamples(series):
-                self._append(
-                    "torque_samples.csv",
-                    ("t_s", "torque_nm"),
-                    zip(
-                        series.t_s.tolist(),
-                        series.torque_nm.tolist(),
-                        strict=True,
-                    ),
-                )
-            case CurrentSamples(series):
-                self._append(
-                    "current_samples.csv",
-                    ("t_s", "current_a"),
-                    zip(
-                        series.t_s.tolist(),
-                        series.current_a.tolist(),
-                        strict=True,
-                    ),
-                )
-            case VoltageSamples(series):
-                self._append(
-                    "voltage_samples.csv",
-                    ("t_s", "voltage_v"),
-                    zip(
-                        series.t_s.tolist(),
-                        series.voltage_v.tolist(),
-                        strict=True,
-                    ),
-                )
-            case AngleSamples(series):
-                self._append(
-                    "angle_samples.csv",
-                    ("t_s", "angle_rad"),
-                    zip(
-                        series.t_s.tolist(),
-                        series.angle_rad.tolist(),
-                        strict=True,
-                    ),
-                )
-            case DriveStates(states):
-                self._append(
-                    "drive_states.csv",
-                    STATE_COLUMNS,
-                    map(state_values, states),
-                )
-            case AbsorberStates(states):
-                self._append(
-                    "absorber_states.csv",
-                    STATE_COLUMNS,
-                    map(state_values, states),
-                )
-            case TrialRow(values):
-                self._append("trials.csv", tuple(values), [values.values()])
-            case Progress():
-                pass  # only the GUI needs progress
+        """Queue the event's data for its CSV file.
+
+        Raises:
+            ValueError: If the columns differ from the file's header.
+            OSError: If the writer failed on an earlier event, such as
+                with the disk full.
+        """
+        self._raise_if_failed()
+        job = self._job(event)
+        if job is None:
+            return
+        name, columns, _ = job
+        known = self._columns.setdefault(name, columns)
+        if columns != known:
+            raise ValueError(f"{name} has columns {known}")
+        self._queue.put(job)
 
     def write_json(self, name: str, data: Mapping[str, object]) -> None:
         """Write ``data`` to a JSON file in the folder."""
@@ -135,32 +148,120 @@ class RunFolder(EventSink):
             json.dump(data, file, indent=2)
             file.write("\n")
 
-    def close(self) -> None:
-        """Close every CSV file. Safe to call more than once."""
+    def close(self) -> BaseException | None:
+        """Write what is queued, then close every CSV file.
+
+        Safe to call more than once.
+
+        Returns:
+            The writer's error, if writing failed, else None. It is
+            returned rather than raised, so that a run already ending
+            with an error keeps that one.
+        """
+        if self._writer.is_alive():
+            self._queue.put(_CLOSE)
+            self._writer.join()
         for file in self._files.values():
             file.close()
         self._files.clear()
+        return self._error
 
-    def _append(
+    @staticmethod
+    def _job(event: Event) -> _Job | None:
+        """Return what to write for an event, or None for none."""
+        match event:
+            case TorqueSamples(series):
+                return (
+                    "torque_samples.csv",
+                    ("t_s", "torque_nm"),
+                    lambda: zip(
+                        series.t_s.tolist(),
+                        series.torque_nm.tolist(),
+                        strict=True,
+                    ),
+                )
+            case CurrentSamples(series):
+                return (
+                    "current_samples.csv",
+                    ("t_s", "current_a"),
+                    lambda: zip(
+                        series.t_s.tolist(),
+                        series.current_a.tolist(),
+                        strict=True,
+                    ),
+                )
+            case VoltageSamples(series):
+                return (
+                    "voltage_samples.csv",
+                    ("t_s", "voltage_v"),
+                    lambda: zip(
+                        series.t_s.tolist(),
+                        series.voltage_v.tolist(),
+                        strict=True,
+                    ),
+                )
+            case AngleSamples(series):
+                return (
+                    "angle_samples.csv",
+                    ("t_s", "angle_rad"),
+                    lambda: zip(
+                        series.t_s.tolist(),
+                        series.angle_rad.tolist(),
+                        strict=True,
+                    ),
+                )
+            case DriveStates(states):
+                return (
+                    "drive_states.csv",
+                    STATE_COLUMNS,
+                    lambda: map(state_values, states),
+                )
+            case AbsorberStates(states):
+                return (
+                    "absorber_states.csv",
+                    STATE_COLUMNS,
+                    lambda: map(state_values, states),
+                )
+            case TrialRow(values):
+                return ("trials.csv", tuple(values), lambda: [values.values()])
+        return None  # Progress: only the GUI needs it
+
+    def _raise_if_failed(self) -> None:
+        """Raise the writer's error, if it has failed."""
+        if self._error is not None:
+            raise OSError(
+                f"Writing the run folder {self.path} failed: {self._error}"
+            ) from self._error
+
+    def _write_all(self) -> None:
+        """Write each queued job in turn, until told to stop.
+
+        After a failure the rest are taken off the queue unwritten, so
+        the test never waits on a writer that has stopped.
+        """
+        while (job := self._queue.get()) is not _CLOSE:
+            if self._error is None:
+                try:
+                    self._write(*cast(_Job, job))
+                except Exception as error:  # reported by emit and close
+                    self._error = error
+
+    def _write(
         self,
         name: str,
         columns: tuple[str, ...],
-        rows: Iterable[Iterable[float]],
+        rows: Callable[[], Iterable[Iterable[Any]]],
     ) -> None:
-        """Write rows to a CSV file, adding the header on first use.
-
-        Raises:
-            ValueError: If the columns differ from the file's header.
-        """
+        """Add rows to a CSV file, the header first on first use."""
         file = self._files.get(name)
         if file is None:
             file = (self.path / name).open("w", newline="", encoding="utf-8")
             self._files[name] = file
-            self._columns[name] = columns
             csv.writer(file).writerow(columns)
-        elif columns != self._columns[name]:
-            raise ValueError(f"{name} has columns {self._columns[name]}")
-        csv.writer(file).writerows(rows)
+        writer = csv.writer(file)
+        made = iter(rows())
+        while batch := list(islice(made, ROWS_PER_WRITE)):
+            writer.writerows(batch)
         file.flush()
 
 
@@ -285,8 +386,21 @@ class Run[DataT, ResultT]:
             )
         folder.write_json("run.json", info)
         outcome = "interrupted"
+        clock = self._rig.clock
+        first_tick = len(clock.lateness)
+        switch_s = sys.getswitchinterval()
+        if clock.real_time:
+            sys.setswitchinterval(SWITCH_INTERVAL_S)
         try:
-            result = procedure.run(self._rig, FanOut(folder, *self._sinks))
+            try:
+                result = procedure.run(self._rig, FanOut(folder, *self._sinks))
+            finally:
+                write_error = folder.close()  # everything queued, on disk
+            if write_error is not None:
+                raise OSError(
+                    f"Writing the run folder {folder.path} failed:"
+                    f" {write_error}"
+                ) from write_error
             outcome = "completed"
         except Exception as error:
             # Why, in words: STOP, a safety limit, or else the error.
@@ -294,11 +408,12 @@ class Run[DataT, ResultT]:
             outcome = f"stopped: {reason}"
             raise
         finally:
+            sys.setswitchinterval(switch_s)
             finished = datetime.now().astimezone()
             info["finished"] = finished.isoformat(timespec="seconds")
             info["outcome"] = outcome
+            info["timing"] = clock.lateness.summary(first_tick)
             folder.write_json("run.json", info)
-            folder.close()
         folder.write_json("summary.json", procedure.summary(result))
         procedure.plot(result, folder.path / "plot.png")
         return result, folder.path

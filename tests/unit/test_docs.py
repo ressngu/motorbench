@@ -247,6 +247,24 @@ def test_the_decisions_index_lists_every_record() -> None:
         assert f"]({path.name})" in index, f"add {path.name} to the index"
 
 
+DATED_NOTE = re.compile(
+    r"[(_](?:added|corrected|changed|designed|closed) \d{4}-\d{2}-\d{2}",
+    re.IGNORECASE,
+)
+"""A dated note, such as "(Added 2026-12-07: ..." or "_Corrected"."""
+
+
+def test_the_decisions_index_counts_each_records_dated_notes() -> None:
+    # Audit item DOC-1: the index had fallen behind three records.
+    decisions = ROOT / "docs" / "decisions"
+    index = (decisions / "README.md").read_text(encoding="utf-8")
+    rows = re.findall(r"^\| \[\d{3}\]\((\S+)\) \|.*\| (\d*) ?\|$", index, re.M)
+    assert len(rows) == len(list(decisions.glob("0*.md")))
+    for name, shown in rows:
+        notes = DATED_NOTE.findall((decisions / name).read_text("utf-8"))
+        assert int(shown or 0) == len(notes), name
+
+
 def test_the_failure_modes_name_tests_that_exist() -> None:
     # docs/failure-modes.md names the test that shows each reaction
     # (audit item SAF-1); a renamed or deleted test fails here.

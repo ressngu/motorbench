@@ -364,7 +364,7 @@ Each run is saved in its own folder in `runs/`, named by its start time and test
 
 | File | What it holds |
 | --- | --- |
-| `run.json` | The test, its settings, the rig, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended. For the torque-constant and cogging tests, also the cradle calibration their readings were corrected by, or null if there was none. |
+| `run.json` | The test, its settings, the rig, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended. For the torque-constant and cogging tests, also the cradle calibration their readings were corrected by, or null if there was none. Its `timing` says how many ticks the test's periodic loops took and how late they woke: the maximum and the 99.99th percentile in ms, and how many were later than their own period. On the simulator none is late (decision 029). |
 | `trials.csv` | One row for each trial, or for each frequency of each trial in the loop tests |
 | `drive_states.csv` | Every reading of the motor's drive: time, current, speed, angle, bus voltage, temperature and bus current (positive while the drive draws power). The loop tests read every 1 ms, so theirs holds about 30 MB, and the speed loop under load about 60 MB. |
 | `absorber_states.csv` | Every reading of the absorber's drive, with the same columns, in the tests that couple it to the motor. In the loaded and disturbance tests its current is the load, so the file is about as large as `drive_states.csv`. |

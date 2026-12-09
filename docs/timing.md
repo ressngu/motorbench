@@ -31,7 +31,23 @@ The simulator samples every sensor at 1 kHz with no anti-aliasing filter. On the
 ## On the rig
 
 - **CAN rates.** ODrive sends the encoder's estimate every 10 ms by default (`encoder_msg_rate_ms`), and the q-axis current not at all (`iq_msg_rate_ms`). The 1 ms tests need both at 1 ms on the motor's drive, and the loaded tests on the absorber's too (decisions 012, 013 and 016). The bus load this makes is audit item RT-7.
-- **Delay.** Each setpoint is held for 1 ms, which adds about half a period of delay, 18° of phase at 100 Hz (Lecture 20, slide 13). The loop tests' phase includes it (F11).
-- **The PC isn't real-time.** Windows is a general-purpose system, built for average performance rather than for meeting every deadline (Lecture 20, slide 9). Audit items RT-1 to RT-5 decide where the 1 ms jobs run and measure how late they are.
+- **Delay.** Each setpoint is held for 1 ms, which adds about half a period of delay, 18° of phase at 100 Hz (Lecture 20, slide 13). The hold is inside the loop, so the loop tests' margins rightly include it; a delay outside the loop is taken out by their "Delay outside the loop" setting (F11).
+- **The PC isn't real-time.** Windows is a general-purpose system, built for average performance rather than for meeting every deadline (Lecture 20, slide 9). Decision 029 keeps the periodic loops on the PC, waking at absolute times, with each tick's lateness in `run.json` and the files written by another thread.
+
+## Where each periodic job runs
+
+Decision 029 (audit item RT-1). Lateness is how much later than its scheduled time a tick wakes.
+
+| Job | Period | Runs on | Budget |
+| --- | --- | --- | --- |
+| Sweeps, sines, ramps and holds: a command and a reading each period | 1 ms | The PC, on a ticker | 99.99% of ticks within 1 ms; none later than 0.5 s, the safety layer's limit |
+| The absorber's ramps and holds; the driven tests' readings | 10 or 100 ms | The PC, on a ticker | Within one period |
+| The torque-constant and thermal tests' readings, the rig checks' | 0.1 and 0.25 s | The PC, on a ticker | Within one period |
+| Writing the run folder | As events come | The PC, a writer thread | Never inside the test's thread |
+| Current, speed and position loops | The drive's control period | The drive | Not the PC's |
+| Load cells and shaft encoder | 1 ms | The hub, time-stamped at the source | Not the PC's; clocks aligned to the hub's (RT-6) |
+| Phase voltage, phase current | The AD3's rate | The AD3, time-stamped at the source | Not the PC's |
+
+`scripts/measure_timing.py` measures a 1 ms loop on any computer, with the run folder writing as a run does: run it for ten minutes on the rig's computer with the window open (RT-5).
 
 AI usage: drafted with Claude; reviewed and edited by me.

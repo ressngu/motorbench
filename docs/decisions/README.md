@@ -4,18 +4,18 @@ Each record gives a design decision: its context, the options weighed with the e
 
 | Record | Decision | Date | Dated notes |
 | --- | --- | --- | --- |
-| [001](001-interfaces.md) | Hardware interfaces for test procedures | 2026-11-26 | 8 |
+| [001](001-interfaces.md) | Hardware interfaces for test procedures | 2026-11-26 | 11 |
 | [002](002-language.md) | Programming language for the test software | 2026-11-26 | |
 | [003](003-tooling.md) | Development tooling | 2026-11-26 | |
-| [004](004-gui.md) | Graphical user interface | 2026-11-27 | 2 |
-| [005](005-events-and-run-folders.md) | Progress events and run folders | 2026-11-27 | 1 |
+| [004](004-gui.md) | Graphical user interface | 2026-11-27 | 7 |
+| [005](005-events-and-run-folders.md) | Progress events and run folders | 2026-11-27 | 6 |
 | [006](006-safety-layer.md) | Safety layer and simulated motor temperature | 2026-11-29 | 4 |
 | [007](007-driven-configuration.md) | Driven configuration and back-EMF measurement | 2026-11-30 | 3 |
-| [008](008-cogging-measurement.md) | Cogging measurement | 2026-12-01 | 1 |
-| [009](009-datasheet.md) | Datasheet summary | 2026-12-01 | 5 |
+| [008](008-cogging-measurement.md) | Cogging measurement | 2026-12-01 | 2 |
+| [009](009-datasheet.md) | Datasheet summary | 2026-12-01 | 6 |
 | [010](010-documentation.md) | Documentation | 2026-12-03 | |
-| [011](011-thermal-test.md) | Thermal test | 2026-12-03 | |
-| [012](012-loop-response-tests.md) | Speed-loop and position-loop tests | 2026-12-03 | 1 |
+| [011](011-thermal-test.md) | Thermal test | 2026-12-03 | 2 |
+| [012](012-loop-response-tests.md) | Speed-loop and position-loop tests | 2026-12-03 | 3 |
 | [013](013-inertia-and-friction.md) | Inertia and friction test | 2026-12-03 | 1 |
 | [014](014-loaded-tests.md) | Loaded configuration and load tests | 2026-12-04 | 3 |
 | [015](015-disturbance-and-load-robustness.md) | Disturbance rejection and load robustness | 2026-12-04 | 2 |
@@ -30,7 +30,8 @@ Each record gives a design decision: its context, the options weighed with the e
 | [024](024-motor-files.md) | Motor files | 2026-12-07 | |
 | [025](025-rig-checks.md) | Rig checks | 2026-12-07 | 1 |
 | [026](026-test-groups-in-the-window.md) | Test groups in the window | 2026-12-07 | |
-| [027](027-torque-constant-across-rotor-angles.md) | Torque constant across rotor angles | 2026-12-07 | |
-| [028](028-bus-voltage-of-the-efficiency-map.md) | Bus voltage of the efficiency map | 2026-12-07 | |
+| [027](027-torque-constant-across-rotor-angles.md) | Torque constant across rotor angles | 2026-12-07 | 1 |
+| [028](028-bus-voltage-of-the-efficiency-map.md) | Bus voltage of the efficiency map | 2026-12-07 | 1 |
+| [029](029-timing-of-periodic-loops.md) | Timing of periodic loops | 2026-12-08 | |
 
 AI usage: drafted with Claude; reviewed and edited by me.

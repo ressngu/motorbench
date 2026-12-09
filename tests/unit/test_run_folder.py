@@ -6,6 +6,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import csv
 import json
 import subprocess
+import sys
 from collections.abc import Mapping
 from dataclasses import asdict, replace
 from datetime import datetime
@@ -22,6 +23,7 @@ from motorbench.events import (
     AngleSamples,
     CurrentSamples,
     DriveStates,
+    Event,
     EventSink,
     Progress,
     TorqueSamples,
@@ -33,6 +35,7 @@ from motorbench.interfaces import (
     Clock,
     CurrentSeries,
     DriveState,
+    Lateness,
     MotorDrive,
     Operator,
     RunStoppedError,
@@ -43,6 +46,8 @@ from motorbench.interfaces import (
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.run_folder import (
+    ROWS_PER_WRITE,
+    SWITCH_INTERVAL_S,
     Run,
     RunFolder,
     git_commit,
@@ -188,15 +193,108 @@ def test_record_run_saves_conditions_data_and_results(tmp_path: Path) -> None:
     assert len(read_csv(path / "torque_samples.csv")) == 1 + 3 * 400
     assert len(read_csv(path / "drive_states.csv")) == 1 + 3 * 4
     assert (path / "plot.png").stat().st_size > 0
+    # Decision 029: one tick per reading, none late on the simulator.
+    assert run["timing"] == {
+        "ticks": 3 * 4,
+        "late_max_ms": 0.0,
+        "late_p9999_ms": 0.0,
+        "late_over_period": 0,
+    }
+
+
+class SwitchInterval(EventSink):
+    """Notes Python's thread switch interval while events arrive."""
+
+    def __init__(self) -> None:
+        self.seen: set[float] = set()
+
+    def emit(self, event: Event) -> None:
+        self.seen.add(sys.getswitchinterval())
+
+
+@pytest.mark.parametrize("speed", [None, 100.0])
+def test_a_real_time_run_shortens_the_switch_interval_for_its_length(
+    tmp_path: Path, speed: float | None
+) -> None:
+    # Decision 029: at Python's default 5 ms the writer could keep the
+    # test's thread waiting that long. A simulated run as fast as it
+    # can be keeps the default, since its ticks can't be late.
+    before = sys.getswitchinterval()
+    sink = SwitchInterval()
+    bench = SimBench(seed=1, speed=speed)
+    record_run(
+        TorqueConstantTest(QUICK),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+        sinks=(sink,),
+    )
+    [during] = sink.seen  # Python keeps it in whole microseconds
+    expected = before if speed is None else SWITCH_INTERVAL_S
+    assert during == pytest.approx(expected)
+    assert sys.getswitchinterval() == before
+
+
+def test_the_writer_reports_a_failure_at_the_next_event_and_at_close(
+    tmp_path: Path,
+) -> None:
+    folder = RunFolder(tmp_path / "run")
+    folder.emit(DriveStates(("not a reading",)))  # type: ignore[arg-type]
+    error = folder.close()
+    assert isinstance(error, AttributeError)
+    with pytest.raises(OSError, match="Writing the run folder"):
+        folder.emit(TrialRow({"a": 1.0}))
+    assert folder.close() is error  # still safe to call again
+
+
+def test_a_long_block_is_written_whole_and_in_order(tmp_path: Path) -> None:
+    # The writer writes ROWS_PER_WRITE rows at a time, so a block spans
+    # many writes; the file must still hold every row, in order.
+    folder = RunFolder(tmp_path / "run")
+    states = tuple(
+        DriveState(0.001 * i, 1.0, 0.0, 0.0, 36.0, 25.0, 0.0)
+        for i in range(3 * ROWS_PER_WRITE + 7)
+    )
+    folder.emit(DriveStates(states[:100]))
+    folder.emit(DriveStates(states[100:]))
+    assert folder.close() is None
+    rows = read_csv(tmp_path / "run" / "drive_states.csv")[1:]
+    assert [float(row[0]) for row in rows] == [s.t_s for s in states]
+
+
+def test_a_failed_write_stops_the_run_and_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def disk_full(*_: object) -> NoReturn:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(RunFolder, "_write", disk_full)
+    bench = SimBench(seed=1)
+    with pytest.raises(OSError, match="disk full"):
+        record_run(
+            TorqueConstantTest(QUICK),
+            bench.rig(),
+            tmp_path,
+            rig_info=bench.describe(),
+            limits=BOTWHEEL_LIMITS,
+        )
+    [path] = tmp_path.iterdir()
+    outcome = read_json(path / "run.json")["outcome"]
+    assert isinstance(outcome, str)
+    assert outcome.startswith("stopped: OSError('Writing the run folder")
+    assert not (path / "summary.json").exists()
 
 
 def test_record_run_notes_how_a_failed_run_ended(tmp_path: Path) -> None:
     torque = Mock(spec=TorqueSensor)
     torque.tare.side_effect = RuntimeError("sensor unplugged")
+    clock = Mock(spec=Clock)
+    clock.lateness = Lateness()
     rig = Rig(
         drive=Mock(spec=MotorDrive),
         torque=torque,
-        clock=Mock(spec=Clock),
+        clock=clock,
         operator=Mock(spec=Operator),
     )
     with pytest.raises(RuntimeError, match="unplugged"):

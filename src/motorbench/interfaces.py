@@ -9,6 +9,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 
 import threading
 from abc import ABC, abstractmethod
+from array import array
 from dataclasses import dataclass, fields
 from operator import attrgetter
 
@@ -269,12 +270,107 @@ class ShaftEncoder(ABC):
         """
 
 
+ON_TIME_S = 1e-9
+"""Lateness below this is rounding in the tick's time, not lateness.
+
+A nanosecond is far under what matters for a loop of 1 ms or more,
+and over the simulated clock's rounding, about 1e-16 s.
+"""
+
+
+class Lateness:
+    """How late each tick of a periodic loop woke, for ``run.json``.
+
+    Lecture 21 (slide 16) judges a real-time loop by its worst case:
+    the maximum and the 99.99th percentile of its lateness, not the
+    mean (decision 029).
+    """
+
+    def __init__(self) -> None:
+        """Start with no ticks."""
+        self._late_s = array("d")
+        self._periods_s = array("d")
+
+    def __len__(self) -> int:
+        """Return how many ticks have been recorded."""
+        return len(self._late_s)
+
+    def add(self, late_s: float, period_s: float) -> None:
+        """Record one tick: how late it woke, and its loop's period.
+
+        Less than ``ON_TIME_S`` late counts as on time.
+        """
+        self._late_s.append(late_s if late_s > ON_TIME_S else 0.0)
+        self._periods_s.append(period_s)
+
+    def late_s(self, since: int = 0) -> NDArray[np.float64]:
+        """Return each tick's lateness from tick ``since`` on."""
+        return np.array(self._late_s[since:], dtype=np.float64)
+
+    def summary(self, since: int = 0) -> dict[str, float]:
+        """Return the ticks from ``since`` on, summed up.
+
+        Keys: ``ticks``; ``late_max_ms`` and ``late_p9999_ms``, the
+        99.99th percentile, taken as the next observed value up; and
+        ``late_over_period``, the ticks later than their own period,
+        which a loop sends late or together.
+        """
+        late = self.late_s(since)
+        period = np.array(self._periods_s[since:], dtype=np.float64)
+        if late.size == 0:
+            return {"ticks": 0}
+        return {
+            "ticks": int(late.size),
+            "late_max_ms": 1e3 * float(late.max()),
+            "late_p9999_ms": 1e3
+            * float(np.percentile(late, 99.99, method="higher")),
+            "late_over_period": int(np.count_nonzero(late > period)),
+        }
+
+
+class Ticker:
+    """Wakes at fixed times: its start, plus a whole number of periods.
+
+    A loop that waits a period after its work stretches each period by
+    the work's own time, and drifts; one that waits until the next
+    tick keeps its period (Lecture 21, slides 5 and 8; decision 029).
+    Each tick's lateness goes to the clock's record.
+    """
+
+    def __init__(self, clock: Clock, period_s: float) -> None:
+        """Start the ticks from the clock's present time.
+
+        Raises:
+            ValueError: If the period isn't positive.
+        """
+        if period_s <= 0.0:
+            raise ValueError("A ticker's period must be positive.")
+        self._clock = clock
+        self._period_s = period_s
+        self._start_s = clock.now_s()
+        self._ticks = 0
+
+    def wait(self) -> None:
+        """Wait until the next tick, and record how late it woke.
+
+        Raises:
+            RunStoppedError: If a stop was requested before or while
+                waiting.
+        """
+        self._ticks += 1
+        tick_s = self._start_s + self._ticks * self._period_s
+        self._clock.wait_until(tick_s)
+        self._clock.lateness.add(self._clock.now_s() - tick_s, self._period_s)
+
+
 class Clock(ABC):
     """The run's sense of time, real or simulated."""
 
     def __init__(self) -> None:
-        """Start with no stop requested."""
+        """Start with no stop requested and no ticks."""
         self._stop = threading.Event()
+        self.lateness = Lateness()
+        """Every tick of this clock's tickers (decision 029)."""
 
     def request_stop(self) -> None:
         """Ask the running procedure to stop at its next wait.
@@ -288,6 +384,15 @@ class Clock(ABC):
         """Whether a stop has been requested."""
         return self._stop.is_set()
 
+    @property
+    def real_time(self) -> bool:
+        """Whether time passes by itself, so ticks can be late.
+
+        False for a simulated clock running as fast as it can, whose
+        time moves only when a test waits.
+        """
+        return True
+
     @abstractmethod
     def now_s(self) -> float:
         """Return seconds since the run started."""
@@ -300,6 +405,21 @@ class Clock(ABC):
             RunStoppedError: If a stop was requested before or while
                 waiting.
         """
+
+    def wait_until(self, t_s: float) -> None:
+        """Let time pass until ``t_s``, in seconds since the start.
+
+        Returns at once if that time has passed.
+
+        Raises:
+            RunStoppedError: If a stop was requested before or while
+                waiting.
+        """
+        self.wait(max(0.0, t_s - self.now_s()))
+
+    def ticker(self, period_s: float) -> Ticker:
+        """Return a ticker that wakes every ``period_s`` from now."""
+        return Ticker(self, period_s)
 
 
 @dataclass(frozen=True)

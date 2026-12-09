@@ -111,6 +111,7 @@ def drive(
     if load is not None and absorber is None:
         raise ValueError("Only a rig with an absorber can load the motor.")
     start_s = rig.clock.now_s()
+    ticker = rig.clock.ticker(period_s)
     times, commands, states, loads = [], [], [], []
     for _ in range(round(duration_s / period_s)):
         now_s = rig.clock.now_s()
@@ -120,7 +121,7 @@ def drive(
             absorber.set_current(load(now_s - start_s))
         times.append(now_s)
         commands.append(value)
-        rig.clock.wait(period_s)
+        ticker.wait()
         states.append(rig.drive.read_state())
         if load is not None and absorber is not None:
             loads.append(absorber.read_state())
