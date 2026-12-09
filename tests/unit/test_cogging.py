@@ -20,6 +20,7 @@ from motorbench.cogging import (
     ANGLE_BINS,
     DEFAULT_SETTINGS,
     SPEED_CAP_RAD_S,
+    CoggingResult,
     CoggingSettings,
     CoggingTest,
     Pass,
@@ -27,6 +28,7 @@ from motorbench.cogging import (
     angle_profile,
     order_amplitudes,
     plot_cogging,
+    speed_profile,
 )
 from motorbench.driven import rpm
 from motorbench.events import NULL_SINK
@@ -89,6 +91,41 @@ def make_pass(
         trial=trial,
         direction=direction,
         torque=TorqueSeries(t_s=t_s + 10.0, torque_nm=torque_nm + noise),
+        angle=AngleSeries(
+            t_s=t_s + 10.0,
+            angle_rad=np.round(angle_rad / count_rad) * count_rad,
+        ),
+    )
+
+
+def dragged_pass(direction: int, trial: int, viscous_nm_s_rad: float) -> Pass:
+    """A pass whose speed ripples with the angle, read with its drag.
+
+    As cogging ripples the speed on the rig, the speed swings at the
+    cogging order the same way in both directions: 1 rpm times the
+    direction, plus 60% of 1 rpm times cos(270 angle + 1). The angle at
+    each time comes from integrating dt = d(angle) / speed. The cradle
+    reads the cogging less the viscous drag on the speed.
+    """
+    mean_rad_s, swing = rpm(1.0), 0.6
+
+    def speed_at(angle_rad: NDArray[np.float64]) -> NDArray[np.float64]:
+        return mean_rad_s * (
+            direction + swing * np.cos(ORDER * angle_rad + 1.0)
+        )
+
+    path_rad = 0.3 + direction * np.linspace(0.0, 2.0 * math.pi + 0.01, 2**21)
+    step_s = np.abs(np.diff(path_rad)) / np.abs(speed_at(path_rad[:-1]))
+    path_s = np.concatenate([[0.0], np.cumsum(step_s)])
+    t_s = np.arange(int(path_s[-1] * 1000)) / 1000.0
+    angle_rad = np.interp(t_s, path_s, path_rad)
+    torque_nm = -AMPLITUDE_NM * np.sin(ORDER * angle_rad)
+    torque_nm -= viscous_nm_s_rad * speed_at(angle_rad)
+    count_rad = 2.0 * math.pi / 2**14
+    return Pass(
+        trial=trial,
+        direction=direction,
+        torque=TorqueSeries(t_s=t_s + 10.0, torque_nm=torque_nm),
         angle=AngleSeries(
             t_s=t_s + 10.0,
             angle_rad=np.round(angle_rad / count_rad) * count_rad,
@@ -199,6 +236,44 @@ def test_uneven_speed_does_not_move_the_profile() -> None:
     )
     smeared = angle_profile(from_time, revolutions=1)
     assert amplitude_at(smeared, ORDER) < 0.9 * AMPLITUDE_NM
+
+
+def test_the_speed_profile_holds_the_encoders_speed_by_angle() -> None:
+    # 10% at 4.5 Hz is 10% at order 270 of the angle at 1 rpm; one
+    # count a sample or less, but the bins and the order average it.
+    record = dragged_pass(1, 1, 0.0)
+    speed = speed_profile(record, revolutions=1)
+    assert speed.mean() == pytest.approx(rpm(1.0), rel=0.01)
+    assert amplitude_at(speed, ORDER) == pytest.approx(
+        0.6 * rpm(1.0), rel=0.02
+    )
+
+
+def test_the_drag_on_the_speed_ripple_is_recorded_to_take_out() -> None:
+    # Audit F12: the cradle reads the cogging less b times the speed,
+    # and averaging the directions leaves b times the ripple. Adding it
+    # back, as phasors, gives what the same passes read without drag.
+    b = 0.0025
+
+    def analyzed(viscous_nm_s_rad: float) -> CoggingResult:
+        passes = [
+            dragged_pass(direction, trial, viscous_nm_s_rad)
+            for trial in (1, 2)
+            for direction in (1, -1)
+        ]
+        return analyze_cogging(passes, DEFAULT_SETTINGS)
+
+    without, result = analyzed(0.0), analyzed(b)
+    assert result.dominant_amplitude_nm < 0.995 * without.dominant_amplitude_nm
+    ripple = complex(
+        result.speed_ripple_rad_s, result.speed_ripple_quadrature_rad_s
+    )
+    assert abs(ripple) == pytest.approx(0.6 * rpm(1.0), rel=0.02)
+    corrected = abs(result.dominant_amplitude_nm + b * ripple)
+    assert corrected == pytest.approx(without.dominant_amplitude_nm, rel=1e-4)
+    summary = CoggingTest().summary(result)
+    assert summary["speed_ripple_rad_s"] == result.speed_ripple_rad_s
+    assert summary["speed_ripple_ci95_rad_s"] >= 0.0
 
 
 def test_only_whole_revolutions_count() -> None:

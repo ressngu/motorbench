@@ -178,6 +178,13 @@ def test_en_is_the_difference_over_the_combined_intervals() -> None:
     # ISO 13528: |E_n| <= 1 means agreement within the intervals.
     assert en_number(1.05, 0.03, 1.0, 0.04) == pytest.approx(1.0)
     assert en_number(1.0, 0.03, 1.0, 0.04) == 0.0
+    # An input in both (here 0.02 of each) comes off the difference's
+    # interval: sqrt(0.03² + 0.04² - 2 x 0.02 x 0.02) = 0.041.
+    assert en_number(1.05, 0.03, 1.0, 0.04, shared=0.02 * 0.02) == (
+        pytest.approx(0.05 / math.sqrt(0.0017))
+    )
+    assert en_number(1.0, 0.02, 1.0, 0.02, shared=0.02 * 0.02) == 0.0
+    assert en_number(1.1, 0.02, 1.0, 0.02, shared=0.02 * 0.02) == math.inf
 
 
 def test_kv_and_ke_carry_ke_lls_relative_interval() -> None:
@@ -354,6 +361,89 @@ def test_the_shorted_drag_gives_km_again_and_is_checked_against_it(
     assert f"The two agree within their intervals: E_n = {en:.2f}." in (
         made_from(tmp_path)
     )
+
+
+def test_one_cradle_calibration_under_both_kms_is_taken_out_of_en(
+    tmp_path: Path,
+) -> None:
+    # Audit UNC-3: the same calibration moves Kt's Km by W and the
+    # drag's by W / 2, so the difference carries only W / 2 of it, not
+    # both in quadrature (GUM, Sec. 5.2.2). Here that turns E_n = 0.72,
+    # agreement, into 1.17.
+    drag = {
+        "damping_nm_s_rad": 0.74,
+        "damping_ci95_nm_s_rad": 0.0008,
+        "time_constant_ms": 2.12,
+        "time_constant_ci95_ms": 0.01,
+    }
+    phase = {
+        "phase_resistance_ohm": 0.8,
+        "phase_resistance_ci95_ohm": 0.008,
+        "phase_inductance_mh": 1.7,
+        "phase_inductance_ci95_mh": 0.02,
+    }
+    w = 0.01  # CRADLE's 1%
+    km = math.sqrt(0.74)
+    u = 0.5 * math.hypot(0.0008, w * 0.74) / 0.74 * km
+    kt_km = 0.9509 / math.sqrt(1.2)
+    kt_u = kt_km * math.hypot(
+        math.hypot(0.0027, w * 0.9509) / 0.9509, 0.5 * 0.01
+    )
+    shared = (w * kt_km) * (0.5 * w * km)
+    same = (kt_km - km) / math.sqrt(kt_u**2 + u**2 - 2.0 * shared)
+    apart = (kt_km - km) / math.hypot(kt_u, u)
+    assert (round(apart, 2), round(same, 2)) == (0.72, 1.17)
+    for folder, other in (("same", CRADLE), ("apart", None)):
+        root = tmp_path / folder
+        save_run(root, "torque_constant", KT, minute=1, cradle=CRADLE)
+        save_run(root, "phase", phase, minute=2)
+        if other is None:
+            other = {**CRADLE, "run": "2026-12-01_141500_calibration"}
+        save_run(root, "shorted_drag", drag, minute=3, cradle=other)
+        verdict = {"same": "do not agree", "apart": "agree"}[folder]
+        en = {"same": 1.17, "apart": 0.72}[folder]
+        assert f"{verdict} within their intervals: E_n = {en:.2f}" in (
+            made_from(root)
+        )
+
+
+def test_cogging_gets_back_the_drag_on_its_speed_ripple(
+    tmp_path: Path,
+) -> None:
+    # Audit F12: 0.02478 + 0.0025 x 0.0871 = 0.0249978 N*m, with an
+    # interval of sqrt(4.0e-5² + (0.0871 x 1e-4)² + (0.0025 x 5e-4)²).
+    ripple = {
+        "speed_ripple_rad_s": 0.0871,
+        "speed_ripple_ci95_rad_s": 0.0005,
+        "speed_ripple_quadrature_rad_s": 0.0,
+    }
+    friction = {
+        "viscous_friction_nm_s_rad": 0.0025,
+        "viscous_friction_ci95_nm_s_rad": 0.0001,
+        "coulomb_friction_nm": 0.06,
+        "coulomb_friction_ci95_nm": 0.001,
+        "inertia_kg_m2": 0.004,
+        "inertia_ci95_kg_m2": 0.000005,
+    }
+    save_run(tmp_path, "cogging", COGGING, minute=1)
+    save_run(tmp_path, "inertia_friction", friction, minute=2)
+    title = "## Cogging less the drag on its speed ripple"
+    assert title not in made_from(tmp_path)  # a run from before F12
+    save_run(tmp_path, "cogging", COGGING | ripple, minute=3)
+    sheet = made_from(tmp_path)
+    assert title in sheet
+    assert (
+        "| Cogging amplitude at order 270, as read | 0.024780 ± 0.000040"
+        " | N·m |"
+    ) in sheet
+    assert (
+        "| Speed ripple at that order, in phase with the cogging |"
+        " 0.08710 ± 0.00050 | rad/s |"
+    ) in sheet
+    assert (
+        "| Cogging amplitude, less the drag on the ripple |"
+        " 0.024998 ± 0.000041 | N·m |"
+    ) in sheet
 
 
 def test_each_loops_bandwidth_is_set_against_torres_ideal(

@@ -61,13 +61,23 @@ def percent_difference(measured: float, reference: float) -> str:
     return f"{100.0 * (measured - reference) / reference:+.2g}%"
 
 
-def en_number(a: float, u_a: float, b: float, u_b: float) -> float:
+def en_number(
+    a: float, u_a: float, b: float, u_b: float, shared: float = 0.0
+) -> float:
     """Return E_n, the difference over the combined 95% half-widths.
 
     ISO 13528's measure of agreement: |E_n| <= 1 means the two values
-    agree within their intervals.
+    agree within their intervals. It takes the two as independent. When
+    an input moves both, ``shared`` is the product of the parts of u_a
+    and u_b that come from it, their covariance, which comes off twice
+    from the difference's variance (GUM, Sec. 5.2.2, Eq. 13; audit
+    UNC-3).
     """
-    return (a - b) / math.hypot(u_a, u_b)
+    variance = u_a**2 + u_b**2 - 2.0 * shared
+    if variance <= 0.0:
+        # Nothing but the shared input: only a zero difference agrees.
+        return 0.0 if a == b else math.copysign(math.inf, a - b)
+    return (a - b) / math.sqrt(variance)
 
 
 def build_datasheet(
@@ -108,6 +118,7 @@ def build_datasheet(
     lines += cross_checks(rows, published)
     lines += load_robustness(rows)
     lines += motor_constant(rows)
+    lines += cogging_less_drag(rows)
     lines += ideal_bandwidth(rows, published)
     lines += unmeasured_table(rows, published)
     lines += ["## Methods", ""]
@@ -158,6 +169,20 @@ def with_cradle(run: SavedRun, row: DatasheetRow) -> DatasheetRow:
         return row
     w = calibration["uncertainty_pct"] / 100.0 * abs(row.value)
     return replace(row, u95=math.hypot(row.u95, w))
+
+
+def shared_cradle_w(a: SavedRun, b: SavedRun) -> float:
+    """Return W, relative, if two runs used one cradle calibration.
+
+    Their torques are then divided by the same sensitivity, so the
+    calibration moves both the same way: fully correlated (audit
+    UNC-3). Different calibrations, or none, are taken as independent,
+    and give 0.
+    """
+    first, second = cradle_calibration_of(a), cradle_calibration_of(b)
+    if first is None or second is None or first["run"] != second["run"]:
+        return 0.0
+    return float(first["uncertainty_pct"]) / 100.0
 
 
 def measured_table(
@@ -228,24 +253,32 @@ def cross_checks(
     rows: Sequence[tuple[SavedRun, DatasheetRow]],
     published: PublishedSpec | None,
 ) -> list[str]:
-    """Compare two tests that measure the same quantity, by E_n."""
-    by_key: dict[str, list[tuple[str, float, float]]] = {}
-    names: dict[str, str] = {}
+    """Compare two tests that measure the same quantity, by E_n.
+
+    Two results from the cradle under one calibration share its W,
+    which E_n then takes out (audit UNC-3).
+    """
+    by_key: dict[str, list[tuple[SavedRun, DatasheetRow]]] = {}
     for run, row in rows:
         if row.u95 is not None and row.u95 > 0.0:
-            entry = (test_of(run).title, row.value, row.u95)
-            by_key.setdefault(row.key, []).append(entry)
-            names.setdefault(row.key, row.label)
+            by_key.setdefault(row.key, []).append((run, row))
     lines = []
     for key, entries in by_key.items():
         if len(entries) < 2:
             continue
         spec = published.get(key) if published else None
-        (test_a, a, u_a), (test_b, b, u_b) = entries[0], entries[1]
-        en = en_number(a, u_a, b, u_b)
+        (run_a, row_a), (run_b, row_b) = entries[0], entries[1]
+        a, u_a, test_a = row_a.value, row_a.u95 or 0.0, test_of(run_a).title
+        b, u_b, test_b = row_b.value, row_b.u95 or 0.0, test_of(run_b).title
+        w = (
+            shared_cradle_w(run_a, run_b)
+            if row_a.from_cradle and row_b.from_cradle
+            else 0.0
+        )
+        en = en_number(a, u_a, b, u_b, shared=(w * a) * (w * b))
         agree = "yes" if abs(en) <= 1.0 else "no: check both calibrations"
         lines.append(
-            f"| {spec.label if spec else names[key]}"
+            f"| {spec.label if spec else row_a.label}"
             f" | {test_a} and {test_b} | {percent_difference(a, b)}"
             f" | {en:.2f} | {agree} |"
         )
@@ -317,15 +350,17 @@ def motor_constant(
     With the phases shorted, the drag at low speed is Km^2 times the
     speed, so the shorted-drag test gives Km with half its damping's
     relative interval; when both are here, E_n compares them
-    (decision 021).
+    (decision 021). If both runs used the same cradle calibration, its
+    W moves Kt's Km by W and the drag's by W / 2, so E_n takes that
+    shared part out of the difference's interval (audit UNC-3).
     """
-    kt = next(
+    kt_run, kt = next(
         (
-            (row.value, row.u95 or 0.0)
+            (run, (row.value, row.u95 or 0.0))
             for run, row in rows
             if run.test == "torque_constant" and row.key == "kt_nm_a"
         ),
-        None,
+        (None, None),
     )
     r = next(
         (
@@ -335,13 +370,13 @@ def motor_constant(
         ),
         None,
     )
-    damping = next(
+    drag_run, damping = next(
         (
-            (row.value, row.u95 or 0.0)
-            for _, row in rows
+            (run, (row.value, row.u95 or 0.0))
+            for run, row in rows
             if row.key == "shorted_damping_nm_s_rad"
         ),
-        None,
+        (None, None),
     )
     found: list[tuple[str, float, float]] = []
     if kt is not None and r is not None:
@@ -378,13 +413,86 @@ def motor_constant(
     ]
     if len(found) == 2 and found[0][2] + found[1][2] > 0.0:
         (_, a, u_a), (_, b, u_b) = found
-        en = en_number(a, u_a, b, u_b)
-        verdict = "agree" if abs(en) <= 1.0 else "disagree"
+        w = (
+            shared_cradle_w(kt_run, drag_run)
+            if kt_run is not None and drag_run is not None
+            else 0.0
+        )
+        en = en_number(a, u_a, b, u_b, shared=(w * a) * (0.5 * w * b))
+        verdict = "agree" if abs(en) <= 1.0 else "do not agree"
         lines += [
             f"The two {verdict} within their intervals: E_n = {en:.2f}.",
             "",
         ]
     return lines
+
+
+def cogging_less_drag(
+    rows: Sequence[tuple[SavedRun, DatasheetRow]],
+) -> list[str]:
+    """Return the cogging amplitude less the drag on its speed ripple.
+
+    At the cogging test's low speed, cogging ripples the shaft speed at
+    its own order, and the cradle reads viscous drag on that ripple, b
+    times it, against the cogging. Averaging the two directions cancels
+    the drag at the mean speed, not this. As phasors at the dominant
+    order the cogging is the reading plus b times the speed ripple
+    (decision 008, audit F12). Its interval adds the reading's, b's
+    times the ripple and the ripple's times b in quadrature (GUM, Sec.
+    5.1.2), the ripple's quadrature part taken as exact. Shown when the
+    cogging run recorded its ripple and an inertia and friction run is
+    here.
+    """
+    cogging = next(
+        (
+            (run, row)
+            for run, row in rows
+            if row.key == "cogging_amplitude_nm"
+            and "speed_ripple_rad_s" in run.summary
+        ),
+        None,
+    )
+    b = next(
+        (
+            (row.value, row.u95 or 0.0)
+            for _, row in rows
+            if row.key == "viscous_friction_nm_s_rad"
+        ),
+        None,
+    )
+    if cogging is None or b is None:
+        return []
+    run, row = cogging
+    read, u_read = row.value, row.u95 or 0.0
+    ripple = run.summary["speed_ripple_rad_s"]
+    u_ripple = run.summary["speed_ripple_ci95_rad_s"]
+    quadrature = run.summary["speed_ripple_quadrature_rad_s"]
+    in_phase = read + b[0] * ripple
+    corrected = math.hypot(in_phase, b[0] * quadrature)
+    u95 = math.hypot(u_read, ripple * b[1], b[0] * u_ripple)
+    order = round(run.summary["dominant_order"])
+    return [
+        "## Cogging less the drag on its speed ripple",
+        "",
+        "At the cogging test's low speed, the cogging itself ripples the"
+        " shaft's speed at its order, and the cradle reads viscous drag"
+        " on that ripple, b times it, against the cogging. Averaging the"
+        " two directions cancels the drag at the mean speed but not this"
+        " part. With b from the inertia and friction test, the cogging"
+        " is the reading plus b times the ripple in phase with it"
+        " (decision 008).",
+        "",
+        "| Quantity | Value (± 95%) | Unit |",
+        "| --- | --- | --- |",
+        f"| Cogging amplitude at order {order}, as read |"
+        f" {with_interval(read, u_read)} | N·m |",
+        "| Speed ripple at that order, in phase with the cogging |"
+        f" {with_interval(ripple, u_ripple)} | rad/s |",
+        f"| Viscous friction b | {with_interval(*b)} | N·m·s/rad |",
+        "| Cogging amplitude, less the drag on the ripple |"
+        f" {with_interval(corrected, u95)} | N·m |",
+        "",
+    ]
 
 
 def ideal_bandwidth(

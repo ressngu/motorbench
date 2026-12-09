@@ -141,7 +141,7 @@ The absorber spins the motor with its phases open, from 25 to 200 rpm in 25 rpm 
 
 ### Cogging torque
 
-The absorber turns the motor slowly with its phases open, one revolution each way. The shaft encoder gives the angle of every torque sample. The average of the two directions is the cogging torque, and half their difference is the drag. Methods: Leitner et al. (2020) for the two directions, and IEEE Std 1812 as described by Taran et al. (2019) for the peak-to-peak value. It takes about 6 minutes with the defaults.
+The absorber turns the motor slowly with its phases open, one revolution each way. The shaft encoder gives the angle of every torque sample. The average of the two directions is the cogging torque, and half their difference is the drag. At this speed the cogging also ripples the shaft's speed, so the test records that ripple too; the datasheet uses it to add back the viscous drag it puts on the reading, 0.9% on the simulated BotWheel (decision 008). Methods: Leitner et al. (2020) for the two directions, and IEEE Std 1812 as described by Taran et al. (2019) for the peak-to-peak value. It takes about 6 minutes with the defaults.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -194,6 +194,7 @@ Nothing is attached to the shaft. Each trial starts at rest, steps the speed and
 | Highest frequency | 1 to 100 Hz | 100 Hz | Last test frequency; 100 Hz leaves ten readings a period |
 | Frequencies | 5 to 50 | 20 | Number of test frequencies, spaced evenly on a log scale |
 | Trials | 2 to 10 | 5 | Number of trials, each a step and a sweep |
+| Delay outside the loop | 0 to 20 ms | 0 ms | The command's latency and the reading's filtering, outside the loop; taken out of the response before the margins, since it would lower the phase margin. 0 on the simulator; measured on the rig |
 
 ### Position loop
 
@@ -208,6 +209,7 @@ Nothing is attached to the shaft. Each trial holds the shaft where it is, steps 
 | Highest frequency | 1 to 100 Hz | 30 Hz | Last test frequency |
 | Frequencies | 5 to 50 | 20 | Number of test frequencies, spaced evenly on a log scale |
 | Trials | 2 to 10 | 5 | Number of trials, each a step and a sweep |
+| Delay outside the loop | 0 to 20 ms | 0 ms | The command's latency and the reading's filtering, outside the loop; taken out of the response before the margins, since it would lower the phase margin. 0 on the simulator; measured on the rig |
 
 Friction matters more in a small sine, so the bandwidth depends on the amplitude, as Lee et al. found. To compare two motors, use the same amplitude.
 
@@ -235,6 +237,7 @@ The absorber is coupled to the motor, as for the back-EMF test, and holds a torq
 | Highest frequency | 1 to 100 Hz | 100 Hz | Last test frequency |
 | Frequencies | 5 to 50 | 20 | Number of test frequencies, spaced evenly on a log scale |
 | Trials | 2 to 10 | 5 | Number of trials |
+| Delay outside the loop | 0 to 20 ms | 0 ms | The command's latency and the reading's filtering, outside the loop; taken out of the response before the margins, since it would lower the phase margin. 0 on the simulator; measured on the rig |
 
 ### Position loop under load
 
@@ -250,6 +253,7 @@ The absorber is coupled to the motor and holds a torque against the step. Each t
 | Highest frequency | 1 to 100 Hz | 30 Hz | Last test frequency |
 | Frequencies | 5 to 50 | 20 | Number of test frequencies, spaced evenly on a log scale |
 | Trials | 2 to 10 | 5 | Number of trials |
+| Delay outside the loop | 0 to 20 ms | 0 ms | The command's latency and the reading's filtering, outside the loop; taken out of the response before the margins, since it would lower the phase margin. 0 on the simulator; measured on the rig |
 
 The load is the absorber's current times its torque constant, 0.0912 N·m/A from its datasheet. Torres et al. load an actuator with its nominal torque, about 4.76 N·m for the BotWheel, which is more than the absorber can hold for long.
 
@@ -381,7 +385,7 @@ Press "Make datasheet", or run:
 uv run motorbench-datasheet
 ```
 
-It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). The drag test gives Km too, and when both are there the section compares them with E_n (decision 021). When the inertia and friction, the efficiency map and a loop test have run, a "Bandwidth against the ideal" section gives Torres et al.'s BWPI and UBUL: each loop's bandwidth, free and under load, over an ideal one from the inertia, the friction, the peak torque and the nominal speed (Sec. 5.1.1, Eqs. 2–5, 7 and 11; decision 020). A "Cradle correction" section gives the calibration each torque-constant and cogging run was corrected by, or says it had none; the intervals of their results include the calibration's W (decision 019). Decision 009 explains each choice.
+It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). The drag test gives Km too, and when both are there the section compares them with E_n (decision 021); if both runs used the same cradle calibration, E_n allows for the error they share (decision 009). When the cogging and the inertia and friction tests have both run, a "Cogging less the drag on its speed ripple" section adds back the viscous drag that the cogging's own speed ripple puts on the reading (decision 008). When the inertia and friction, the efficiency map and a loop test have run, a "Bandwidth against the ideal" section gives Torres et al.'s BWPI and UBUL: each loop's bandwidth, free and under load, over an ideal one from the inertia, the friction, the peak torque and the nominal speed (Sec. 5.1.1, Eqs. 2–5, 7 and 11; decision 020). A "Cradle correction" section gives the calibration each torque-constant and cogging run was corrected by, or says it had none; the intervals of their results include the calibration's W (decision 019). Decision 009 explains each choice.
 
 ## Another motor
 

@@ -65,6 +65,24 @@ def test_the_bandwidth_holds_on_the_tests_coarse_grid() -> None:
     )
 
 
+def test_a_delay_outside_the_loop_lowers_the_phase_margin() -> None:
+    # Audit F11: a delay between command and reading lags T's phase but
+    # not its gain, and L = T / (1 - T) then has a smaller phase margin
+    # than the loop's own.
+    frequencies = np.geomspace(0.5, 100.0, 20)
+    s = 2j * math.pi * frequencies
+    closed = closed_loop(2.0 * math.pi * 10.0 / s)  # 90° margin
+    delayed = closed * np.exp(-s * 0.002)
+    lagged, own = margins(frequencies, delayed), margins(frequencies, closed)
+    assert lagged.phase_margin_deg is not None
+    assert own.phase_margin_deg is not None
+    assert lagged.phase_margin_deg < own.phase_margin_deg - 3.0
+    gain_db = [20 * np.log10(np.abs(t)) for t in (delayed, closed)]
+    assert bandwidth_hz(frequencies, gain_db[0]) == pytest.approx(
+        bandwidth_hz(frequencies, gain_db[1])
+    )
+
+
 def test_no_bandwidth_if_the_gain_never_crosses() -> None:
     assert bandwidth_hz(F_HZ, np.zeros(F_HZ.size)) is None
     assert bandwidth_hz(F_HZ, np.full(F_HZ.size, -5.0)) is None
@@ -316,6 +334,7 @@ def test_settings_follow_decision_12() -> None:
         "high_hz",
         "points",
         "trials",
+        "outside_delay_ms",
     ]
     names = [row.name for row in PositionLoopTest.params()]
     assert names == [
@@ -326,6 +345,7 @@ def test_settings_follow_decision_12() -> None:
         "high_hz",
         "points",
         "trials",
+        "outside_delay_ms",
     ]
 
 
@@ -426,6 +446,34 @@ def test_the_settings_are_recorded_as_set() -> None:
     assert PositionLoopTest().settings_dict()["step_deg"] == 180.0
 
 
+def test_the_delay_outside_the_loop_comes_out_before_the_margins() -> None:
+    # The simulator has no delay outside its loop, so taking out 2 ms
+    # raises the phase margin and leaves the bandwidth: the setting
+    # reaches the analysis, and only its margins.
+    def analyzed(delay_ms: float) -> LoopResult:
+        band = {"low_hz": 2.0, "high_hz": 20.0}
+        test = SpeedLoopTest.from_params(
+            {**SHORT, **band, "outside_delay_ms": delay_ms}
+        )
+        bench = SimBench(configuration=Configuration.FREE)
+        return test.analyze(test.execute(bench.rig(), ListSink()))
+
+    own, shifted = analyzed(0.0), analyzed(2.0)
+    assert shifted.bandwidths_hz == own.bandwidths_hz
+    for a, b in zip(own.margins, shifted.margins, strict=True):
+        assert a.phase_margin_deg is not None
+        assert b.phase_margin_deg is not None
+        assert b.phase_margin_deg > a.phase_margin_deg + 3.0
+    summary = SpeedLoopTest.from_params({"outside_delay_ms": 2.0}).summary(
+        shifted
+    )
+    assert summary["outside_delay_ms"] == 2.0
+    rows = {r.key: r for r in SpeedLoopTest.datasheet_rows(summary)}
+    assert rows["speed_loop_phase_margin_deg"].label.endswith(
+        ", 2 ms outside the loop taken out"
+    )
+
+
 def test_settings_reach_the_plan() -> None:
     plan = SpeedLoopTest(SpeedLoopSettings(step_rpm=60.0)).plan()
     assert plan.step == pytest.approx(2.0 * math.pi)
@@ -464,6 +512,7 @@ def test_loaded_settings_follow_decision_14() -> None:
         "high_hz",
         "points",
         "trials",
+        "outside_delay_ms",
     ]
     names = [row.name for row in LoadedPositionLoopTest.params()]
     assert names == [
@@ -475,6 +524,7 @@ def test_loaded_settings_follow_decision_14() -> None:
         "high_hz",
         "points",
         "trials",
+        "outside_delay_ms",
     ]
     # No more than the absorber's rated torque.
     with pytest.raises(ValueError, match="Load torque"):
