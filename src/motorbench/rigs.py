@@ -1,0 +1,184 @@
+"""Rig files: how the bench is set up (decision 031).
+
+The rig plan's counterpart to the motor file. One TOML file says what
+the bench is: the cradle's arm and load cells, which decide whether a
+calibration still applies and when the cradle overloads; the supply's
+bus window; and the absorber with its safety limits. A run records the
+file's name, its SHA-256 and the cradle's setup, so a run folder says
+which setup made it. The simulated bench's file ships in the package.
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import hashlib
+import tomllib
+from dataclasses import dataclass, replace
+from importlib.resources import files
+from importlib.resources.abc import Traversable
+from pathlib import Path
+from typing import Any
+
+from motorbench.motors import (
+    MotorFileError,
+    SafetyLimits,
+    limits_from,
+    number,
+    text,
+)
+
+
+class RigFileError(MotorFileError):
+    """A rig file is missing something or holds a wrong value."""
+
+
+@dataclass(frozen=True)
+class CradleSetup:
+    """The cradle as it is set up and calibrated.
+
+    Attributes:
+        arm_mm: The load cells' distance from the motor's axis.
+        load_cells: The pair's model and serial numbers.
+        full_scale_nm: The cells' full scale as a torque at that arm.
+        recalibrate_days: How old a calibration may be and still apply.
+    """
+
+    arm_mm: float
+    load_cells: str
+    full_scale_nm: float
+    recalibrate_days: float
+
+    def identity(self) -> dict[str, object]:
+        """Return what a calibration must share to apply."""
+        return {"arm_mm": self.arm_mm, "load_cells": self.load_cells}
+
+
+@dataclass(frozen=True)
+class RigFile:
+    """What a rig file holds.
+
+    Attributes:
+        name: The bench's name.
+        cradle: The cradle's setup.
+        min_bus_v: The supply's lowest bus voltage.
+        max_bus_v: Its highest.
+        absorber: The absorber's name, or None without one.
+        absorber_limits: What the safety layer holds the absorber to.
+        sha256: The file's SHA-256.
+    """
+
+    name: str
+    cradle: CradleSetup
+    min_bus_v: float
+    max_bus_v: float
+    absorber: str | None
+    absorber_limits: SafetyLimits | None
+    sha256: str = ""
+
+    def motor_limits(self, limits: SafetyLimits) -> SafetyLimits:
+        """Return a motor's limits within this rig's bus window.
+
+        The motor file gives the bus the motor may run from; the rig's
+        supply gives the bus it does run from. The run holds the motor
+        to both (decision 028).
+        """
+        supply = replace(
+            limits, min_bus_v=self.min_bus_v, max_bus_v=self.max_bus_v
+        )
+        return limits.strictest(supply)
+
+    def record(self) -> dict[str, object]:
+        """Return what a run records about the rig file."""
+        return {
+            "name": self.name,
+            "sha256": self.sha256,
+            "cradle": self.cradle.identity(),
+        }
+
+
+SIMULATED_FILE: Traversable = (
+    files("motorbench") / "rig_files" / "simulated.toml"
+)
+"""The simulated bench's rig file, which ships with motorbench."""
+
+CRADLE_ENTRIES = ("arm_mm", "load_cells", "full_scale_nm", "recalibrate_days")
+"""The ``[cradle]`` table's entries, all of them and no others."""
+
+
+def load_rig(path: Path | Traversable) -> RigFile:
+    """Read and check a rig file.
+
+    Raises:
+        RigFileError: If the file can't be read or isn't TOML, misses a
+            value, has one it shouldn't, or holds values that can't
+            hold. The message names the file and the value.
+    """
+    try:
+        content = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise RigFileError(
+            f"{path.name}: can't be read ({error.strerror})"
+        ) from None
+    try:
+        data = tomllib.loads(content)
+        rig = _rig_from(data)
+    except tomllib.TOMLDecodeError as error:
+        raise RigFileError(f"{path.name}: not valid TOML: {error}") from None
+    except MotorFileError as error:
+        raise RigFileError(f"{path.name}: {error}") from None
+    digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    return replace(rig, sha256=digest)
+
+
+def _rig_from(data: dict[str, Any]) -> RigFile:
+    """Build a rig from a parsed file, checking every value."""
+    unknown = sorted(set(data) - {"name", "cradle", "supply", "absorber"})
+    if unknown:
+        raise RigFileError(f"unknown entries {unknown}")
+    name = text(data, "name")
+    cradle = _table(data, "cradle", CRADLE_ENTRIES)
+    setup = CradleSetup(
+        arm_mm=float(number(cradle["arm_mm"], "'arm_mm'")),
+        load_cells=text(cradle, "load_cells"),
+        full_scale_nm=float(
+            number(cradle["full_scale_nm"], "'full_scale_nm'")
+        ),
+        recalibrate_days=float(
+            number(cradle["recalibrate_days"], "'recalibrate_days'")
+        ),
+    )
+    for key in ("arm_mm", "full_scale_nm", "recalibrate_days"):
+        if getattr(setup, key) <= 0.0:
+            raise RigFileError(f"'{key}' must be above zero")
+    supply = _table(data, "supply", ("min_bus_v", "max_bus_v"))
+    low = float(number(supply["min_bus_v"], "'min_bus_v'"))
+    high = float(number(supply["max_bus_v"], "'max_bus_v'"))
+    if not 0.0 <= low < high:
+        raise RigFileError("the bus window needs 0 <= min_bus_v < max_bus_v")
+    absorber, limits = None, None
+    if "absorber" in data:
+        table = _table(data, "absorber", ("name", "limits"))
+        absorber = text(table, "name")
+        if not isinstance(table["limits"], dict):
+            raise RigFileError("[absorber.limits] must be a table")
+        limits = limits_from(table["limits"], "[absorber.limits]")
+    return RigFile(name, setup, low, high, absorber, limits)
+
+
+def _table(
+    data: dict[str, Any], key: str, entries: tuple[str, ...]
+) -> dict[str, Any]:
+    """Return a table that must hold exactly ``entries``."""
+    table = data.get(key)
+    if not isinstance(table, dict):
+        raise RigFileError(f"it has no [{key}] table")
+    missing = [name for name in entries if name not in table]
+    if missing:
+        raise RigFileError(f"[{key}] misses {', '.join(missing)}")
+    extra = sorted(set(table) - set(entries))
+    if extra:
+        raise RigFileError(f"[{key}] has unknown {', '.join(extra)}")
+    return table
+
+
+SIMULATED_RIG = load_rig(SIMULATED_FILE)
+"""The simulated bench, from its rig file."""

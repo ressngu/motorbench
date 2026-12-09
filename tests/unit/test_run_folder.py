@@ -46,12 +46,15 @@ from motorbench.interfaces import (
 from motorbench.motors import BOTWHEEL as BOTWHEEL_FILE
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
+from motorbench.rigs import SIMULATED_RIG, RigFile
 from motorbench.run_folder import (
     PACKAGES,
     ROWS_PER_WRITE,
+    RUN_FORMAT,
     SWITCH_INTERVAL_S,
     Run,
     RunFolder,
+    completed_runs,
     git_commit,
     latest_calibration,
     record_run,
@@ -522,18 +525,22 @@ def save_calibration(
     minute: int,
     sensitivity: float = 2.0,
     outcome: str = "completed",
+    rig_file: RigFile | None = None,
+    day: int = 4,
 ) -> Path:
     """Write a calibration's run folder, minus the data."""
-    started = datetime(2026, 12, 4, 9, minute).astimezone()
+    started = datetime(2026, 12, day, 9, minute).astimezone()
     folder = root / f"{started:%Y-%m-%d_%H%M%S}_calibration"
     folder.mkdir(parents=True)
-    info = {
+    info: dict[str, object] = {
         "test": "calibration",
         "settings": CalibrationTest().settings_dict(),
         "rig": rig_info,
         "started": started.isoformat(timespec="seconds"),
         "outcome": outcome,
     }
+    if rig_file is not None:
+        info["rig_file"] = rig_file.record()
     summary = {
         "sensitivity_pos": sensitivity,
         "sensitivity_neg": sensitivity,
@@ -544,21 +551,99 @@ def save_calibration(
     return folder
 
 
-def test_the_newest_calibration_on_this_rig_and_motor_applies(
+def test_the_newest_calibration_on_this_cradle_applies_to_any_motor(
     tmp_path: Path,
 ) -> None:
+    # Audit F1, decision 031: a calibration belongs to the cradle's arm
+    # and load cells, whatever motor is in it.
     rig_info = SimBench().describe()
-    assert latest_calibration(tmp_path / "no runs yet", rig_info) is None
-    save_calibration(tmp_path, rig_info, minute=1)
-    newer = save_calibration(tmp_path, rig_info, minute=2)
-    save_calibration(tmp_path, rig_info, minute=3, outcome="stopped: STOP")
-    save_calibration(tmp_path, {**rig_info, "motor": "U5"}, minute=4)
-    save_calibration(tmp_path, {**rig_info, "type": "odrive"}, minute=5)
-    found = latest_calibration(tmp_path, rig_info)
+    cradle = SIMULATED_RIG.cradle
+    now = datetime(2026, 12, 4, 10, 0).astimezone()
+    assert latest_calibration(tmp_path / "none yet", rig_info, cradle) is None
+    save_calibration(tmp_path, rig_info, minute=1, rig_file=SIMULATED_RIG)
+    newer = save_calibration(
+        tmp_path, {**rig_info, "motor": "U5"}, minute=2, rig_file=SIMULATED_RIG
+    )
+    save_calibration(
+        tmp_path,
+        rig_info,
+        minute=3,
+        outcome="stopped: STOP",
+        rig_file=SIMULATED_RIG,
+    )
+    save_calibration(  # on another arm
+        tmp_path,
+        rig_info,
+        minute=4,
+        rig_file=replace(SIMULATED_RIG, cradle=replace(cradle, arm_mm=300.0)),
+    )
+    save_calibration(  # on the rig, not the simulator
+        tmp_path,
+        {**rig_info, "type": "odrive"},
+        minute=5,
+        rig_file=SIMULATED_RIG,
+    )
+    save_calibration(tmp_path, rig_info, minute=6)  # with no rig file
+    found = latest_calibration(tmp_path, rig_info, cradle, now)
     assert found is not None
     assert found.run == newer.name
     # The bench's other settings, such as its seed, don't matter.
-    assert latest_calibration(tmp_path, {**rig_info, "seed": 7}) == found
+    assert (
+        latest_calibration(tmp_path, {**rig_info, "seed": 7}, cradle) == found
+    )
+    # Moving the arm asks for a new calibration.
+    moved = replace(cradle, arm_mm=50.0)
+    assert latest_calibration(tmp_path, rig_info, moved, now) is None
+    # A run with no rig file finds only calibrations made without one.
+    plain = latest_calibration(tmp_path, rig_info)
+    assert plain is not None
+    assert plain.run.endswith("090600_calibration")
+
+
+def test_a_calibration_older_than_the_rig_allows_doesnt_apply(
+    tmp_path: Path,
+) -> None:
+    rig_info = SimBench().describe()
+    save_calibration(
+        tmp_path, rig_info, minute=1, day=1, rig_file=SIMULATED_RIG
+    )
+    cradle = SIMULATED_RIG.cradle  # 30 days
+    on_time = datetime(2026, 12, 31, 9, 0).astimezone()
+    late = datetime(2026, 12, 31, 9, 2).astimezone()
+    assert latest_calibration(tmp_path, rig_info, cradle, on_time) is not None
+    assert latest_calibration(tmp_path, rig_info, cradle, late) is None
+
+
+def test_the_rig_file_narrows_the_bus_guards_the_cradle_and_is_named(
+    tmp_path: Path,
+) -> None:
+    # Decision 031: the supply's window, the cradle's overload at 90% of
+    # full scale (audit SAF-2), and run.json names the rig file.
+    small = replace(
+        SIMULATED_RIG,
+        min_bus_v=34.0,
+        cradle=replace(SIMULATED_RIG.cradle, full_scale_nm=1.0),
+    )
+    bench = SimBench(seed=1)
+    run = Run(
+        TorqueConstantTest(QUICK),  # 1 A: about 0.95 N·m, over 0.9 N·m
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+        rig_file=small,
+    )
+    assert run.limits.min_bus_v == 34.0
+    assert run.limits.max_bus_v == BOTWHEEL_LIMITS.max_bus_v
+    with pytest.raises(SafetyStopError, match="90% of its 1 N·m full scale"):
+        run.execute()
+    assert run.folder is not None
+    info = read_json(run.folder / "run.json")
+    assert info["rig_file"] == small.record()
+    outcome = info["outcome"]
+    assert isinstance(outcome, str)
+    assert outcome.startswith("stopped: cradle ")
+    assert not bench.drive.enabled
 
 
 def test_a_cradle_test_reads_through_the_calibration_and_records_it(
@@ -676,3 +761,27 @@ def test_the_latest_measured_kt_replaces_the_published_one(
     assert with_measured_kt(BOTWHEEL_FILE.values, tmp_path, other) == (
         BOTWHEEL_FILE.values
     )
+
+
+def test_a_run_says_its_format_and_a_newer_one_is_refused(
+    tmp_path: Path,
+) -> None:
+    # Audit item DAT-1: old folders read as before; a folder from a
+    # newer motorbench is refused, not misread.
+    bench = SimBench(seed=1)
+    _, path = record_run(
+        TorqueConstantTest(QUICK),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+    )
+    info = read_json(path / "run.json")
+    assert info["format"] == RUN_FORMAT
+    del info["format"]  # as every run before the key
+    (path / "run.json").write_text(json.dumps(info), encoding="utf-8")
+    assert [run.folder for run in completed_runs(tmp_path)] == [path]
+    info["format"] = RUN_FORMAT + 1
+    (path / "run.json").write_text(json.dumps(info), encoding="utf-8")
+    with pytest.raises(ValueError, match="newer than this motorbench's"):
+        completed_runs(tmp_path)

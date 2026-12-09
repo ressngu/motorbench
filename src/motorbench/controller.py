@@ -42,6 +42,7 @@ from motorbench.motors import MotorFile
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Rig, TestProcedure
 from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
+from motorbench.rigs import RigFile
 from motorbench.rounding import with_unit
 from motorbench.run_folder import Run
 from motorbench.safety import SafetyLimits
@@ -232,6 +233,7 @@ class RunController:
         limits: SafetyLimits,
         absorber_limits: SafetyLimits | None = None,
         motor: MotorFile | None = None,
+        rig_file: RigFile | None = None,
     ) -> None:
         """Create the controller, with no test running.
 
@@ -242,11 +244,14 @@ class RunController:
                 (decision 007).
             motor: The motor file the limits came from, which each
                 run names (audit item DAT-4).
+            rig_file: How the bench is set up, which each run applies
+                and names (decision 031).
         """
         self._root = root
         self._limits = limits
         self._absorber_limits = absorber_limits
         self._motor = motor
+        self._rig_file = rig_file
         self._messages: queue.SimpleQueue[Message] = queue.SimpleQueue()
         self._run: Run[Any, Any] | None = None
         self._thread: threading.Thread | None = None
@@ -288,6 +293,7 @@ class RunController:
             absorber_limits=self._absorber_limits,
             sinks=(_QueueSink(self._messages),),
             motor=self._motor,
+            rig_file=self._rig_file,
         )
         self._run = run
         self._thread = threading.Thread(

@@ -1,0 +1,185 @@
+"""The cradle in use: its calibration applied, and its overload guarded.
+
+What a completed cradle calibration found, as later runs apply it
+(decision 019), and two decorators on the cradle, as ``SafeDrive`` is
+on a drive: one divides each reading by the calibration's sensitivity,
+the other stops the run when a reading nears the load cells' full
+scale (decision 031; audit item SAF-2). They live here, not with the
+calibration test, because the run folder applies them to every cradle
+test (audit finding F23).
+
+AI usage: drafted with Claude; reviewed and edited by me.
+"""
+
+import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, Self
+
+import numpy as np
+from numpy.typing import NDArray
+
+from motorbench.interfaces import TorqueSensor, TorqueSeries
+from motorbench.safety import SafetyStopError
+
+
+@dataclass(frozen=True)
+class CradleCalibration:
+    """What a saved calibration found, as later runs apply it.
+
+    Attributes:
+        run: The calibration's run folder name.
+        sensitivity_pos: Reading per newton-metre, positive torque.
+        sensitivity_neg: Reading per newton-metre, negative torque.
+        uncertainty_pct: Its expanded uncertainty W (k = 2), the
+            largest of either side, relative to the reading.
+        low_nm: The smallest torque it was calibrated at.
+        high_nm: The largest.
+    """
+
+    run: str
+    sensitivity_pos: float
+    sensitivity_neg: float
+    uncertainty_pct: float
+    low_nm: float
+    high_nm: float
+
+    def __post_init__(self) -> None:
+        """Check that the sensitivities can divide a reading.
+
+        Raises:
+            ValueError: If either isn't positive and finite.
+        """
+        for sensitivity in (self.sensitivity_pos, self.sensitivity_neg):
+            if not (math.isfinite(sensitivity) and sensitivity > 0.0):
+                raise ValueError(
+                    f"A cradle sensitivity must be positive, not"
+                    f" {sensitivity}: check the load cells' wiring and the"
+                    " arm's side, then calibrate again."
+                )
+
+    @classmethod
+    def from_run(
+        cls,
+        run: str,
+        settings: Mapping[str, Any],
+        summary: Mapping[str, float],
+    ) -> Self:
+        """Read it from a calibration's saved settings and summary.
+
+        Args:
+            run: The run folder's name.
+            settings: The ``settings`` of its ``run.json``.
+            summary: Its ``summary.json``.
+        """
+        top_nm = (
+            settings["top_mass_kg"]
+            * settings["gravity_m_s2"]
+            * settings["arm_mm"]
+            / 1000.0
+        )
+        return cls(
+            run=run,
+            sensitivity_pos=summary["sensitivity_pos"],
+            sensitivity_neg=summary["sensitivity_neg"],
+            uncertainty_pct=summary["uncertainty_pct"],
+            low_nm=top_nm / settings["steps"],
+            high_nm=top_nm,
+        )
+
+    def correct(self, torque_nm: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return tared readings divided by their sign's sensitivity."""
+        return np.where(
+            torque_nm >= 0.0,
+            torque_nm / self.sensitivity_pos,
+            torque_nm / self.sensitivity_neg,
+        )
+
+
+class CalibratedTorqueSensor(TorqueSensor):
+    """A cradle whose readings come corrected by its calibration.
+
+    A decorator, as ``SafeDrive`` is for drives: the test reads it as
+    any torque sensor (decision 019).
+    """
+
+    def __init__(
+        self, sensor: TorqueSensor, calibration: CradleCalibration
+    ) -> None:
+        """Wrap a cradle.
+
+        Args:
+            sensor: The cradle, read raw.
+            calibration: Its calibration.
+        """
+        self.sensor = sensor
+        self.calibration = calibration
+
+    def tare(self) -> None:
+        """Zero the cradle, which the correction then starts from."""
+        self.sensor.tare()
+
+    def read_block(self, duration_s: float) -> TorqueSeries:
+        """Return the cradle's samples, corrected."""
+        block = self.sensor.read_block(duration_s)
+        corrected = self.calibration.correct(block.torque_nm)
+        return TorqueSeries(block.t_s, corrected)
+
+
+OVERLOAD_SHARE = 0.9
+"""Share of the load cells' full scale at which a run stops.
+
+The rig plan's limit: the cradle at no more than 90% of full scale, so
+an overload never reaches the cells' rating (decision 031).
+"""
+
+
+class GuardedTorqueSensor(TorqueSensor):
+    """A cradle that stops the run before its load cells overload.
+
+    Each block is read raw, before any calibration, since the cells'
+    rating is in raw terms. A sample past ``OVERLOAD_SHARE`` of full
+    scale trips the run's latch, which disables every drive, and
+    raises (decision 031; audit item SAF-2).
+    """
+
+    def __init__(
+        self,
+        sensor: TorqueSensor,
+        full_scale_nm: float,
+        trip: Callable[[str], None],
+    ) -> None:
+        """Wrap a cradle.
+
+        Args:
+            sensor: The cradle, read raw.
+            full_scale_nm: The load cells' full scale, as a torque at
+                their arm.
+            trip: Stops the run with a reason, such as the safety
+                latch's ``trip()``.
+        """
+        self.sensor = sensor
+        self.limit_nm = OVERLOAD_SHARE * full_scale_nm
+        self._full_scale_nm = full_scale_nm
+        self._trip = trip
+
+    def tare(self) -> None:
+        """Zero the cradle."""
+        self.sensor.tare()
+
+    def read_block(self, duration_s: float) -> TorqueSeries:
+        """Return the cradle's samples, after checking each one.
+
+        Raises:
+            SafetyStopError: If a sample is past the limit.
+        """
+        block = self.sensor.read_block(duration_s)
+        peak = float(np.max(np.abs(block.torque_nm), initial=0.0))
+        if peak > self.limit_nm:
+            reason = (
+                f"cradle {peak:.2f} N·m is above {self.limit_nm:.3g} N·m,"
+                f" 90% of its {self._full_scale_nm:g} N·m full scale"
+            )
+            self._trip(reason)
+            raise SafetyStopError(reason)
+        return block

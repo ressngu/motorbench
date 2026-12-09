@@ -13,8 +13,8 @@ the disk, and ``run.json`` records how late the loops' ticks woke
 (decision 029).
 
 A test whose cradle readings come corrected reads them through the
-latest cradle calibration on the same rig and motor, and ``run.json``
-says which (decision 019).
+latest cradle calibration on the same cradle setup, and ``run.json``
+says which (decisions 019 and 031).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -28,17 +28,17 @@ import sys
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from importlib import metadata
 from itertools import islice
 from pathlib import Path
 from typing import Any, TextIO, cast
 
 from motorbench import __version__
-from motorbench.calibration import (
+from motorbench.cradle import (
     CalibratedTorqueSensor,
-    CalibrationTest,
     CradleCalibration,
+    GuardedTorqueSensor,
 )
 from motorbench.events import (
     AbsorberStates,
@@ -55,7 +55,16 @@ from motorbench.events import (
 from motorbench.interfaces import STATE_FIELDS, state_values
 from motorbench.motors import MotorFile, MotorValues
 from motorbench.procedure import Rig, TestProcedure
+from motorbench.rigs import CradleSetup, RigFile
 from motorbench.safety import SafeDrive, SafetyLatch, SafetyLimits
+
+RUN_FORMAT = 2
+"""The format of ``run.json`` this version writes (audit item DAT-1).
+
+1: every folder from before the key, v0.1.0 to v0.23.0; they read as
+before. 2: adds ``format`` itself, with the rig file (decision 031).
+A reader refuses a format newer than its own rather than misread it.
+"""
 
 CURRENT_CONVENTION = "ODrive: q-axis current equals the peak phase current"
 """Recorded in every run, since Kt depends on the current convention."""
@@ -299,6 +308,7 @@ class Run[DataT, ResultT]:
         absorber_limits: SafetyLimits | None = None,
         sinks: Sequence[EventSink] = (),
         motor: MotorFile | None = None,
+        rig_file: RigFile | None = None,
     ) -> None:
         """Prepare the run. Nothing moves until ``execute()``.
 
@@ -314,6 +324,10 @@ class Run[DataT, ResultT]:
             sinks: Extra listeners, such as the GUI.
             motor: The motor file the limits came from, named in
                 ``run.json`` with its hash (audit item DAT-4).
+            rig_file: How the bench is set up (decision 031): its supply
+                narrows the motor's bus window, its cradle decides which
+                calibration applies and when the cradle overloads, and
+                ``run.json`` names it.
 
         Raises:
             ValueError: If the rig isn't set up for the test, has an
@@ -322,6 +336,10 @@ class Run[DataT, ResultT]:
         """
         procedure.check_rig(rig)
         self.procedure = procedure
+        if rig_file is not None:
+            limits = rig_file.motor_limits(limits)
+            if absorber_limits is None:
+                absorber_limits = rig_file.absorber_limits
         self.limits = limits.strictest(procedure.safety_limits(limits))
         procedure.check_limits(self.limits)
         self.latch = SafetyLatch()
@@ -345,10 +363,17 @@ class Run[DataT, ResultT]:
                 latch=self.latch,
                 name="absorber",
             )
+        cradle = None if rig_file is None else rig_file.cradle
         self.calibration: CradleCalibration | None = None
         if procedure.calibrated_cradle:
-            self.calibration = latest_calibration(root, rig_info)
+            self.calibration = latest_calibration(
+                root, rig_info, cradle, datetime.now().astimezone()
+            )
         torque = rig.torque
+        if cradle is not None:
+            torque = GuardedTorqueSensor(
+                torque, cradle.full_scale_nm, self.latch.trip
+            )
         if self.calibration is not None:
             torque = CalibratedTorqueSensor(torque, self.calibration)
         self.folder: Path | None = None
@@ -359,6 +384,7 @@ class Run[DataT, ResultT]:
         self._rig_info = dict(rig_info)
         self._sinks = tuple(sinks)
         self._motor = motor
+        self._rig_file = rig_file
 
     def execute(self) -> tuple[ResultT, Path]:
         """Run the test, saving everything to a new run folder.
@@ -372,6 +398,7 @@ class Run[DataT, ResultT]:
         folder = RunFolder(self._root / name)
         self.folder = folder.path
         info: dict[str, object] = {
+            "format": RUN_FORMAT,
             "test": procedure.name,
             "settings": procedure.settings_dict(),
             "rig": self._rig_info,
@@ -389,6 +416,8 @@ class Run[DataT, ResultT]:
             "packages": package_versions(),
             "started": started.isoformat(timespec="seconds"),
         }
+        if self._rig_file is not None:
+            info["rig_file"] = self._rig_file.record()
         if self._motor is not None:
             info["motor_file"] = {
                 "name": self._motor.name,
@@ -452,6 +481,7 @@ def record_run[DataT, ResultT](
     absorber_limits: SafetyLimits | None = None,
     sinks: Sequence[EventSink] = (),
     motor: MotorFile | None = None,
+    rig_file: RigFile | None = None,
 ) -> tuple[ResultT, Path]:
     """Run a procedure safely and save everything to a new run folder.
 
@@ -469,6 +499,7 @@ def record_run[DataT, ResultT](
         absorber_limits=absorber_limits,
         sinks=sinks,
         motor=motor,
+        rig_file=rig_file,
     )
     return run.execute()
 
@@ -551,7 +582,8 @@ def completed_runs(root: Path) -> list[SavedRun]:
     ``summary.json``.
 
     Raises:
-        ValueError: If ``root`` isn't a folder.
+        ValueError: If ``root`` isn't a folder, or a run is in a newer
+            format than this version reads.
     """
     if not root.is_dir():
         raise ValueError(
@@ -565,6 +597,12 @@ def completed_runs(root: Path) -> list[SavedRun]:
         if not (run_json.is_file() and summary_json.is_file()):
             continue
         info = json.loads(run_json.read_text(encoding="utf-8"))
+        if info.get("format", 1) > RUN_FORMAT:
+            raise ValueError(
+                f"The run {folder.name} is in format {info['format']}, newer"
+                f" than this motorbench's {RUN_FORMAT}: update motorbench to"
+                " read it."
+            )
         if info.get("outcome") != "completed":
             continue
         summary = json.loads(summary_json.read_text(encoding="utf-8"))
@@ -572,33 +610,64 @@ def completed_runs(root: Path) -> list[SavedRun]:
     return sorted(runs, key=lambda run: run.started)
 
 
-SAME_CRADLE = ("type", "motor")
-"""What a calibration's rig must share with a run's to apply to it.
+SAME_RIG = ("type", "motor")
+"""What a run's rig must share with another's for its results to apply.
 
-The same kind of bench, simulated or real, with the same motor in
-the cradle, as the datasheet groups runs by motor.
+The same kind of bench, simulated or real, with the same motor, as the
+datasheet groups runs by motor.
 """
 
 
 def latest_calibration(
-    root: Path, rig_info: Mapping[str, object]
+    root: Path,
+    rig_info: Mapping[str, object],
+    cradle: CradleSetup | None = None,
+    now: datetime | None = None,
 ) -> CradleCalibration | None:
-    """Return the newest completed cradle calibration for this rig.
+    """Return the newest completed cradle calibration for this cradle.
+
+    A calibration belongs to the cradle's setup, its arm and load
+    cells, whatever motor is in it; and it stops applying when it is
+    older than the rig file allows (decision 031; audit F1).
 
     Args:
         root: The runs folder.
-        rig_info: The rig's description, as a run records it.
+        rig_info: The rig's description, as a run records it; only its
+            kind of bench, simulated or real, must match.
+        cradle: The cradle's setup; None for a run without a rig file,
+            which matches calibrations made without one.
+        now: When the run starts, to judge the calibration's age.
 
     Returns:
-        The calibration, or None if no completed one in ``root`` was
-        made on the same kind of bench with the same motor.
+        The calibration, or None if no completed one in ``root`` fits,
+        or the newest that fits is too old.
     """
-    run = latest_run(root, rig_info, CalibrationTest.name)
-    if run is None:
+    if not root.is_dir():
         return None
-    return CradleCalibration.from_run(
-        run.folder.name, run.info["settings"], run.summary
-    )
+    wanted = None if cradle is None else cradle.identity()
+    for run in reversed(completed_runs(root)):
+        rig = run.info.get("rig")
+        rig_file = run.info.get("rig_file")
+        recorded = (
+            rig_file.get("cradle") if isinstance(rig_file, dict) else None
+        )
+        if (
+            run.test == "calibration"
+            and isinstance(rig, dict)
+            and rig.get("type") == rig_info.get("type")
+            and recorded == wanted
+        ):
+            too_old = (
+                cradle is not None
+                and now is not None
+                and now - run.started > timedelta(days=cradle.recalibrate_days)
+            )
+            if too_old:
+                return None
+            return CradleCalibration.from_run(
+                run.folder.name, run.info["settings"], run.summary
+            )
+    return None
 
 
 def with_measured_kt(
@@ -634,13 +703,13 @@ def latest_run(
     if not root.is_dir():
         return None
     # Through JSON, as run.json saved them, so that tuples are lists.
-    wanted = json.loads(json.dumps({k: rig_info.get(k) for k in SAME_CRADLE}))
+    wanted = json.loads(json.dumps({k: rig_info.get(k) for k in SAME_RIG}))
     for run in reversed(completed_runs(root)):
         rig = run.info.get("rig")
         if (
             run.test == test
             and isinstance(rig, dict)
-            and all(rig.get(k) == wanted[k] for k in SAME_CRADLE)
+            and all(rig.get(k) == wanted[k] for k in SAME_RIG)
         ):
             return run
     return None

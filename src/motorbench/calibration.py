@@ -10,9 +10,10 @@ resolution then give the calibration's expanded uncertainty, as DIN
 51309 combines them. Every torque sample and drive reading is sent out
 as events, so the run folder keeps them (decision 005).
 
-Later runs apply the result (decision 019): ``CradleCalibration`` is
-what a saved calibration found, and ``CalibratedTorqueSensor`` divides
-the cradle's readings by the sensitivity of their sign.
+Later runs apply the result (decision 019), through ``cradle.py``:
+``CradleCalibration`` is what a saved calibration found, and
+``CalibratedTorqueSensor`` divides the cradle's readings by the
+sensitivity of their sign.
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -21,11 +22,9 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Self
 
 import numpy as np
 from matplotlib.figure import Figure
-from numpy.typing import NDArray
 
 from motorbench.events import (
     DriveStates,
@@ -34,7 +33,7 @@ from motorbench.events import (
     TorqueSamples,
     TrialRow,
 )
-from motorbench.interfaces import HangMasses, TorqueSensor, TorqueSeries
+from motorbench.interfaces import HangMasses
 from motorbench.intervals import t95
 from motorbench.params import (
     check_params,
@@ -555,106 +554,3 @@ def plot_calibration(result: CalibrationResult, path: Path) -> None:
     bottom.legend()
     bottom.grid(alpha=0.3)
     fig.savefig(path, dpi=150)
-
-
-@dataclass(frozen=True)
-class CradleCalibration:
-    """What a saved calibration found, as later runs apply it.
-
-    Attributes:
-        run: The calibration's run folder name.
-        sensitivity_pos: Reading per newton-metre, positive torque.
-        sensitivity_neg: Reading per newton-metre, negative torque.
-        uncertainty_pct: Its expanded uncertainty W (k = 2), the
-            largest of either side, relative to the reading.
-        low_nm: The smallest torque it was calibrated at.
-        high_nm: The largest.
-    """
-
-    run: str
-    sensitivity_pos: float
-    sensitivity_neg: float
-    uncertainty_pct: float
-    low_nm: float
-    high_nm: float
-
-    def __post_init__(self) -> None:
-        """Check that the sensitivities can divide a reading.
-
-        Raises:
-            ValueError: If either isn't positive and finite.
-        """
-        for sensitivity in (self.sensitivity_pos, self.sensitivity_neg):
-            if not (math.isfinite(sensitivity) and sensitivity > 0.0):
-                raise ValueError(
-                    f"A cradle sensitivity must be positive, not"
-                    f" {sensitivity}: check the load cells' wiring and the"
-                    " arm's side, then calibrate again."
-                )
-
-    @classmethod
-    def from_run(
-        cls,
-        run: str,
-        settings: Mapping[str, Any],
-        summary: Mapping[str, float],
-    ) -> Self:
-        """Read it from a calibration's saved settings and summary.
-
-        Args:
-            run: The run folder's name.
-            settings: The ``settings`` of its ``run.json``.
-            summary: Its ``summary.json``.
-        """
-        top_nm = (
-            settings["top_mass_kg"]
-            * settings["gravity_m_s2"]
-            * settings["arm_mm"]
-            / 1000.0
-        )
-        return cls(
-            run=run,
-            sensitivity_pos=summary["sensitivity_pos"],
-            sensitivity_neg=summary["sensitivity_neg"],
-            uncertainty_pct=summary["uncertainty_pct"],
-            low_nm=top_nm / settings["steps"],
-            high_nm=top_nm,
-        )
-
-    def correct(self, torque_nm: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Return tared readings divided by their sign's sensitivity."""
-        return np.where(
-            torque_nm >= 0.0,
-            torque_nm / self.sensitivity_pos,
-            torque_nm / self.sensitivity_neg,
-        )
-
-
-class CalibratedTorqueSensor(TorqueSensor):
-    """A cradle whose readings come corrected by its calibration.
-
-    A decorator, as ``SafeDrive`` is for drives: the test reads it as
-    any torque sensor (decision 019).
-    """
-
-    def __init__(
-        self, sensor: TorqueSensor, calibration: CradleCalibration
-    ) -> None:
-        """Wrap a cradle.
-
-        Args:
-            sensor: The cradle, read raw.
-            calibration: Its calibration.
-        """
-        self.sensor = sensor
-        self.calibration = calibration
-
-    def tare(self) -> None:
-        """Zero the cradle, which the correction then starts from."""
-        self.sensor.tare()
-
-    def read_block(self, duration_s: float) -> TorqueSeries:
-        """Return the cradle's samples, corrected."""
-        block = self.sensor.read_block(duration_s)
-        corrected = self.calibration.correct(block.torque_nm)
-        return TorqueSeries(block.t_s, corrected)

@@ -229,9 +229,9 @@ class TestProcedure[DataT, ResultT](ABC):
     calibrated_cradle: ClassVar[bool] = False
     """Whether the cradle's readings reach the test corrected.
 
-    If so, a run corrects them by the latest calibration of the cradle
-    on the same rig and motor (decision 019). The calibration itself
-    reads them raw.
+    If so, a run corrects them by the latest calibration of the same
+    cradle setup (decisions 019 and 031). The calibration itself reads
+    them raw.
     """
 
     trace: ClassVar[str] = "iq_a"

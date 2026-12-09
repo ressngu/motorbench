@@ -14,15 +14,14 @@ import numpy as np
 import pytest
 
 from motorbench.calibration import (
-    CalibratedTorqueSensor,
     CalibrationSettings,
     CalibrationTest,
-    CradleCalibration,
     Series,
     Side,
     analyze_side,
 )
 from motorbench.cogging import CoggingTest
+from motorbench.cradle import CalibratedTorqueSensor, CradleCalibration
 from motorbench.events import ListSink, Progress, TorqueSamples, TrialRow
 from motorbench.interfaces import (
     HangMasses,

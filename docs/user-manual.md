@@ -306,7 +306,7 @@ Nothing is attached to the shaft, and both drives stay off. Fix the calibration 
 | Mass tolerance | 0 to 1 % | 0.005 % | The masses' tolerance, such as OIML class M1's |
 | Arm tolerance | 0 to 5 mm | 0.1 mm | How far the arm's length may be off |
 
-Once a calibration has completed, the torque-constant and cogging tests read the cradle through it: each reading is divided by the sensitivity for its sign. A calibration applies to later runs on the same bench with the same motor, so run those tests again after calibrating, and calibrate again whenever the cradle or the motor's mounting changes. `run.json` names the calibration a run used, and the datasheet adds its W to the torque results' intervals (decision 019). W was found from the lowest step to the top, 1.5 to 7.4 N·m with the defaults; cogging's much smaller torques lie below that range.
+Once a calibration has completed, the torque-constant and cogging tests read the cradle through it: each reading is divided by the sensitivity for its sign. A calibration applies to later runs on the same cradle setup, the arm and load cells the rig file names, whatever motor is in it, until it is older than the rig file's `recalibrate_days` (decision 031). Run those tests again after calibrating, and calibrate again whenever the arm or the load cells change: the rig file must then say so, and a calibration on another setup no longer applies. `run.json` names the calibration a run used, and the datasheet adds its W to the torque results' intervals (decision 019). W was found from the lowest step to the top, 1.5 to 7.4 N·m with the defaults; cogging's much smaller torques lie below that range.
 
 ### Cradle resonance
 
@@ -365,7 +365,7 @@ Each run is saved in its own folder in `runs/`, named by its start time and test
 
 | File | What it holds |
 | --- | --- |
-| `run.json` | The test, its settings, the rig, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended. For the torque-constant and cogging tests, also the cradle calibration their readings were corrected by, or null if there was none. Its `timing` says how many ticks the test's periodic loops took and how late they woke: the maximum and the 99.99th percentile in ms, and how many were later than their own period. On the simulator none is late (decision 029). |
+| `run.json` | Its format, the test, its settings, the rig and the rig file, the motor file, the package versions, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended. For the torque-constant and cogging tests, also the cradle calibration their readings were corrected by, or null if there was none. Its `timing` says how many ticks the test's periodic loops took and how late they woke: the maximum and the 99.99th percentile in ms, and how many were later than their own period. On the simulator none is late (decision 029). |
 | `trials.csv` | One row for each trial, or for each frequency of each trial in the loop tests |
 | `drive_states.csv` | Every reading of the motor's drive: time, current, speed, angle, bus voltage, temperature and bus current (positive while the drive draws power). The loop tests read every 1 ms, so theirs holds about 30 MB, and the speed loop under load about 60 MB. |
 | `absorber_states.csv` | Every reading of the absorber's drive, with the same columns, in the tests that couple it to the motor. In the loaded and disturbance tests its current is the load, so the file is about as large as `drive_states.csv`. |
@@ -388,6 +388,24 @@ uv run motorbench-datasheet
 
 It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). The drag test gives Km too, and when both are there the section compares them with E_n (decision 021); if both runs used the same cradle calibration, E_n allows for the error they share (decision 009). When the cogging and the inertia and friction tests have both run, a "Cogging less the drag on its speed ripple" section adds back the viscous drag that the cogging's own speed ripple puts on the reading (decision 008). When the inertia and friction, the efficiency map and a loop test have run, a "Bandwidth against the ideal" section gives Torres et al.'s BWPI and UBUL: each loop's bandwidth, free and under load, over an ideal one from the inertia, the friction, the peak torque and the nominal speed (Sec. 5.1.1, Eqs. 2–5, 7 and 11; decision 020). A "Cradle correction" section gives the calibration each torque-constant and cogging run was corrected by, or says it had none; the intervals of their results include the calibration's W (decision 019). Decision 009 explains each choice.
 
+## The rig file
+
+A rig file says how the bench is set up, in TOML (decision 031): the cradle's arm and load cells, the supply's bus window, and the absorber with its safety limits. The simulated bench's is `src/motorbench/rig_files/simulated.toml`; give another with `--rig`:
+
+```
+uv run motorbench --rig my_rig.toml
+```
+
+| Entry | What it does |
+| --- | --- |
+| `[cradle] arm_mm`, `load_cells` | The setup a calibration belongs to: a calibration applies to runs on the same arm and cells, whatever motor is in the cradle. Name the cells' model and serial numbers |
+| `[cradle] full_scale_nm` | The cells' full scale as a torque at that arm. A run stops when the cradle reads more than 90% of it |
+| `[cradle] recalibrate_days` | How old a calibration may be and still apply |
+| `[supply] min_bus_v`, `max_bus_v` | The supply's bus window; a run holds each drive to the stricter of this and its own file's |
+| `[absorber] name`, `[absorber.limits]` | The absorber and what the safety layer holds it to |
+
+Every run's `run.json` names the rig file, with its hash and the cradle's arm and cells. Change the file whenever the arm or the load cells change: the next cradle test then asks for a new calibration.
+
 ## Another motor
 
 A motor file holds a motor's published values and its safety limits, in TOML (decision 024), and what the tests start from (decision 030). The BotWheel's is `src/motorbench/motor_files/botwheel.toml`; copy it as a start for another motor, and give each limit a reason in a comment, as decision 006 does. Give the file with `--motor`:
@@ -407,6 +425,8 @@ Kt, Kv, R and L each state their convention, and motorbench converts them to its
 | --- | --- |
 | `Stopped: STOP pressed` | Start a new run when ready. |
 | `Stopped:` and a limit, such as `temperature 100.20 °C is above 100 °C` | Find out why the limit was crossed before running again. `run.json` keeps the reason. A reason that starts with `absorber:` came from the absorber's drive. |
+| `Stopped: cradle … N·m is above … N·m, 90% of its … N·m full scale` | The cradle neared its load cells' rating, and every drive is off. Move the cells to a longer arm, or use a smaller current, and say so in the rig file (decision 031). |
+| `The run … is in format …, newer than this motorbench's …: update motorbench to read it.` | The folder was made by a newer motorbench. Update this one before making the datasheet from it. |
 | `Stopped: error:` and a description | Something unexpected happened. The run folder keeps the data up to the error. |
 | `Stopped: error: RuntimeError('The thermal model did not fit the readings: ...')` | Check that the motor started at room temperature and that the temperature readings are steady, then run the test again. |
 | `Stopped: error: ValueError('No frequency fitted with R² of 0.85 or more: ...')` | The inertia test found no clean sine. Check that the shaft turns freely and the speed readings are steady. |

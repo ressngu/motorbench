@@ -235,7 +235,9 @@ def cradle_table(runs: Sequence[SavedRun]) -> list[str]:
         "## Cradle correction",
         "",
         "The cradle's readings are divided by its sensitivity for their"
-        " sign, from the latest calibration on the same bench and motor."
+        " sign, from the latest calibration of the same cradle setup, its"
+        " arm and load cells, within the rig file's recalibration"
+        " interval (decision 031)."
         " The calibration's expanded uncertainty W, relative to the"
         " value, is added in quadrature to the interval of each result"
         " proportional to them (decision 019). W was found over the"
