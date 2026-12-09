@@ -39,3 +39,18 @@ def test_run_every_test_saves_each_run_and_the_datasheet(
 def test_run_every_test_refuses_an_unknown_test(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         main_of("run_every_test")([str(tmp_path), "--only", "no_such_test"])
+
+
+def test_measure_timing_prints_the_lateness_and_its_histogram(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    main = main_of("measure_timing")
+    args = ["--seconds", "0.05", "--rows", "200", "--block-s", "0.02"]
+    assert main(args) == 0
+    printed = capsys.readouterr().out
+    assert (
+        "50 ticks of 1 ms, writing thread, switch interval 0.1 ms" in printed
+    )
+    assert "Lateness: median " in printed
+    assert "Histogram: < 0.1 ms: " in printed
+    assert "Longest time between ticks: " in printed

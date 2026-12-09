@@ -325,9 +325,10 @@ class TorqueConstantTest(
         trial_s = s.settle_s + s.record_s + s.drop_s
         rig.drive.set_current(level_a)
         start_s = rig.clock.now_s()
+        ticker = rig.clock.ticker(s.state_period_s)
         states = []
         for _ in range(round(trial_s / s.state_period_s)):
-            rig.clock.wait(s.state_period_s)
+            ticker.wait()
             states.append(rig.drive.read_state())
         samples = rig.torque.read_block(trial_s)
         events.emit(TorqueSamples(samples))

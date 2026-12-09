@@ -257,6 +257,11 @@ class SimClock(Clock):
         self._pace_steps = max(1, round(PACE_S / dt_s))
         self._wall_start_s: float | None = None
 
+    @property
+    def real_time(self) -> bool:
+        """Whether the clock keeps pace with real time: with a speed."""
+        return self._speed is not None
+
     def now_s(self) -> float:
         """Return seconds since the run started."""
         return self._steps * self._dt_s

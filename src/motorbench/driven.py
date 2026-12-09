@@ -15,7 +15,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import math
 
 from motorbench.events import AbsorberStates, EventSink
-from motorbench.interfaces import DriveState, MotorDrive
+from motorbench.interfaces import DriveState, MotorDrive, Ticker
 from motorbench.procedure import Rig
 
 RAMP_RAD_S2 = 20.0
@@ -84,6 +84,7 @@ class AbsorberSpeed:
         The absorber's readings are sent out as one event.
         """
         step = RAMP_RAD_S2 * self._period_s
+        ticker = self._rig.clock.ticker(self._period_s)
         motor: list[DriveState] = []
         absorber: list[DriveState] = []
         while self._command_rad_s != speed_rad_s:
@@ -93,7 +94,7 @@ class AbsorberSpeed:
             else:
                 self._command_rad_s += math.copysign(step, change)
             self.drive.set_velocity(self._command_rad_s)
-            more_motor, more_absorber = self._read(self._period_s)
+            more_motor, more_absorber = self._read(1, ticker)
             motor += more_motor
             absorber += more_absorber
         self._send(absorber)
@@ -108,6 +109,7 @@ class AbsorberSpeed:
         readings are sent out as one event.
         """
         step = rate_a_s * self._period_s
+        ticker = self._rig.clock.ticker(self._period_s)
         motor: list[DriveState] = []
         absorber: list[DriveState] = []
         while self._current_a != current_a:
@@ -117,7 +119,7 @@ class AbsorberSpeed:
             else:
                 self._current_a += math.copysign(step, change)
             self._rig.drive.set_current(self._current_a)
-            more_motor, more_absorber = self._read(self._period_s)
+            more_motor, more_absorber = self._read(1, ticker)
             motor += more_motor
             absorber += more_absorber
         self._send(absorber)
@@ -134,17 +136,20 @@ class AbsorberSpeed:
         self, duration_s: float
     ) -> tuple[list[DriveState], list[DriveState]]:
         """Like ``hold()``, but return the absorber's readings too."""
-        motor, absorber = self._read(duration_s)
+        ticks = round(duration_s / self._period_s)
+        motor, absorber = self._read(
+            ticks, self._rig.clock.ticker(self._period_s)
+        )
         self._send(absorber)
         return motor, absorber
 
     def _read(
-        self, duration_s: float
+        self, ticks: int, ticker: Ticker
     ) -> tuple[list[DriveState], list[DriveState]]:
-        """Wait, reading both drives each period; return both."""
+        """Read both drives at each of the next ticks; return both."""
         motor, absorber = [], []
-        for _ in range(round(duration_s / self._period_s)):
-            self._rig.clock.wait(self._period_s)
+        for _ in range(ticks):
+            ticker.wait()
             absorber.append(self.drive.read_state())
             motor.append(self._rig.drive.read_state())
         return motor, absorber

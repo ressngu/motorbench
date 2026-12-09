@@ -70,7 +70,7 @@ Options: at the end of the run, or as events arrive (streaming).
 ## Consequences
 
 - Procedures must emit everything they read, so the run folder holds all raw data.
-- A crash keeps every trial finished before it, because files are written as events arrive.
+- A crash keeps every trial finished before it, because files are written as events arrive. (Added 2026-12-08: decision 029 moves the writing to a writer thread, so the test's thread only queues each event. Files keep the events' order and are flushed after each; a failed write stops the run at the next event, and `run.json` says why.)
 - Disk use: about 15 MB per torque-constant run (495,000 torque samples at about 30 bytes per row); about 110 MB per hour of 1 kHz data. `runs/` is ignored by git. (Corrected 2026-11-27 after the first simulated run; the first estimate was 9 MB.)
 - `run()`, `execute()` and every procedure gain an `events` argument, and every procedure must provide `name`, `settings_dict()`, `summary()` and `plot()`.
 - The GUI (PR F) adds a queue sink. The safety layer (decision 006) can report stops through the same events.

@@ -403,9 +403,10 @@ class LockedRigCheck(
         rig: Rig, events: EventSink, duration_s: float
     ) -> list[DriveState]:
         """Wait, reading the drive every ``STATE_PERIOD_S``."""
+        ticker = rig.clock.ticker(STATE_PERIOD_S)
         states = []
         for _ in range(round(duration_s / STATE_PERIOD_S)):
-            rig.clock.wait(STATE_PERIOD_S)
+            ticker.wait()
             states.append(rig.drive.read_state())
         events.emit(DriveStates(tuple(states)))
         return states

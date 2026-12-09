@@ -2,7 +2,7 @@
 
 motorbench is split the way Lecture 19 (slide 16) splits a machine-control program. The model is the `motorbench` package: the devices, the tests, the simulator and the analysis. The controller (`RunController`) runs one test at a time in a worker thread. The view (`MainWindow`) only draws. Neither the model nor the controller imports Qt, so both are tested without a display (decision 004).
 
-Four ideas hold the model together:
+Five ideas hold the model together:
 
 | Idea | Where | Source |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ Four ideas hold the model together:
 | Every test is a template method: `run()` checks the rig, calls the test's `execute()`, then its `analyze()` | `procedure.py` and one module per test | Lecture 18; decisions [004](decisions/004-gui.md) and [009](decisions/009-datasheet.md) |
 | A test sends what it reads as events, and sinks such as the run folder and the window receive them | `events.py`, `run_folder.py` | Decision [005](decisions/005-events-and-run-folders.md) |
 | A decorator checks every command and reading against the safety limits | `safety.py` | Decision [006](decisions/006-safety-layer.md) |
+| Every periodic loop wakes at absolute times and records how late each tick woke; a writer thread keeps the disk out of the loops | `interfaces.py`, `run_folder.py`, `wall_clock.py` | Decision [029](decisions/029-timing-of-periodic-loops.md) |
 
 The class diagrams use the notation of Lecture 18 (slide 14): a hollow triangle is inheritance (is-a), a filled diamond is composition (has-a), and `«abstract»` marks an abstract base class. They add three standard UML marks. A hollow diamond is a reference to an object that something else owns, a dashed arrow is use, and abstract methods are in italics. Each diagram shows the classes and members that explain the design, not every field. GitHub draws the diagrams from their text, and `tests/unit/test_docs.py` checks that every class and member they name exists in the code.
 
@@ -50,10 +51,21 @@ classDiagram
     class SimCurrentProbe
     class Clock {
         <<abstract>>
+        +lateness : Lateness
         +now_s()* float
         +wait(duration_s)*
+        +wait_until(t_s)
+        +ticker(period_s) Ticker
         +request_stop()
     }
+    class Ticker {
+        +wait()
+    }
+    class Lateness {
+        +add(late_s, period_s)
+        +summary(since) dict
+    }
+    class WallClock
     class Rig {
         +configuration : Configuration
     }
@@ -105,6 +117,9 @@ classDiagram
     VoltageSensor <|-- SimVoltageSensor
     ShaftEncoder <|-- SimShaftEncoder
     Clock <|-- SimClock
+    Clock <|-- WallClock
+    Clock *-- "1" Lateness : lateness
+    Ticker --> Clock : waits until each tick
     Rig o-- "0..1" Operator : operator
     Operator <|-- SimOperator
     SafeDrive o-- "1" MotorDrive : protects
@@ -450,7 +465,8 @@ No shared module imports a test's module, except `controller.py`, which lists th
 
 | Module | What it holds |
 | --- | --- |
-| `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`, `CurrentSeries`), `state_values()`, which lists a reading's values, and the operator's steps (`HangMasses`, `ShortPhases`, `RelockRotor`) |
+| `interfaces.py` | The device interfaces and the data they return (`DriveState`, `TorqueSeries`, `VoltageSeries`, `AngleSeries`, `CurrentSeries`), `state_values()`, which lists a reading's values, the operator's steps (`HangMasses`, `ShortPhases`, `RelockRotor`), and `Ticker` and `Lateness`, a periodic loop's ticks and how late each woke |
+| `wall_clock.py` | `WallClock`, the computer's monotonic clock, for runs on the rig: it sleeps until each tick and notices STOP within 10 ms (decision 029) |
 | `sim.py` | The simulated bench: the BotWheel, the absorber, the cradle, the probe and the encoder, on a simulated clock. Each drive holds its current within what the bus voltage can drive and reports the bus current (decision 016). Shorted, the motor's phases carry the current their back-EMF drives (decision 021). The cradle can be given a mode of its own (decision 022). The locked bench has a fast probe on phase A (decision 023). |
 | `procedure.py` | `TestProcedure`, `Rig` (with `tare()`, the start of every cradle test), `LivePlot` and `DatasheetRow`; the lock-slip speed limit every locked test gets |
 | `params.py` | `param()`, which declares a setting's label, unit, limits and decimals once |

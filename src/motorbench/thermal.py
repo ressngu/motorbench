@@ -367,9 +367,10 @@ class ThermalTest(TestWithSettings[HeatRun, ThermalResult, ThermalSettings]):
     ) -> list[DriveState]:
         """Hold a current, reading the drive, and send the readings."""
         rig.drive.set_current(current_a)
+        ticker = rig.clock.ticker(self.settings.state_period_s)
         states = []
         for _ in range(round(duration_s / self.settings.state_period_s)):
-            rig.clock.wait(self.settings.state_period_s)
+            ticker.wait()
             states.append(rig.drive.read_state())
             if ceiling_c is not None and states[-1].temp_c >= ceiling_c:
                 break

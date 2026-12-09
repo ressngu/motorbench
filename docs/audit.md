@@ -46,8 +46,8 @@ The run folders and datasheet of this baseline are the reference for every later
 | F1 | DAT, RIG | S2 | P1 | Open | `run_folder.py` keys a cradle calibration by motor (`SAME_CRADLE = ("type", "motor")`), not by the cradle's setup. A new motor on the same cradle finds no calibration; a re-mounted cradle keeps an old one |
 | F2 | MOT | S2 | P1 | Open | The back-EMF test's `pole_pairs: int = 15` is a setting the window doesn't show, so another motor's Kt and THD would be computed with the BotWheel's 15 |
 | F3 | RES, RT | S2 | P0 | Fixed (this PR) | The THD meant to count to the 40th harmonic but stopped silently at the spectrum's last bin: the 10th at 200 rpm with 1 kHz samples, which sits on the Nyquist frequency itself. It now counts only harmonics below Nyquist, averages only trials that count the same harmonics, and the datasheet names the highest one counted (decision 007, note of 2026-12-07). The simulated THD moves from 0.04483 to 0.04478, against the model's 0.04472 |
-| F4 | RT | S2 | P1 | Open | `Clock.wait` is relative, so on hardware each wait adds the loop's own time and the period drifts (Lecture 20: wait until absolute times). Only `SimClock` exists |
-| F5 | RT, PER | S2 | P1 | Open | `RunFolder._append` writes and flushes on every event, in the test's thread. On the rig, disk latency lands inside the loop (Lecture 21: log through a buffer to a low-priority writer) |
+| F4 | RT | S2 | P1 | Fixed (PR 9): every periodic loop waits on a ticker, which wakes at absolute times; `WallClock` is the rig's clock (decision 029) | `Clock.wait` is relative, so on hardware each wait adds the loop's own time and the period drifts (Lecture 20: wait until absolute times). Only `SimClock` exists |
+| F5 | RT, PER | S2 | P1 | Fixed (PR 9): a writer thread writes the run folder, 50 rows at a time, with Python's switch interval at 0.1 ms during runs. The tests emit between loops, so writes had landed between them, not inside: the longest, 0.32 s, left the drives unchecked for most of the safety layer's 0.5 s. Measured 1 ms ticks: as on time as with nothing written (decision 029) | `RunFolder._append` writes and flushes on every event, in the test's thread. On the rig, disk latency lands inside the loop (Lecture 21: log through a buffer to a low-priority writer) |
 | F6 | DAT | S3 | P1 | Open | `run.json` has no format version, so a later reader can't tell old folders from new |
 | F7 | MOT, RIG | S2 | P1 | Open | Motor files state their conventions in free text and have no entries for a gear ratio, encoder counts or the thermistor |
 | F8 | SAF, RIG | S2 | P1 | Open | No check stops a run when the cradle nears its load cells' range (90% of full scale), and no interlock input exists |
@@ -72,6 +72,7 @@ The run folders and datasheet of this baseline are the reference for every later
 | F27 | RIG, GUI | S3 | P1 | Open | While a test waits for the operator, the window shows the last reading the test took. To relock the rotor at an angle (decision 027) on the rig, the Angle reading should follow the rotor: the worker could read the drive while it waits. On the simulator the angle changes only on Continue, and extra readings would shift the noise sequence, so this waits for the rig |
 | F29 | UNC, MOT | S2 | P1 | Open | The inertia and friction test turns current into torque with a Kt setting, the published 0.951 N·m/A by default, and the datasheet neither names it nor carries its error. J, both frictions, BWPI and the cogging's drag correction all scale with it, so on the rig a setting 1% off puts each 1% off. The simulator's Kt is 0.951, so no simulated result moves. Fill the setting from the torque-constant run and name it on the datasheet; with F2, the window should take motor values from the motor file and earlier runs |
 | F30 | UNC, RIG | S3 | P1 | Open | The cogging amplitude's interval adds the cradle's W as a share of the reading, but W was found from 1.5 to 7.4 N·m. At the BotWheel's 25 mN·m the cradle's resolution in N·m matters, not its sensitivity, and the interval doesn't hold it. On rig day, compare the calibration's measured resolution r with the cogging amplitude, and use the smaller load-cell pair if r is not well below it (decision 008) |
+| F31 | DOC | S4 | P0 | Fixed (PR 9) | The decisions index's count of dated notes had fallen behind for seven records (001, 004, 005, 008, 009, 011, 012, and 027 and 028 showed none). A documentation test now counts them |
 | F28 | UNC, RIG | S4 | P2 | Open | The drive's angle reading, 3200 counts a turn on the simulated BotWheel, is most of Kt's interval: ±0.00080 N·m/A, where the slopes alone give ±0.00012. A finer angle reading in the locked setup, such as the rig's 14-bit shaft encoder (decision 008), would cut that part about fivefold |
 
 ## Results by item
@@ -171,7 +172,7 @@ The tests are grouped under a heading for each setup, in rig-day order (decision
 
 ### DOC-1: the decisions index
 
-`docs/decisions/README.md` lists every decision with its date and how many dated notes it has; a documentation test fails if a new record is left out.
+`docs/decisions/README.md` lists every decision with its date and how many dated notes it has; a documentation test fails if a new record is left out. (PR 9: the counts had drifted, F31; a second test now counts each record's notes.)
 
 ### DES-3: settings declared once
 
@@ -253,6 +254,20 @@ Where a reading's resolution could matter, and whether it does:
 
 Resolution dominates one result, Kt, and its interval carries it. It is left out of two, both named: the cogging's bins and, on the rig, the cradle at cogging's size (F30).
 
+### RT-1 to RT-4: where the loops run, and how late they wake
+
+Decision 029. The periodic loops stay on the PC, each on a `Ticker` that wakes at absolute times (RT-1, F4), with every command and reading time-stamped as before. `timing.md` gives each job its platform and budget: for the 1 ms loops, 99.99% of ticks within one period and none later than the safety layer's 0.5 s. Each run's `run.json` now gives its ticks' lateness: the maximum, the 99.99th percentile and the count later than a period (RT-2). A writer thread writes the run folder, with Python's switch interval at 0.1 ms while a real-time run lasts (RT-3, F5), and the garbage collector stays on, since turning it off changed nothing measurable (RT-4).
+
+`scripts/measure_timing.py` measured it on the cloud machine: 1 ms ticks for a minute, with a 60,000-row block written every 10 s.
+
+| Writing | 99.99% late | Maximum | Ticks 10 ms late or more | Longest time between ticks |
+| --- | --- | --- | --- | --- |
+| In the loop's thread, as before | 112.7 ms | 117.7 ms | 435 | 118.6 ms |
+| Writer thread, Python's 5 ms switch interval | 46.4 ms | 51.4 ms | 204 | 51.5 ms |
+| Writer thread, 0.1 ms switch interval, as built | 2.8 ms | 4.7 ms | 0 | 5.4 ms |
+
+RT-5 is the same script, for ten minutes on the rig's computer with the window open. Every simulated result and file stayed byte-identical, and the simulator ran as fast as before (PER-1): three long tests, taken in turn three times, averaged 33.6 s before and 34.5 s after.
+
 ### RT-8: sample rates
 
 `timing.md` gives each test's rate against the highest frequency it measures. All are enough on the simulator. On the rig, the back-EMF THD needs the AD3 at 4 kHz or more at 200 rpm (F3), the drives' CAN messages must be set to 1 ms for the 1 ms tests, and the hub must filter the load cells below 500 Hz (F25).
@@ -310,5 +325,6 @@ Each step updates the drives before the shaft, so their coupling lags one step. 
 - 2026-12-07, PR 6: F15 fixed (decision 027 built, v0.19.0); RES-3 and the uncertainty table brought to v0.19.0, and RES-3's current-step interval corrected; F27 and F28 found. Windows caught `combined_u95()` truncating 18 degrees of freedom to 17 when rounding left 17.999999999999996; fixed before merge, with a test.
 - 2026-12-07, PR 7: F13, F16 and F18 fixed (decision 028 built, v0.20.0); the speed bandwidth's truth in RES-3 corrected to the model's exact −3 dB point.
 - 2026-12-08, PR 8: F11 checked and given a setting; F12 and F22 fixed; RES-5, UNC-3 and UNC-4 done, and E_n now allows for a shared cradle calibration; F29 and F30 found (v0.21.0).
+- 2026-12-08, PR 9: F4 and F5 fixed, RT-1 to RT-4 done (decision 029); F31 found and fixed (v0.22.0).
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

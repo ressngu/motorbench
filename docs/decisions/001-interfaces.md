@@ -69,7 +69,7 @@ def read_state(self) -> DriveState: ...  # takes nothing, returns a snapshot
 ## Consequences
 
 - Every new device (the simulator, an ODrive S1, the STM32 hub) needs its own class that implements every method of its interface.
-- Procedures only let time pass through `Clock.wait()`, never `time.sleep()`, or they will hang in simulation.
+- Procedures only let time pass through `Clock.wait()`, never `time.sleep()`, or they will hang in simulation. (Added 2026-12-08: decision 029 adds `Clock.wait_until()` and `Clock.ticker()`. A periodic loop waits on a ticker, which wakes at absolute times and records each tick's lateness in `Clock.lateness`; `WallClock` is the clock for the rig.)
 - `disable()` must be safe to call twice, because a safety check may call it after a fault has already stopped the motor.
 - For the back-EMF test, `disable()` must leave the phases floating, not shorted. They only stay truly open below roughly Kv × Vbus (about 310 rpm at 36 V, 210 rpm at 24 V for the BotWheel). Above that, the drive's diodes conduct and brake the motor.
 - Still open:
