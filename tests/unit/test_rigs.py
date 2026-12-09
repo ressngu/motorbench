@@ -76,6 +76,11 @@ def test_a_run_records_the_file_and_the_cradles_setup() -> None:
         ("reading_timeout_s = 0.1", "reading_timeout_s = 0", "above zero"),
         ("interlocks = true\n", "", "[safety] misses interlocks"),
         ("[supply]", "[suply]", "unknown entries ['suply']"),
+        (
+            'name = "Simulated bench"',
+            'name = "Simulated bench"\npositive = "cw"',
+            '\'positive\' must be "counterclockwise" or "clockwise"',
+        ),
     ],
 )
 def test_a_wrong_rig_file_is_refused_saying_where(
@@ -86,6 +91,20 @@ def test_a_wrong_rig_file_is_refused_saying_where(
     with pytest.raises(RigFileError, match=r"^rig\.toml: ") as error:
         load_rig(path)
     assert message in str(error.value)
+
+
+def test_a_rig_file_says_which_way_positive_turns(tmp_path: Path) -> None:
+    # Audit F19: the simulator has no shaft to see; a real rig says.
+    assert SIMULATED_RIG.positive is None
+    assert "positive" not in SIMULATED_RIG.record()
+    stated = TEXT.replace(
+        'name = "Simulated bench"',
+        'name = "Simulated bench"\npositive = "counterclockwise"',
+        1,
+    )
+    rig = load_rig(write(tmp_path, stated))
+    assert rig.positive == "counterclockwise"
+    assert rig.record()["positive"] == "counterclockwise"
 
 
 def test_a_rig_without_an_absorber_has_no_absorber_limits(

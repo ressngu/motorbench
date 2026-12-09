@@ -151,6 +151,41 @@ def rig_of(run: SavedRun) -> dict[str, Any]:
     return rig if isinstance(rig, dict) else {}
 
 
+def direction_note(runs: Sequence[SavedRun]) -> list[str]:
+    """Say which way positive turns, as the runs' rig files record it.
+
+    The sign of every torque and speed means a turn of the shaft that
+    only the rig file states (audit F19). The simulator has no shaft,
+    so its runs say nothing; a real rig's runs say if it is missing.
+    """
+    directions = set()
+    for run in runs:
+        rig_file = run.info.get("rig_file")
+        if isinstance(rig_file, dict) and "positive" in rig_file:
+            directions.add(str(rig_file["positive"]))
+    if len(directions) == 1:
+        (direction,) = directions
+        return [
+            "Positive torque and speed turn the shaft"
+            f" {direction}, seen from its end (the rig file's `positive`).",
+            "",
+        ]
+    if directions:
+        named = " and ".join(sorted(directions))
+        return [
+            f"The runs' rig files give positive as {named}: check which"
+            " way the shaft turned in each before comparing signs.",
+            "",
+        ]
+    if all(rig_of(run).get("type") == "simulator" for run in runs):
+        return []
+    return [
+        "Which way positive turns isn't recorded: give the rig file's"
+        " `positive`, seen from the shaft's end (audit F19).",
+        "",
+    ]
+
+
 def cradle_calibration_of(run: SavedRun) -> dict[str, Any] | None:
     """Return the cradle calibration a run was corrected by, or None."""
     calibration = run.info.get("cradle_calibration")
@@ -608,6 +643,7 @@ def notes(
         " is the line-to-line peak.",
         "",
     ]
+    lines += direction_note(runs)
     if published:
         lines += [
             f"Published values: {published.source}. Measured values can"
