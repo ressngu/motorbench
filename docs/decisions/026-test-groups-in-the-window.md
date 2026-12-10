@@ -20,7 +20,7 @@ A drop-down in build order showed none of this, so the operator had to work out 
 
 ## Decision
 
-- **One drop-down with headings.** Each heading is a disabled item, which Qt greys out and the mouse can't pick. If code picks one, the window moves to the test under it. The box gets its own `QStandardItemModel` rather than relying on the one Qt makes internally (Qt forum, "How to disable few lines in the QComboBox").
+- **One drop-down with headings.** Each heading is a disabled item, which Qt greys out and the mouse can't pick. If code picks one, the window moves to the test under it. The box gets its own `QStandardItemModel` rather than relying on the one Qt makes internally (Qt forum, "How to disable few lines in the QComboBox"). (Added 2026-12-10: the walk-through on Windows found that the grey headings read as items to click, so the window now asks for the setup, then the test, in two drop-downs. The groups, their order and their tests are unchanged. Decision 033.)
 - **The groups, in rig-day order** (`TEST_GROUPS` in `controller.py`):
   1. Check and calibrate: the locked rig check, the cradle's calibration, the cradle's resonance.
   2. Rotor locked: torque constant, phase resistance and inductance, current-loop step, thermal model. The thermal test comes last because it leaves the motor hot.

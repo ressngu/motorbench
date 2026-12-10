@@ -11,12 +11,10 @@ import csv
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
 
 import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, Qt, QUrl
-from PySide6.QtGui import QStandardItemModel
 from PySide6.QtWidgets import QDoubleSpinBox, QGroupBox
 from pytestqt.qtbot import QtBot
 
@@ -24,25 +22,33 @@ from motorbench import app
 from motorbench.app import (
     ERROR_STYLE,
     NO_READING,
+    NOT_USED,
+    SIGNAL_COLUMNS,
     SPEEDS,
     MainWindow,
     TracePoints,
 )
 from motorbench.back_emf import BackEmfTest
 from motorbench.calibration import CalibrationTest
+from motorbench.cogging import CoggingTest
 from motorbench.controller import (
     DEFAULT_TEST,
     TEST_GROUPS,
+    TEST_SETUPS,
     TESTS,
     RunController,
 )
+from motorbench.cradle_resonance import CradleResonanceTest
 from motorbench.datasheet import DATASHEET_NAME
+from motorbench.guide import GENERAL_PAGES
 from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.loop_response import SpeedLoopTest
 from motorbench.motors import BOTWHEEL
-from motorbench.rig_check import LockedRigCheck
+from motorbench.phase import PhaseTest
+from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
 from motorbench.run_folder import record_run
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
+from motorbench.signals import DEVICES
 from motorbench.sim import DEFAULT_MEASUREMENT, SimBench
 from motorbench.torque_constant import TorqueConstantTest
 
@@ -302,30 +308,122 @@ def test_closing_the_window_stops_the_test(window: MainWindow) -> None:
 
 
 def test_each_test_is_offered_under_its_setup(window: MainWindow) -> None:
-    # Decision 026: a heading for each setup, which the operator can't
-    # choose, then its tests; the window opens on the torque constant.
-    box = window.test_box
-    items = cast(QStandardItemModel, box.model())
-    rows = [
-        (box.itemText(i), items.item(i).isEnabled())
-        for i in range(box.count())
+    # Decisions 026 and 033: first the setup, numbered in rig-day
+    # order, with how to set the rig up; then that setup's tests. The
+    # window opens on the torque constant.
+    setups = [
+        window.setup_box.itemText(i) for i in range(window.setup_box.count())
     ]
-    expected = []
-    for heading, tests in TEST_GROUPS:
-        expected += [(heading, False), *((t.title, True) for t in tests)]
-    assert rows == expected
+    assert setups == [
+        f"{number}. {heading}"
+        for number, (heading, _) in enumerate(TEST_GROUPS, start=1)
+    ]
+    for group, (heading, tests) in enumerate(TEST_GROUPS):
+        window.setup_box.setCurrentIndex(group)
+        offered = [
+            window.test_box.itemText(i) for i in range(window.test_box.count())
+        ]
+        assert offered == [test.title for test in tests]
+        assert window.chosen_test() is tests[0]  # the setup's first
+        assert window.setup_note.text() == TEST_SETUPS[heading]
+        assert window.method_label.text() == tests[0].method
+
+
+def test_the_window_opens_on_the_torque_constant(window: MainWindow) -> None:
     assert window.chosen_test() is DEFAULT_TEST is TorqueConstantTest
     window.select_test(BackEmfTest)
     assert window.chosen_test() is BackEmfTest
+    assert window.setup_box.currentIndex() == 3  # absorber turning it
     assert set(window.param_boxes) == {r.name for r in BackEmfTest.params()}
+    window.test_box.setCurrentIndex(2)  # the operator picks another
+    assert window.chosen_test() is CoggingTest
+    assert set(window.param_boxes) == {r.name for r in CoggingTest.params()}
 
 
-def test_a_heading_chosen_in_code_gives_the_test_under_it(
+def test_a_test_without_trials_greys_its_plot(window: MainWindow) -> None:
+    # The rig checks and the resonance have no trials to plot as they
+    # run: the box is greyed, and says where the result goes instead.
+    for test_type in TESTS:
+        window.select_test(test_type)
+        has_trials = test_type.live_plot is not None
+        assert window.trial_group.isEnabled() is has_trials
+        assert window.live_plot.isHidden() is not has_trials
+        assert window.no_trials.isHidden() is has_trials
+    without = {t for t in TESTS if t.live_plot is None}
+    assert without == {LockedRigCheck, DrivenRigCheck, CradleResonanceTest}
+
+
+def test_the_question_mark_opens_the_guide_at_the_test(
     window: MainWindow,
 ) -> None:
-    window.test_box.setCurrentIndex(0)
-    assert window.test_box.currentIndex() == 1
-    assert window.chosen_test() is TEST_GROUPS[0][1][0]
+    guide = window.guide_window
+    assert not guide.isVisible()
+    window.select_test(CoggingTest)
+    window.guide_button.click()
+    assert guide.isVisible()
+    assert guide.shown == "Cogging torque"
+    assert "Leitner" in guide.text.toPlainText()
+    window.select_test(PhaseTest)
+    window.guide_button.click()  # already open: it turns the page
+    assert guide.shown == "Phase resistance and inductance"
+
+
+def test_the_guide_lists_each_setup_with_its_tests(window: MainWindow) -> None:
+    tree = window.guide_window.tree
+    tops = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    names = [item.text(0) for item in tops if item is not None]
+    assert names == [
+        *GENERAL_PAGES,
+        *(f"{n}. {h}" for n, (h, _) in enumerate(TEST_GROUPS, start=1)),
+    ]
+    for item, (_, tests) in zip(
+        tops[len(GENERAL_PAGES) :], TEST_GROUPS, strict=True
+    ):
+        assert item is not None
+        children = [item.child(i) for i in range(item.childCount())]
+        assert [c.text(0) for c in children if c] == [t.title for t in tests]
+    # Choosing a page in the list shows it.
+    workflow = tops[1]
+    assert workflow is not None
+    tree.setCurrentItem(workflow)
+    assert window.guide_window.shown == "Rig-day workflow"
+
+
+def test_signals_lists_every_device_then_what_a_run_sent(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    signals = window.signals_window
+    window.signals_button.click()
+    assert signals.isVisible()
+    table = signals.table
+    assert table.rowCount() == len(DEVICES)
+    assert table.columnCount() == len(SIGNAL_COLUMNS)
+    assert signals.bench.text().startswith("No test has run yet")
+
+    def cell(device: str, column: str) -> str:
+        row = [d.key for d in DEVICES].index(device)
+        item = table.item(row, SIGNAL_COLUMNS.index(column))
+        assert item is not None
+        return item.text()
+
+    assert cell("drive", "On the rig").startswith("ODrive S1")
+    window.select_test(PhaseTest)
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.start_button.click()
+    qtbot.waitUntil(lambda: not window.controller.running, timeout=15000)
+
+    def count(device: str, column: str) -> int:
+        return int(cell(device, column).replace(",", ""))
+
+    qtbot.waitUntil(lambda: count("drive", "Received") > 0)
+    assert count("drive", "Sent") > 0  # refreshed while open
+    assert signals.bench.text().startswith("Last run on the simulator")
+    # A locked rig has no absorber: its row is greyed and says so.
+    assert cell("absorber", "Last sent") == NOT_USED
+    row = [d.key for d in DEVICES].index("absorber")
+    absorber = table.item(row, 0)
+    assert absorber is not None
+    assert absorber.flags() == Qt.ItemFlag.NoItemFlags
 
 
 def test_back_emf_runs_on_a_bench_built_for_it(

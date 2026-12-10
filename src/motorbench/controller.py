@@ -47,6 +47,7 @@ from motorbench.rounding import with_unit
 from motorbench.run_folder import Run
 from motorbench.safety import SafetyLimits
 from motorbench.shorted_drag import ShortedDragTest
+from motorbench.signals import SignalLog
 from motorbench.thermal import ThermalTest
 from motorbench.torque_constant import TorqueConstantTest
 
@@ -110,6 +111,29 @@ First the locked rig check and the cradle's calibration (decision
 (decision 019). Then one group per setup, so the operator changes the
 rig as little as possible (decision 026). The thermal test ends its
 group because it leaves the motor hot.
+"""
+
+TEST_SETUPS: dict[str, str] = {
+    "Check and calibrate": (
+        "The rotor locked for the rig check and the resonance; the shaft"
+        " free and both drives off for the calibration's masses."
+    ),
+    "Rotor locked": (
+        "The rotor pinned to the frame, so the cradle reads the torque;"
+        " the absorber uncoupled."
+    ),
+    "Shaft free": "Nothing on the motor's shaft; the absorber uncoupled.",
+    "Absorber turning the motor": (
+        "The absorber coupled to the shaft; the motor's drive off."
+    ),
+    "Absorber loading the motor": (
+        "The absorber coupled to the shaft; both drives on."
+    ),
+}
+"""How to set the rig up for each group of ``TEST_GROUPS``, in a line.
+
+The window shows it under the setup's name (decision 033), and the
+user manual's table of the tests says the same.
 """
 
 DEFAULT_TEST: type[TestProcedure[Any, Any]] = TorqueConstantTest
@@ -264,11 +288,17 @@ class RunController:
         self._run: Run[Any, Any] | None = None
         self._thread: threading.Thread | None = None
         self._operator: _PromptingOperator | None = None
+        self._signals: SignalLog | None = None
 
     @property
     def root(self) -> Path:
         """The folder the run folders go in."""
         return self._root
+
+    @property
+    def signals(self) -> SignalLog | None:
+        """The current run's signals, or None before the first run."""
+        return self._signals
 
     @property
     def running(self) -> bool:
@@ -292,11 +322,15 @@ class RunController:
                 rig.operator, self._messages, self._stopped
             )
             rig = replace(rig, operator=self._operator)
+        # Traced below the safety layer the run adds, so the log holds
+        # what reaches each device (decision 033).
+        rig_info = bench.describe()
+        signals = SignalLog(str(rig_info.get("type", "")))
         run = Run(
             procedure,
-            rig,
+            signals.traced(rig),
             self._root,
-            rig_info=bench.describe(),
+            rig_info=rig_info,
             limits=self._limits,
             absorber_limits=self._absorber_limits,
             sinks=(_QueueSink(self._messages),),
@@ -304,6 +338,7 @@ class RunController:
             rig_file=self._rig_file,
         )
         self._run = run
+        self._signals = signals
         self._thread = threading.Thread(
             target=self._work, args=(run,), name="test worker", daemon=True
         )

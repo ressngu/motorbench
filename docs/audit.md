@@ -79,6 +79,10 @@ The run folders and datasheet of this baseline are the reference for every later
 | F34 | RT, RIG | S2 | P1 | Documented: decide with the absorber's drive, before the rig in January; the options are in `timing.md` (Bus load) and `hardware-phase.md` | Decision 014 commands and reads the absorber every 1 ms, but the rig plan's absorber drive talks Modbus RTU, whose guide asks for 1.75 ms of silence after every frame above 19,200 baud: a command and a reading take more than 3.5 ms. The loaded loop tests and the disturbance test can't keep their 1 ms period on that link |
 | F35 | PER | S3 | P2 | Open | Each drive reading is kept as a Python object of about 0.32 kB until the analysis. At the defaults the longest test peaks at 529 MB, but the settings allow a loaded speed loop of 112 minutes, which would need about 4.5 GB. Readings kept in arrays, seven floats in 56 bytes, would need about a sixth; until then, a run at long settings needs a computer with the memory to spare (PER-2) |
 | F36 | GUI | S4 | P2 | Open | Red error text has 5.6:1 contrast on white and 4.9:1 on Windows' light grey, above the 4.5:1 WCAG 2.2 asks of text (1.4.3), but about 3:1 on a dark theme's grey. No one red passes on both, so the window would have to pick it from its palette (GUI-4) |
+| F37 | GUI | S3 | P0 | Fixed (PR 17): a Setup drop-down, numbered in rig-day order with a line on how to set the rig up, then a Test drop-down of that setup's tests (decision 033) | Found in the walk-through on Windows: the grey setup headings in the test drop-down read as items to click, not as dividers |
+| F38 | GUI | S4 | P0 | Fixed (PR 17): the box is greyed and says where the result goes | The rig checks and the cradle resonance have no trials, so their "Each trial" plot stayed empty with no reason given |
+| F39 | DOC, GUI | S3 | P0 | Fixed (PR 17): "?" opens a guide at the chosen test, from `guide.md`, with what the test tells you about the motor, how it runs, what it sends on the rig, the simulator's result and its sources; a test checks every page and citation | The window gave one line of method per test; why a test is run, what it shows about the motor and where its method comes from were only in the manual and the decisions |
+| F40 | GUI, DOC | S3 | P0 | Fixed (PR 17): "Signals…" shows every device, where it is on the rig, its link, and the last command and reading that reached it, with counts (decision 033) | Nothing in the window showed what the program sends each device, or how the simulated devices map to the rig's, which is why the program was built before the rig |
 
 ## Results by item
 
@@ -173,7 +177,7 @@ A unit test now starts each of the 18 tests on a bench in its own setup, presses
 
 ### GUI-1: choosing a test
 
-The tests are grouped under a heading for each setup, in rig-day order (decision 026, F9). Unit tests hold the rules: every test is grouped once, each group after the first is one setup, the rig checks come first, and the calibration comes before the tests that use it. The window still opens on the torque constant.
+The tests are grouped by setup, in rig-day order (decision 026, F9); since PR 17 the setup is chosen first, then the test (decision 033, F37). Unit tests hold the rules: every test is grouped once, each group after the first is one setup, the rig checks come first, and the calibration comes before the tests that use it. The window still opens on the torque constant.
 
 ### DOC-1: the decisions index
 
@@ -327,14 +331,14 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 473 in 32 files | Each module alone, with test doubles |
-| Window | 24 in `test_app.py` | The window, on real Qt in CI |
+| Unit | 491 in 34 files | Each module alone, with test doubles |
+| Window | 28 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 10 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table |
 | Architecture | 7 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
 | Scripts | 3 in `test_scripts.py` | The scripts run as documented |
 | Software in the loop | 70 in 18 files | Each test's analysis on the simulator against the model |
 
-Counted on 2026-12-09, after PR 16: 587 test functions; with parameters, pytest collects 859 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 22 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-10, after PR 17: 609 test functions; with parameters, pytest collects 882 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 22 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI for v0.18.0 is 98% overall (5,038 statements, 750 branches). Three modules are under 95%:
 
@@ -487,5 +491,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-09, PR 14: DAT-2 and GUI-3 done; F21 fixed. The merge script took an old pull request with the same branch name, #10 of Nov 28, for this one: it skipped PR 14 and tagged #10's commit as v0.26.0. That tag and its release were deleted, and PR 14 merged after PR 15, as v0.28.0.
 - 2026-12-09, PR 15: COM-5, RIG-4 and RIG-5 done; F19 fixed (v0.27.0).
 - 2026-12-09, PR 16: SIM-2 to SIM-4, PER-2, TST-4, DES-5, DES-7, RT-9, GUI-4 and RIG-6 done; F35 and F36 found; the items left open listed (v0.29.0).
+- 2026-12-10, PR 17: F37 to F40, found in the walk-through on Windows, fixed: the setup chosen before the test, the guide, the Signals view, and the greyed plot of a test without trials (decision 033; v0.30.0).
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

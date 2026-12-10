@@ -39,7 +39,7 @@ The window lists the tests in this order (decision 026). Each step needs the one
 
 1. **Interlocks.** With the drives unpowered, start a locked test with the shaft lock out, then a free test with the guard open: each must be refused, saying which switch to set.
 2. **Direction (F19).** After ODrive's calibration, command a slow positive speed from `odrivetool` and watch the shaft from its end. Write what you see in the rig file as `positive = "counterclockwise"` or `"clockwise"`; every run then records it, and the datasheet states it.
-3. **Rig check, locked.** All 10 checks pass: each stream's clock and rate, the cradle's zero, and its torque per amp in sign and scale.
+3. **Rig check, locked.** All 10 checks pass: each stream's clock and rate, the cradle's zero, and its torque per amp in sign and scale. Keep "Signals…" open while it runs: each device's row should show its commands going out and its readings coming back over its adapter (decision 033).
 4. **Cradle calibration.** Then compare its resolution with the 25 mN·m cogging the BotWheel should show; if the resolution is not well below it, use the smaller load-cell pair for the cogging test (F30).
 5. **Cradle resonance.** The flat band must cover what the torque tests read; a mode near 500 Hz needs F25's filter first.
 6. **The locked and free tests,** top to bottom in the window. The thermal test ends the locked group because it leaves the motor hot.

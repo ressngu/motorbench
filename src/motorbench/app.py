@@ -11,6 +11,10 @@ region is a titled box in one grid, the status bar runs along the
 bottom (Lecture 19, slide 12), and only STOP and the readings' values
 stand out (slide 26, principles 5-6).
 
+Decision 033: the tests are chosen by setup, then test; "?" opens the
+guide at the chosen test, and "Signals..." shows what each device was
+sent and sent back. Both open beside the window, so STOP stays in reach.
+
 Run it with ``uv run motorbench``.
 
 AI usage: drafted with Claude; reviewed and edited by me.
@@ -19,7 +23,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import argparse
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -33,17 +37,19 @@ from PySide6.QtGui import (
     QKeySequence,
     QPalette,
     QShortcut,
-    QStandardItem,
-    QStandardItemModel,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QFormLayout,
     QFrame,
     QGridLayout,
     QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
     QLabel,
     QMainWindow,
     QProgressBar,
@@ -51,6 +57,12 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextBrowser,
+    QToolButton,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -59,6 +71,7 @@ from motorbench.controller import (
     DEFAULT_TEST,
     READINGS,
     TEST_GROUPS,
+    TEST_SETUPS,
     AskOperator,
     Bench,
     Finished,
@@ -71,12 +84,19 @@ from motorbench.controller import (
 )
 from motorbench.datasheet import write_datasheet
 from motorbench.events import DriveStates, Progress, TrialRow
+from motorbench.guide import GENERAL_PAGES, GuidePage, load_guide
 from motorbench.interfaces import DriveState
 from motorbench.motors import BOTWHEEL, MotorFile, MotorValues, load_motor
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration, TestProcedure
 from motorbench.rigs import SIMULATED_RIG, load_rig
 from motorbench.run_folder import with_measured_kt
+from motorbench.signals import (
+    DEVICES,
+    NOTHING_YET,
+    DeviceSignals,
+    SignalLog,
+)
 from motorbench.sim import SimBench
 
 POLL_MS = 50
@@ -118,6 +138,38 @@ STOP_STYLE = (
 
 ERROR_STYLE = f"color: {RED};"
 """A status line that reports a failure or a refusal."""
+
+NO_TRIALS = (
+    "This test has no trials to plot as it runs. Its result shows in the"
+    " status bar when it ends, and its plot is saved in the run's folder"
+    " as plot.png."
+)
+"""Shown, greyed, for a test with no per-trial plot."""
+
+GUIDE_TREE_WIDTH = 280
+"""Width of the guide's list of pages."""
+
+SIGNAL_COLUMNS = (
+    "Device",
+    "On the rig",
+    "Link",
+    "Last sent",
+    "Last received",
+    "Sent",
+    "Received",
+)
+"""The Signals view's columns; the last two count since Start."""
+
+SIGNALS_INTRO = (
+    "Every device a test can talk to. The tests call each through its"
+    " interface, and the run's safety layer sits between them; these are"
+    " the calls that reach the device. The simulator answers them now; on"
+    " the rig, each device's adapter carries the same calls over its link."
+)
+"""What the Signals view shows, and why (decision 033)."""
+
+NOT_USED = "Not in this test's setup"
+"""Shown, greyed, for a device the chosen test's rig doesn't have."""
 
 type BenchFactory = Callable[[float | None, Configuration], Bench]
 """Makes a fresh bench for each run.
@@ -236,20 +288,34 @@ class MainWindow(QMainWindow):
         self.resize(1200, 750)
 
         # Left: the test, its settings, and the Run box.
-        # The tests under a heading for each setup (decision 026). A
-        # heading is an item the operator can't choose. The box gets a
-        # model of its own rather than relying on the one Qt makes.
-        items = QStandardItemModel(self)
-        self._tests_at: dict[int, type[TestProcedure[Any, Any]]] = {}
-        for heading, tests in TEST_GROUPS:
-            item = QStandardItem(heading)
-            item.setEnabled(False)
-            items.appendRow(item)
-            for test_type in tests:
-                self._tests_at[items.rowCount()] = test_type
-                items.appendRow(QStandardItem(test_type.title))
+        # First the rig's setup, numbered in the order a new rig is
+        # commissioned, with a line on how to set it up; then that
+        # setup's tests (decisions 026 and 033).
+        self.setup_box = QComboBox()
+        for number, (heading, _) in enumerate(TEST_GROUPS, start=1):
+            self.setup_box.addItem(f"{number}. {heading}")
+        self.setup_note = QLabel()
+        self.setup_note.setWordWrap(True)
         self.test_box = QComboBox()
-        self.test_box.setModel(items)
+        self.guide_button = QToolButton()
+        self.guide_button.setText("?")
+        self.guide_button.setToolTip(
+            "About this test: what it tells you about the motor, how it"
+            " runs, what it sends on the rig, and its sources"
+        )
+        self.guide_button.clicked.connect(self.show_guide)
+        test_row = QWidget()
+        test_row_layout = QHBoxLayout(test_row)
+        test_row_layout.setContentsMargins(0, 0, 0, 0)
+        test_row_layout.addWidget(self.test_box, 1)
+        test_row_layout.addWidget(self.guide_button)
+        choose = QFormLayout()
+        choose.setContentsMargins(0, 0, 0, 0)  # the box has its own
+        choose.addRow("Setup", self.setup_box)
+        choose.addRow(self.setup_note)
+        choose.addRow("Test", test_row)
+        choose_widget = QWidget()
+        choose_widget.setLayout(choose)
         self.method_label = QLabel()
         self.method_label.setWordWrap(True)
         self.method_label.setAlignment(
@@ -317,6 +383,13 @@ class MainWindow(QMainWindow):
             tiles.setColumnStretch(column, 1)  # equal widths
             self.readout_values[name] = value
         tiles.setRowStretch(2, 1)  # names and values stay together
+        self.signals_button = QPushButton("Signals…")
+        self.signals_button.setToolTip(
+            "Every device the tests talk to, where it is on the rig, and"
+            " what was sent to it and came back"
+        )
+        self.signals_button.clicked.connect(self.show_signals)
+        tiles.addWidget(self.signals_button, 0, len(READOUT_NAMES), 2, 1)
         # The plots take the window's colours, so it has one style.
         surface = self.palette().color(QPalette.ColorRole.Base)
         ink = self.palette().color(QPalette.ColorRole.Text)
@@ -334,6 +407,11 @@ class MainWindow(QMainWindow):
             symbolBrush=DATA_COLOUR,
             symbolPen=pg.mkPen(surface, width=2),
         )
+        self.no_trials = QLabel(NO_TRIALS)
+        self.no_trials.setWordWrap(True)
+        self.no_trials.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.no_trials.hide()
+        self.trial_group = titled("Each trial", self.live_plot, self.no_trials)
         self.trace_plot = pg.PlotWidget()
         self.trace_plot.showGrid(x=True, y=True, alpha=0.15)
         self.trace_plot.setLabel("bottom", "Time (s)")
@@ -360,8 +438,8 @@ class MainWindow(QMainWindow):
         central = QWidget()
         self.grid = QGridLayout(central)
         rows = (
-            (titled("Test", self.test_box, self.method_label), readings),
-            (settings_group, titled("Each trial", self.live_plot)),
+            (titled("Test", choose_widget, self.method_label), readings),
+            (settings_group, self.trial_group),
             (run_group, self.trace_group),
         )
         for row, (left, right) in enumerate(rows):
@@ -389,9 +467,13 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self.status, 1)
         self.statusBar().addPermanentWidget(self.progress)
 
-        self.test_box.setCurrentIndex(self.row_of(DEFAULT_TEST))
-        self.test_box.currentIndexChanged.connect(self._show_test)
-        self._show_test(self.test_box.currentIndex())
+        # Beside the window, not over it, so STOP stays in reach.
+        self.guide_window = GuideWindow(load_guide(), self)
+        self.signals_window = SignalsWindow(self)
+
+        self.setup_box.currentIndexChanged.connect(self._show_setup)
+        self.test_box.currentIndexChanged.connect(self._test_changed)
+        self.select_test(DEFAULT_TEST)
         self.poll_timer = QTimer(self)
         # Precise: on Windows Qt runs a coarse timer on WM_TIMER
         # messages, which come only when no other message is waiting,
@@ -410,28 +492,60 @@ class MainWindow(QMainWindow):
         self.controller.close()
         event.accept()
 
-    def row_of(self, test_type: type[TestProcedure[Any, Any]]) -> int:
-        """Return the drop-down's row that holds a test."""
-        return next(r for r, t in self._tests_at.items() if t is test_type)
-
     def select_test(self, test_type: type[TestProcedure[Any, Any]]) -> None:
-        """Choose a test in the drop-down, as the operator would."""
-        self.test_box.setCurrentIndex(self.row_of(test_type))
+        """Choose a setup, then a test, as an operator would."""
+        group, place = place_of(test_type)
+        self.setup_box.blockSignals(True)
+        self.setup_box.setCurrentIndex(group)
+        self.setup_box.blockSignals(False)
+        self._offer_tests(group)
+        self.test_box.blockSignals(True)
+        self.test_box.setCurrentIndex(place)
+        self.test_box.blockSignals(False)
+        self._show_test()
 
     def chosen_test(self) -> type[TestProcedure[Any, Any]]:
-        """Return the test chosen in the drop-down."""
-        return self._tests_at[self.test_box.currentIndex()]
+        """Return the test chosen in the drop-downs."""
+        _, tests = TEST_GROUPS[self.setup_box.currentIndex()]
+        return tests[self.test_box.currentIndex()]
 
-    def _show_test(self, index: int) -> None:
-        """Rebuild the form and the plots for the chosen test.
+    def show_guide(self) -> None:
+        """Open the guide beside the window, at the chosen test."""
+        self.guide_window.show_page(self.chosen_test().title)
+        self.guide_window.show()
+        self.guide_window.raise_()
+        self.guide_window.activateWindow()
 
-        A heading can't be chosen with the mouse or the keys; if code
-        chooses one, the test under it is chosen instead.
-        """
-        if index not in self._tests_at:
-            self.test_box.setCurrentIndex(index + 1)
-            return
-        test_type = self._tests_at[index]
+    def show_signals(self) -> None:
+        """Open the Signals view beside the window."""
+        self.signals_window.show_log(self.controller.signals)
+        self.signals_window.show()
+        self.signals_window.raise_()
+        self.signals_window.activateWindow()
+
+    def _offer_tests(self, group: int) -> None:
+        """Fill the test drop-down with one setup's tests."""
+        heading, tests = TEST_GROUPS[group]
+        self.setup_note.setText(TEST_SETUPS[heading])
+        self.test_box.blockSignals(True)
+        self.test_box.clear()
+        for test_type in tests:
+            self.test_box.addItem(test_type.title)
+        self.test_box.setCurrentIndex(0)
+        self.test_box.blockSignals(False)
+
+    def _show_setup(self, group: int) -> None:
+        """The operator chose a setup: show its first test."""
+        self._offer_tests(group)
+        self._show_test()
+
+    def _test_changed(self, _index: int) -> None:
+        """The operator chose a test from the setup's."""
+        self._show_test()
+
+    def _show_test(self) -> None:
+        """Rebuild the form and the plots for the chosen test."""
+        test_type = self.chosen_test()
         self.method_label.setText(test_type.method)
         while self.form.rowCount():
             self.form.removeRow(0)  # deletes its widgets (slide 27)
@@ -443,6 +557,11 @@ class MainWindow(QMainWindow):
             self.form.addRow(label, box)
             self.param_boxes[row.name] = box
         plot = test_type.live_plot
+        # A test without trials, such as a rig check, greys the box
+        # and says where its result goes instead.
+        self.trial_group.setEnabled(plot is not None)
+        self.live_plot.setVisible(plot is not None)
+        self.no_trials.setVisible(plot is None)
         self.live_plot.setLabel("bottom", plot.x_label if plot else "")
         self.live_plot.setLabel("left", plot.y_label if plot else "")
         self.live_plot.setLogMode(x=bool(plot and plot.x_log), y=False)
@@ -550,6 +669,8 @@ class MainWindow(QMainWindow):
         previewed = self._show_reading()
         if recorded or previewed:
             self._draw_trace()  # once a tick, however many blocks came
+        if self.signals_window.isVisible():
+            self.signals_window.show_log(self.controller.signals)
         self._update_controls()
 
     def _add_point(self, values: dict[str, float]) -> None:
@@ -602,6 +723,7 @@ class MainWindow(QMainWindow):
         idle = not self.controller.running
         self.start_button.setEnabled(idle)
         self.continue_button.setEnabled(self._asking and not idle)
+        self.setup_box.setEnabled(idle)
         self.test_box.setEnabled(idle)
         self.speed_box.setEnabled(idle)
         for box in self.param_boxes.values():
@@ -619,6 +741,176 @@ class MainWindow(QMainWindow):
         self.status.setText(text)
         self.status.setToolTip(text)
         self.status.setStyleSheet(ERROR_STYLE if error else "")
+
+
+class GuideWindow(QDialog):
+    """The guide, beside the window: why, the rig day, and each test.
+
+    Its pages come from ``guide.md`` (decision 033). The list on the
+    left has the general pages, then each setup with its tests under
+    it, in the window's order.
+
+    Attributes:
+        tree: The list of pages.
+        text: The page shown.
+        shown: The title of the page shown.
+    """
+
+    def __init__(
+        self, pages: Mapping[str, GuidePage], parent: QWidget | None = None
+    ) -> None:
+        """Build the guide on its first page.
+
+        Args:
+            pages: The guide's pages, by title.
+            parent: The window it opens beside.
+        """
+        super().__init__(parent)
+        self.setWindowTitle("motorbench guide")
+        self.resize(950, 680)
+        self._pages = dict(pages)
+        self._items: dict[str, QTreeWidgetItem] = {}
+        self.shown = ""
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.setFixedWidth(GUIDE_TREE_WIDTH)
+        self.text = QTextBrowser()
+        self.text.setOpenExternalLinks(True)
+        for title in GENERAL_PAGES:
+            self._add(None, title, title)
+        for number, (heading, tests) in enumerate(TEST_GROUPS, start=1):
+            group = self._add(None, f"{number}. {heading}", heading)
+            for test_type in tests:
+                self._add(group, test_type.title, test_type.title)
+        self.tree.expandAll()
+        self.tree.currentItemChanged.connect(self._item_chosen)
+        layout = QHBoxLayout(self)
+        layout.addWidget(self.tree)
+        layout.addWidget(self.text, 1)
+        self.show_page(GENERAL_PAGES[0])
+
+    def show_page(self, title: str) -> None:
+        """Show a page, and mark it in the list."""
+        self.tree.setCurrentItem(self._items[title])
+        self._show_text(title)
+
+    def _add(
+        self, group: QTreeWidgetItem | None, label: str, title: str
+    ) -> QTreeWidgetItem:
+        """Add a page to the list, at the top or under a setup."""
+        item = QTreeWidgetItem([label])
+        item.setData(0, Qt.ItemDataRole.UserRole, title)
+        if group is None:
+            self.tree.addTopLevelItem(item)
+        else:
+            group.addChild(item)
+        self._items[title] = item
+        return item
+
+    def _item_chosen(
+        self, item: QTreeWidgetItem | None, _previous: QTreeWidgetItem | None
+    ) -> None:
+        """The operator chose a page in the list."""
+        if item is not None:
+            self._show_text(str(item.data(0, Qt.ItemDataRole.UserRole)))
+
+    def _show_text(self, title: str) -> None:
+        if title != self.shown:
+            self.shown = title
+            self.text.setMarkdown(self._pages[title].markdown)
+
+
+class SignalsWindow(QDialog):
+    """Every device, where it is on the rig, and what it sent and got.
+
+    The window refreshes it every 50 ms while it is open (decision 033).
+
+    Attributes:
+        bench: Which bench answered, or that no test has run yet.
+        table: One row for each device in ``DEVICES``.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Build the view, before any run."""
+        super().__init__(parent)
+        self.setWindowTitle("motorbench signals")
+        self.resize(1150, 380)
+        intro = QLabel(SIGNALS_INTRO)
+        intro.setWordWrap(True)
+        self.bench = QLabel()
+        self.bench.setWordWrap(True)
+        self.table = QTableWidget(len(DEVICES), len(SIGNAL_COLUMNS))
+        self.table.setHorizontalHeaderLabels(list(SIGNAL_COLUMNS))
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(
+            SIGNAL_COLUMNS.index("Last received"),
+            QHeaderView.ResizeMode.Stretch,
+        )
+        self._cells = [
+            [QTableWidgetItem() for _ in SIGNAL_COLUMNS] for _ in DEVICES
+        ]
+        for row, cells in enumerate(self._cells):
+            for column, cell in enumerate(cells):
+                self.table.setItem(row, column, cell)
+        layout = QVBoxLayout(self)
+        layout.addWidget(intro)
+        layout.addWidget(self.bench)
+        layout.addWidget(self.table, 1)
+        self.show_log(None)
+
+    def show_log(self, log: SignalLog | None) -> None:
+        """Show a run's signals, or the devices alone before any run."""
+        if log is None:
+            self.bench.setText("No test has run yet: start one to see it.")
+            rows = tuple(
+                DeviceSignals(device, True, NOTHING_YET, NOTHING_YET, 0, 0)
+                for device in DEVICES
+            )
+        else:
+            self.bench.setText(bench_text(log.bench_type))
+            rows = log.snapshot()
+        for cells, row in zip(self._cells, rows, strict=True):
+            texts = (
+                row.device.name,
+                row.device.on_the_rig,
+                row.device.link,
+                row.sent if row.in_use else NOT_USED,
+                row.received if row.in_use else "",
+                f"{row.sent_count:,}",
+                f"{row.received_count:,}",
+            )
+            flags = (
+                Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+                if row.in_use
+                else Qt.ItemFlag.NoItemFlags
+            )
+            for cell, text in zip(cells, texts, strict=True):
+                if cell.text() != text:
+                    cell.setText(text)
+                cell.setFlags(flags)
+
+
+def bench_text(bench_type: str) -> str:
+    """Say which bench answered the last run's calls."""
+    if bench_type == "simulator":
+        return (
+            "Last run on the simulator: it answered every call below. On"
+            " the rig, the adapters will answer the same calls."
+        )
+    return f"Last run on the bench of type {bench_type!r}."
+
+
+def place_of(test_type: type[TestProcedure[Any, Any]]) -> tuple[int, int]:
+    """Return a test's setup and its place among that setup's tests."""
+    for group, (_, tests) in enumerate(TEST_GROUPS):
+        if test_type in tests:
+            return group, tests.index(test_type)
+    raise ValueError(f"{test_type.title} is in no setup of TEST_GROUPS")
 
 
 def titled(title: str, *widgets: QWidget) -> QGroupBox:

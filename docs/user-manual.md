@@ -22,8 +22,10 @@ The window works from top to bottom on the left, in the order you work: choose a
 
 ```text
 +-- Test ---------------------------+  +-- Live readings -------------------+
-| [Torque constant            v]    |  | Current Speed Bus    Temp.   Angle |
-| method and paper                  |  | 1.00 A  0 rpm 36.0 V 31.2 °C 0.00° |
+| Setup [2. Rotor locked       v]   |  | Current Speed Bus    Temp.   Angle |
+| how to set the rig up             |  | 1.00 A  0 rpm 36.0 V 31.2 °C 0.00° |
+| Test  [Torque constant   v] [?]   |  |                      [Signals…]    |
+| method and paper                  |  |                                    |
 +-----------------------------------+  +------------------------------------+
 +-- Settings -----------------------+  +-- Each trial ----------------------+
 | Settling time (0 to 5 s) [1.00 s] |  | one point per trial                |
@@ -42,17 +44,17 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 
 | Part | What it shows |
 | --- | --- |
-| Test | The test, under a grey heading for the rig's setup, with one line on its method and the paper it comes from |
+| Test | The rig's setup, numbered in the order a new rig is commissioned, with a line on how to set the rig up; then that setup's tests, with one line on the chosen test's method and the paper it comes from. "?" opens the guide at the chosen test |
 | Settings | The test's settings, each with its limits beside its name; they scroll if there are more than fit |
 | Run | The simulation speed, Start, Continue, STOP, the last run's folder and the datasheet |
-| Live readings | The motor drive's latest current, speed, bus voltage, temperature and shaft angle |
-| Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale |
+| Live readings | The motor drive's latest current, speed, bus voltage, temperature and shaft angle; "Signals…" opens the Signals view |
+| Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale. The rig checks and the cradle resonance have no trials, so the box is greyed and says where their result goes |
 | Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, the efficiency map, the cradle resonance and the current-loop step, motor temperature for the thermal, phase and calibration tests, and shaft speed for the others |
 | Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows how far the test is, in trials, minutes or points (a step or a frequency), and the time left |
 
 ## Run a test
 
-1. Choose the test in the Test box. The settings change to that test's own.
+1. Choose the rig's setup, then the test, in the Test box. The settings change to that test's own. Press "?" to read what the test tells you about the motor, how it runs, and its sources.
 2. Change any settings. Each one is limited to the range beside its name, and the defaults follow the test's method.
 3. Choose the simulation speed. 1x runs in real time, like the rig will. 10x and "As fast as possible" give the same results sooner, because the simulator's clock only counts steps.
 4. Press Start. The settings are locked until the test ends.
@@ -68,6 +70,14 @@ If a setting is refused, the status bar says why in red, and nothing starts.
 Press STOP, or Esc while the window is active, at any time. STOP disables every drive at once, then the test ends at its next wait. Closing the window does the same. The run folder keeps every trial finished before the stop, and `run.json` records why the run stopped.
 
 The safety layer stops a test the same way if a command or a reading crosses a limit. The status bar then shows the reason, such as `Stopped: speed 2.13 rad/s is above 2 rad/s`. A stopped run stays stopped: start a new run to try again.
+
+## The guide
+
+"?" beside the Test drop-down opens the guide beside the window, at the chosen test. Its list on the left has three general pages, why motorbench exists, the rig-day workflow and the Signals view, then each setup with its tests under it. Each test's page says what the test tells you about the motor, how it runs, what it sends and reads on the rig, what the simulator gives, and its sources, with the section, equation or table to look at. The pages are [`src/motorbench/guide.md`](../src/motorbench/guide.md), which GitHub shows as well.
+
+## The Signals view
+
+"Signals…" in the Live readings box opens a table of every device a test can talk to: the motor's drive, the absorber's drive, the cradle, the shaft encoder, the voltage and current probes, the interlocks and you, the operator. For each it gives the part that answers on the rig and the link to it, the last command sent to it and the last reading it sent back, and how many of each since Start. A device the chosen test's setup doesn't have is greyed. The calls are logged below the safety layer, so they are what reaches the device (decision 033). On the simulator, the simulator answers them; on the rig, each device's adapter carries the same calls over its link. Commands and readings are in the live readings' units.
 
 ### Safety limits
 
@@ -88,9 +98,9 @@ A missing reading also stops the test. Decision 006 gives the evidence for each 
 
 Each test follows a published method. Its defaults come from that method or from the test's decision record.
 
-The window lists the tests under five headings, in the order a new rig is commissioned (decision 026). Run from the top, the rig changes as little as possible, and every test that uses the cradle's calibration comes after it:
+The Setup drop-down lists five setups, in the order a new rig is commissioned (decision 026), and the Test drop-down that setup's tests (decision 033). Run from the top, the rig changes as little as possible, and every test that uses the cradle's calibration comes after it:
 
-| Heading | Setup | Tests |
+| Setup | How the rig is set up | Tests |
 | --- | --- | --- |
 | Check and calibrate | Rotor locked for the check and the resonance, shaft free for the calibration | Rig check, locked; Cradle calibration; Cradle resonance |
 | Rotor locked | The rotor pinned to the frame | Torque constant; Phase resistance and inductance; Current-loop step; Thermal model, last because it leaves the motor hot |
