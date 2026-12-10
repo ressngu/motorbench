@@ -534,7 +534,9 @@ def test_the_rig_files_direction_gives_positive_a_meaning(
     )
     missing = tmp_path / "missing"
     save_run(missing, "torque_constant", KT, minute=1, bench="rig")
-    assert "Which way positive turns isn't recorded" in made_from(missing)
+    assert "The positive direction of rotation is not recorded" in made_from(
+        missing
+    )
     mixed = tmp_path / "mixed"
     save_run(
         mixed,

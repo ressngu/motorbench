@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, Qt, QUrl
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QDoubleSpinBox, QGroupBox
 from pytestqt.qtbot import QtBot
 
@@ -22,11 +23,11 @@ from motorbench import app
 from motorbench.app import (
     ERROR_STYLE,
     NO_READING,
-    NOT_USED,
-    SIGNAL_COLUMNS,
+    NO_RUN,
     SPEEDS,
     MainWindow,
     TracePoints,
+    blended,
 )
 from motorbench.back_emf import BackEmfTest
 from motorbench.calibration import CalibrationTest
@@ -48,6 +49,7 @@ from motorbench.phase import PhaseTest
 from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
 from motorbench.run_folder import record_run
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
+from motorbench.signal_diagram import ACTIVE_S, NOT_USED
 from motorbench.signals import DEVICES
 from motorbench.sim import DEFAULT_MEASUREMENT, SimBench
 from motorbench.torque_constant import TorqueConstantTest
@@ -363,6 +365,10 @@ def test_the_question_mark_opens_the_guide_at_the_test(
     assert guide.isVisible()
     assert guide.shown == "Cogging torque"
     assert "Leitner" in guide.text.toPlainText()
+    # The page is HTML with its subscripts, links and figure.
+    page = guide.text.toHtml()
+    assert "https://doi.org/10.1109/TIA.2020.2990876" in page
+    assert "cogging.png" in page
     window.select_test(PhaseTest)
     window.guide_button.click()  # already open: it turns the page
     assert guide.shown == "Phase resistance and inductance"
@@ -389,41 +395,39 @@ def test_the_guide_lists_each_setup_with_its_tests(window: MainWindow) -> None:
     assert window.guide_window.shown == "Rig-day workflow"
 
 
-def test_signals_lists_every_device_then_what_a_run_sent(
+def test_signals_draws_the_rig_then_what_a_run_sent(
     qtbot: QtBot, window: MainWindow
 ) -> None:
     signals = window.signals_window
     window.signals_button.click()
     assert signals.isVisible()
-    table = signals.table
-    assert table.rowCount() == len(DEVICES)
-    assert table.columnCount() == len(SIGNAL_COLUMNS)
-    assert signals.bench.text().startswith("No test has run yet")
-
-    def cell(device: str, column: str) -> str:
-        row = [d.key for d in DEVICES].index(device)
-        item = table.item(row, SIGNAL_COLUMNS.index(column))
-        assert item is not None
-        return item.text()
-
-    assert cell("drive", "On the rig").startswith("ODrive S1")
+    assert signals.bench.text() == NO_RUN
+    for device in DEVICES:
+        assert device.name in signals.svg
     window.select_test(PhaseTest)
     window.speed_box.setCurrentIndex(FASTEST)
     window.start_button.click()
     qtbot.waitUntil(lambda: not window.controller.running, timeout=15000)
+    qtbot.waitUntil(lambda: "→ Disable" in signals.svg)  # refreshed
+    assert signals.bench.text().startswith("The simulated BotWheel served")
+    # A locked rig has no absorber, so its row says so.
+    assert NOT_USED in signals.svg
+    # Shown afresh, the run's traffic highlights the drive's arrows;
+    # a while later only the legend's arrow is highlighted.
+    log = window.controller.signals
+    accent = signals.palette().color(QPalette.ColorRole.Highlight).name()
+    highlighted = f'stroke="{accent}"'
+    signals.show_log(None)
+    signals.show_log(log, now=0.0)
+    assert signals.svg.count(highlighted) >= 3  # the drive both ways, legend
+    signals.show_log(log, now=ACTIVE_S + 1.0)
+    assert signals.svg.count(highlighted) == 1
 
-    def count(device: str, column: str) -> int:
-        return int(cell(device, column).replace(",", ""))
 
-    qtbot.waitUntil(lambda: count("drive", "Received") > 0)
-    assert count("drive", "Sent") > 0  # refreshed while open
-    assert signals.bench.text().startswith("Last run on the simulator")
-    # A locked rig has no absorber: its row is greyed and says so.
-    assert cell("absorber", "Last sent") == NOT_USED
-    row = [d.key for d in DEVICES].index("absorber")
-    absorber = table.item(row, 0)
-    assert absorber is not None
-    assert absorber.flags() == Qt.ItemFlag.NoItemFlags
+def test_a_translucent_colour_is_blended_with_what_is_under_it() -> None:
+    half_black = QColor(0, 0, 0, 128)
+    assert blended(half_black, QColor(255, 255, 255)) == "#7f7f7f"
+    assert blended(QColor(16, 96, 208), QColor(0, 0, 0)) == "#1060d0"
 
 
 def test_back_emf_runs_on_a_bench_built_for_it(

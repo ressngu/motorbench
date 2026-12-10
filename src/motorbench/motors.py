@@ -225,7 +225,7 @@ def load_motor(path: Path | Traversable) -> MotorFile:
         content = path.read_text(encoding="utf-8")
     except OSError as error:
         raise MotorFileError(
-            f"{path.name}: can't be read ({error.strerror})"
+            f"{path.name}: cannot be read ({error.strerror})"
         ) from None
     try:
         data = tomllib.loads(content)
@@ -255,7 +255,7 @@ def _motor_from(data: dict[str, Any]) -> MotorFile:
         if key not in keys:
             raise MotorFileError(
                 f"published value '{key}' is needed: the tests start from"
-                " it (decision 030); estimate it if the maker doesn't give"
+                " it (decision 030); estimate it if the maker does not give"
                 " it, and say so in its note"
             )
     table = data.get("limits")
@@ -351,7 +351,7 @@ def limits_from(
     limits = SafetyLimits(**values)
     if limits.continuous_current_a > limits.peak_current_a:
         raise MotorFileError(
-            "the continuous current can't be above the peak current"
+            "the continuous current cannot exceed the peak current"
         )
     if not 0.0 <= limits.min_bus_v < limits.max_bus_v:
         raise MotorFileError("the bus window needs 0 <= min_bus_v < max_bus_v")

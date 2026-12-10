@@ -115,22 +115,24 @@ group because it leaves the motor hot.
 
 TEST_SETUPS: dict[str, str] = {
     "Check and calibrate": (
-        "The rotor locked for the rig check and the resonance; the shaft"
-        " free and both drives off for the calibration's masses."
+        "The rotor is locked for the rig check and the resonance test."
+        " For the calibration, the shaft is free and both drives are off."
     ),
     "Rotor locked": (
-        "The rotor pinned to the frame, so the cradle reads the torque;"
-        " the absorber uncoupled."
+        "The rotor is pinned to the frame so that the cradle reads the"
+        " motor's torque. The absorber is uncoupled."
     ),
-    "Shaft free": "Nothing on the motor's shaft; the absorber uncoupled.",
+    "Shaft free": (
+        "The motor's shaft carries no load, and the absorber is uncoupled."
+    ),
     "Absorber turning the motor": (
-        "The absorber coupled to the shaft; the motor's drive off."
+        "The absorber is coupled to the shaft, and the motor's drive is off."
     ),
     "Absorber loading the motor": (
-        "The absorber coupled to the shaft; both drives on."
+        "The absorber is coupled to the shaft, and both drives are on."
     ),
 }
-"""How to set the rig up for each group of ``TEST_GROUPS``, in a line.
+"""How to set the rig up for each group of ``TEST_GROUPS``.
 
 The window shows it under the setup's name (decision 033), and the
 user manual's table of the tests says the same.

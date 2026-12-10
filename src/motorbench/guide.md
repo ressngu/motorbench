@@ -1,539 +1,619 @@
 # motorbench guide
 
-The window's "?" opens this guide at the chosen test (decision 033). Each page below is one page of the guide: first why motorbench exists, how a rig day runs and what the Signals view shows, then each setup in the window's order, followed by its tests. The numbers under "On the simulator" are the simulated BotWheel's at the defaults, seed 1, against the values built into the simulator.
+The "?" button beside the test in the window opens this guide at the chosen test ([decision 033](../../docs/decisions/033-setup-choice-guide-and-signals.md)). The guide begins with three general pages, which describe the purpose of motorbench, the rig-day workflow and the Signals view. Each setup then follows in the window's order, together with the pages of its tests. Every simulated result below comes from the simulated BotWheel at the default settings and seed 1, and it is compared with the values built into the simulator.
 
 AI usage: drafted with Claude; reviewed and edited by me.
 
-## Why motorbench
+## About motorbench
 
-A motor's datasheet is a starting point, not a measurement of the motor in front of you. ODrive calls its own BotWheel figures approximate, and Lee et al. (2023, Sec. III-A2) found a motor's line-to-line back-EMF 5 to 10% above what its datasheet implied. A robot designed on those numbers inherits their error. Torres et al. (2026) argue that actuator characterization lacks reproducible methods, so results are hard to compare from one lab to another.
+A motor's datasheet is a starting point and not a measurement of a particular motor. ODrive describes its own BotWheel figures as approximate, and [Lee et al. (2023, Sec. III-A2)](https://arxiv.org/abs/2310.00080) measured a line-to-line back-EMF 5 to 10% above the value implied by a datasheet. A robot designed from such figures inherits their error. [Torres et al. (2026)](https://doi.org/10.3390/act15060301) also report that actuator characterization lacks reproducible methods, which makes results difficult to compare between laboratories.
 
-motorbench runs sixteen published tests and two rig checks, saves every run as a folder that says exactly how it was made, and builds a datasheet in which every result carries its 95% interval and independent results are checked against each other.
+motorbench runs sixteen published tests and two rig checks. It saves every run in a folder that records exactly how the run was made, and it builds a datasheet in which every result carries its 95% interval and independent results are compared.
 
-**Why build it before the rig exists.** Every test talks only to interfaces: a motor drive, a torque sensor, an encoder, a voltage probe and so on (decision 001). Today a simulated BotWheel answers them. Because the simulator's motor is known exactly, each test is checked against the truth: a test that recovers the simulator's torque constant within its interval has a correct protocol, analysis and interval (software-in-the-loop testing, Lecture 17). On the rig, only the adapters are new. The tests, the analyses, the safety layer, the run folders and the datasheet arrive already tested, so rig time goes into measuring the motor rather than debugging code.
+### Purpose of building the software before the rig
 
-**What it shows now, and what it doesn't.** It shows that the software measures correctly: every result comes back within its test's tolerance of the truth (`docs/audit.md`, RES-3). It doesn't yet say anything about the real BotWheel; that is January's work, and `docs/hardware-phase.md` lists what is left.
+Every test communicates only through interfaces, such as a motor drive, a torque sensor, an encoder and a voltage probe ([decision 001](../../docs/decisions/001-interfaces.md)). A simulated BotWheel serves those interfaces today. Because the simulated motor is known exactly, each test is verified against the true values. A test that recovers the simulator's torque constant within its interval therefore has a correct protocol, analysis and interval, which is the purpose of software-in-the-loop testing (Lecture 17). On the rig, only the device adapters are new. The tests, the analyses, the safety layer, the run folders and the datasheet arrive already tested, so time on the rig is spent measuring the motor rather than correcting code.
+
+### Present scope
+
+The simulated results show that the software measures correctly, since every result agrees with the true value within its test's tolerance ([the audit](../../docs/audit.md), RES-3). They do not yet describe the real BotWheel. That measurement is planned for January, and [the hardware phase](../../docs/hardware-phase.md) lists the work that remains.
 
 ## Rig-day workflow
 
-The window lists the setups in the order a new rig is commissioned (decision 026), and `docs/hardware-phase.md` gives each step in full. Work from the top: the rig changes as little as possible, and every test that uses the cradle's calibration comes after it.
+The window lists the setups in the order in which a new rig is commissioned ([decision 026](../../docs/decisions/026-test-groups-in-the-window.md)), and [the hardware phase](../../docs/hardware-phase.md) describes each step in full. Working from the top changes the rig as little as possible, and every test that depends on the cradle's calibration follows the calibration.
 
-**Before the day.** Write the adapters, the rig file and, for a motor other than the BotWheel, its motor file. On the rig's computer, measure the timing with `scripts/measure_timing.py`, align the devices' clocks, and time STOP.
+### Before the rig day
 
-**On the day.**
+Write the device adapters, the rig file and, for a motor other than the BotWheel, its motor file. On the rig's computer, measure the loop timing with `scripts/measure_timing.py`, align the devices' clocks and time the STOP button.
 
-1. **Interlocks and direction.** Check that a locked test is refused with the shaft lock out, and a free test with the guard open. Note which way positive turns in the rig file.
-2. **Check and calibrate.** Rig check, locked: fix anything it fails before going on. Then the cradle calibration, with masses, and the cradle's resonance, whose flat band sets the cogging test's bandwidth.
-3. **Rotor locked.** Torque constant, phase resistance and inductance, the current-loop step, and the thermal model last, because it leaves the motor hot.
-4. **Shaft free.** Speed loop, position loop, inertia and friction.
-5. **Absorber turning the motor.** Rig check, driven, then back-EMF, cogging and the drag with the phases shorted.
-6. **Absorber loading the motor.** The loops under load, disturbance rejection, and the efficiency map.
-7. **The datasheet.** Press "Make datasheet". On the rig there is no truth to compare with, so look at the cross-checks: Kt from the torque test against Kt from the back-EMF, and Km two ways, should agree with |E_n| ≤ 1 (ISO 13528).
+### On the rig day
 
-Each test asks for any change it needs, such as hanging masses or relocking the rotor, in the status bar, and waits for Continue.
+1. **Interlocks and direction.** Confirm that a locked test is refused with the shaft lock removed and that a free test is refused with the guard open. Record the positive direction of rotation in the rig file.
+2. **Check and calibrate.** Run the locked rig check and correct any failure before continuing. Then run the cradle calibration with its masses, and the cradle resonance, whose flat band sets the bandwidth of the cogging test.
+3. **Rotor locked.** Run the torque constant, the phase resistance and inductance, and the current-loop step. Run the thermal model last, because it leaves the motor hot.
+4. **Shaft free.** Run the speed loop, the position loop, and the inertia and friction test.
+5. **Absorber turning the motor.** Run the driven rig check, then the back-EMF constant, the cogging torque and the drag with the phases shorted.
+6. **Absorber loading the motor.** Run the loops under load, the disturbance rejection and the efficiency map.
+7. **Datasheet.** Press "Make datasheet". The rig provides no true values, so the cross-checks carry the weight. K<sub>t</sub> from the torque test and K<sub>t</sub> from the back-EMF, and K<sub>m</sub> found in two ways, should agree with |E<sub>n</sub>| ≤ 1 ([ISO 13528:2015](../../docs/references.md), §9.7).
 
-## Signals
+A test that needs a change at the rig, such as hanging masses or relocking the rotor, states the change in the status bar and waits for Continue.
 
-"Signals…", beside the live readings, opens a view of every device a test can talk to: where it sits on the rig, over which link the computer reaches it, the last command sent to it, the last reading it sent back, and how many of each since Start.
+## Signals view
 
-It shows how the program is built to meet the rig. A test never knows what answers it: it calls an interface (decision 001), and the run puts its safety layer between the test and the device (decision 006). The Signals view logs the calls below the safety layer, so it shows what actually reaches each device. On the simulator, the simulator answers those calls. On the rig, each device's adapter carries the same calls over the link shown: CAN to the ODrive, USB serial to the hub that reads the load cells, the encoder and the interlocks, and USB to the Analog Discovery 3 for the voltage and current probes. The tests themselves don't change.
+The "Signals…" button beside the live readings opens a diagram of the rig. The computer appears on the left and each board of the rig on the right, joined by the link that reaches it. The ODrive S1 is reached over CAN at 1 Mbit/s, the hub (STM32) that reads the load cells, the shaft encoder and the interlocks over USB serial, and the Analog Discovery 3 that samples the voltage and current probes over USB. Each board lists its devices with the last command sent to each, the last reading it returned, and the number of each since Start.
 
-A device a test's setup doesn't use is greyed out. The commands and readings are in the live readings' units; an adapter converts them to each device's own, such as turns per second for the ODrive.
+Two arrows on each link show the direction of the traffic. The upper arrow carries commands to the board and the lower arrow carries readings back. An arrow is highlighted while messages pass along it, so the diagram shows which devices a test is using at each moment. A board that the chosen test does not use is drawn dashed.
+
+The diagram shows how the program meets the rig. A test never knows which device serves it, because it calls an interface ([decision 001](../../docs/decisions/001-interfaces.md)), and the run places its safety layer between the test and the device ([decision 006](../../docs/decisions/006-safety-layer.md)). The view records the calls below the safety layer, so it shows what actually reaches each device. The simulator serves those calls today. On the rig, each board's adapter carries the same calls over the link shown, and the tests do not change ([decision 034](../../docs/decisions/034-guide-format-and-signals-diagram.md)).
+
+Commands and readings appear in the units of the live readings. Each adapter converts them to its device's own units, such as turns per second for the ODrive.
 
 ## Check and calibrate
 
-**Setup:** the rotor locked to the frame for the locked rig check and the resonance; the shaft free and both drives off for the calibration.
+**Rig configuration.** The rotor is locked to the frame for the locked rig check and the cradle resonance. For the cradle calibration, the shaft is free and both drives are off.
 
-These come first on a new or rebuilt rig. The rig check finds wiring, sign, scale and clock mistakes before any result depends on them. The calibration finds the cradle's true sensitivity, which every later torque result is corrected by (decision 019). The resonance finds how fast a torque the cradle can follow, which bounds what the cogging and current-step tests can see.
+These tests come first on a new or rebuilt rig. The rig check finds mistakes in wiring, sign, scale and timing before any result depends on them. The calibration finds the cradle's true sensitivity, which corrects every later torque result ([decision 019](../../docs/decisions/019-applying-the-cradle-calibration.md)). The resonance test finds the fastest torque change the cradle can follow, which bounds what the cogging and current-step tests can resolve.
 
 ## Rig check, locked
 
-Checks that the locked setup's devices are wired, scaled and timed as the tests assume, before any result depends on them.
+Verifies that the devices of the locked setup are wired, scaled and timed as the tests assume.
 
-### What it tells you about the motor
+### Purpose
 
-Nothing about the motor itself: it tells you whether the rig can be trusted to measure it. A reversed cradle, an arm length entered wrong, a current read as rms instead of peak, or a stream on another clock would each spoil every later result quietly. This check fails loudly instead (decision 025).
+The check describes the rig rather than the motor. A reversed cradle, a wrongly entered arm length, a current read as rms instead of peak, or a data stream on a different clock would each corrupt every later result without any visible sign. This check fails explicitly instead ([decision 025](../../docs/decisions/025-rig-checks.md)).
 
-### How it runs
+### Procedure
 
-It times the clock over a 0.5 s wait, checks that the drive's readings and the cradle's samples carry the run's clock and that the cradle samples at 1 kHz, and checks that the cradle reads zero after taring. Then the drive holds 1 A one way and then the other: the drive's current must follow the command within 5%, and the cradle's torque over the current must be the expected torque constant, with the same sign, within 30%. Each of its ten checks names what it measured and the band it had to fall in; the plot in the run's folder lists them all. It takes about 10 seconds.
+The check times the clock over a 0.5 s wait. It confirms that the drive's readings and the cradle's samples carry the run's clock, that the cradle samples at 1 kHz, and that the cradle reads zero after taring. The drive then holds 1 A in each direction. The drive's current must follow the command within 5%, and the cradle's torque divided by the current must equal the expected torque constant, with the same sign, within 30%. Each of the ten checks reports its measured value and the band it had to fall within. The check takes about 10 seconds.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** rotor locked, absorber uncoupled. **Sent:** a tare to the cradle; enable, ±1 A and disable to the motor's drive. **Read:** the drive's current and the cradle's torque samples.
+The rotor is locked and the absorber is uncoupled. The program sends a tare to the cradle, and it sends enable, ±1 A and disable to the motor's drive. It reads the drive's current and the cradle's torque samples.
 
-### On the simulator
+### Simulated result
 
-All 10 checks pass. The unit tests build one fault for each check, such as a clock whose waits run long or a cradle never tared, and each fault fails its own check and no other (`docs/audit.md`, TST-4).
+All ten checks pass. The unit tests build one fault for each check, such as a clock whose waits run long or a cradle that was never tared, and each fault fails its own check and no other ([the audit](../../docs/audit.md), TST-4).
 
-### Sources
+![Locked rig check, simulated run](guide_figures/rig_check_locked.png)
 
-- Decision 025, which gives each check's band and why.
+*The ten checks with their measured values and accepted bands, from the simulated run.*
+
+### References
+
+- [Decision 025](../../docs/decisions/025-rig-checks.md), which gives each check's band and its reason.
 
 ## Cradle calibration
 
-Finds the cradle's true sensitivity, so a torque read on it is a torque you can trust, and the uncertainty that comes with it.
+Determines the cradle's true sensitivity and its uncertainty, so that every torque read through the cradle can be trusted.
 
-### What it tells you about the motor
+### Purpose
 
-Indirectly, everything measured as a torque: Kt, the cogging, the drag and the efficiency are only as good as the cradle. Load cells, the arm and its mounting can each be a few percent off. The calibration measures the cradle against known masses on a known arm, and every later torque test reads through it (decision 019). Its expanded uncertainty W joins those tests' intervals on the datasheet.
+The calibration governs every result measured as a torque, including K<sub>t</sub>, the cogging, the drag and the efficiency. Load cells, the arm and their mounting can each be in error by a few percent. The calibration measures the cradle against known masses on a known arm, and every later torque test reads through it ([decision 019](../../docs/decisions/019-applying-the-cradle-calibration.md)). Its expanded uncertainty W joins the intervals of those tests on the datasheet.
 
-### How it runs
+### Procedure
 
-Nothing is attached to the shaft and both drives stay off. You fix the calibration arm to the cradle and hang masses where the status bar asks, pressing Continue after each. The test loads the top mass three times, then runs two series on each side of the arm, up in five equal steps and back down, reading the cradle after each step settles. The sensitivity is the slope of the zeroed readings against the masses' torque, fitted through zero; the zero error, repeatability, reversibility and fit error then combine into W. It takes about 15 minutes, plus the time to hang the masses.
+The shaft carries nothing and both drives stay off. The operator fixes the calibration arm to the cradle and hangs the masses that the status bar requests, pressing Continue after each. The test loads the top mass three times and then runs two series on each side of the arm, rising in five equal steps and falling again, and it reads the cradle after each step settles. The sensitivity is the slope of the zeroed readings against the torque of the masses, fitted through zero. The zero error, repeatability, reversibility and fit error then combine into W. The test takes about 15 minutes in addition to the time needed to hang the masses.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** shaft free, both drives off, the calibration arm on the cradle. **Sent:** a tare to the cradle; each mass to you, the operator. **Read:** the cradle's torque samples after each step.
+The shaft is free, both drives are off, and the calibration arm is fixed to the cradle. The program sends a tare to the cradle and requests each mass from the operator. It reads the cradle's torque samples after each step.
 
-### On the simulator
+### Simulated result
 
-Sensitivity 0.999994 ± 0.000017 for positive torque and 1.00000 ± 0.00001 for negative, against 1 built in; W = 0.084%.
+The sensitivity is 0.999994 ± 0.000017 for positive torque and 1.00000 ± 0.00001 for negative torque, against 1 in the simulator, and W is 0.084%.
 
-### Sources
+![Cradle calibration, simulated run](guide_figures/calibration.png)
 
-- EURAMET (2007), cg-14, Sec. 4.4 (preloads and series), 4.4.6.7 (the fit through zero) and 5 (uncertainty).
-- DIN 51309, through Weidinger et al. (2023), Sec. 2.3.
-- OIML R 111-1 (2004), Table 1, for the masses' tolerance.
-- Decisions 018 and 019.
+*Deviation of each reading from the fitted sensitivity for the rising and falling series on each side of the arm (top), and the expanded uncertainty W at each load (bottom).*
+
+### References
+
+- EURAMET (2007), cg-14, Sec. 4.4 for the preloads and series, 4.4.6.7 for the fit through zero, and 5 for the uncertainty.
+- DIN 51309, through [Weidinger et al. (2023)](https://doi.org/10.5281/zenodo.8112428), Sec. 2.3.
+- OIML R 111-1 (2004), Table 1, for the tolerance of the masses.
+- [Decision 018](../../docs/decisions/018-operator-steps-and-cradle-calibration.md) and [decision 019](../../docs/decisions/019-applying-the-cradle-calibration.md).
 
 ## Cradle resonance
 
-Finds how fast a torque the cradle can follow before its own springiness distorts the reading.
+Finds the fastest torque change the cradle can follow before its own compliance distorts the reading.
 
-### What it tells you about the motor
+### Purpose
 
-It bounds what the rig can see of the motor. The cradle is a mass on a spring: below its resonance it reads torque faithfully, near it the reading is amplified. Cogging at 270 cycles per revolution, or a current step's torque, is only trustworthy within the flat band this test finds (decision 022).
+The result bounds what the rig can resolve of the motor. The cradle behaves as a mass on a spring. Below its resonance it reads torque faithfully, and near the resonance the reading is amplified. Cogging at 270 cycles per revolution and the torque of a current step can only be trusted within the flat band that this test finds ([decision 022](../../docs/decisions/022-cradle-resonance.md)).
 
-### How it runs
+### Procedure
 
-The rotor is locked and the drive follows a random current, white noise filtered to a 200 Hz band, while the cradle reads the torque it makes for 60 s. The cradle's response is the cross-spectrum of current and torque over the current's spectrum, kept where their coherence is at least 0.85. It is fitted as a mass on a spring: a gain, which is Kt at low frequency, a natural frequency and a damping ratio. The cradle is flat while the fitted gain stays within 5% of the low-frequency gain. The test has no trials, so the "Each trial" plot stays empty; its spectrum is in the run's `plot.png`. It takes about a minute.
+The rotor is locked and the drive follows a random current, white noise filtered to a 200 Hz band, while the cradle reads the resulting torque for 60 s. The cradle's response is the cross-spectrum of current and torque divided by the current's spectrum, kept where their coherence is at least 0.85. The response is fitted as a mass on a spring with a gain, which equals K<sub>t</sub> at low frequency, a natural frequency and a damping ratio. The cradle counts as flat while the fitted gain stays within 5% of its low-frequency value. The test has no trials, so the "Each trial" plot is greyed and the spectrum appears in the run's `plot.png`. The test takes about one minute.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** rotor locked, absorber uncoupled. **Sent:** a new current to the motor's drive every 1 ms. **Read:** the drive's current every 1 ms and the cradle's torque samples.
+The rotor is locked and the absorber is uncoupled. The program sends a new current to the motor's drive every 1 ms. It reads the drive's current every 1 ms and the cradle's torque samples.
 
-### On the simulator
+### Simulated result
 
-The simulated cradle is rigid by default, so no resonance shows: flat within 5% to at least 199.7 Hz, with a low-frequency gain of 0.93180 ± 0.00082 N·m/A, Kt at that one rotor angle.
+The simulated cradle is rigid by default, so no resonance appears. The response is flat within 5% to at least 199.7 Hz, with a low-frequency gain of 0.93180 ± 0.00082 N·m/A, which is K<sub>t</sub> at that single rotor angle.
 
-### Sources
+![Cradle resonance, simulated run](guide_figures/cradle_resonance.png)
 
-- Bendat and Piersol (2010), Ch. 6: the H1 estimate and coherence.
-- Welch (1967): averaged spectra.
-- Lee et al. (2019), Sec. II-B-2: coherence above 0.85.
-- Decision 022.
+*Gain and phase of the cradle's response relative to its low-frequency gain, with the coherence below. The simulated cradle is rigid, so the response stays flat across the band.*
+
+### References
+
+- Bendat and Piersol (2010), Ch. 6, for the H<sub>1</sub> estimate and the coherence.
+- [Welch (1967)](https://doi.org/10.1109/TAU.1967.1161901), for averaged spectra.
+- [Lee et al. (2019)](https://doi.org/10.1109/IROS40897.2019.8967626), Sec. II-B-2, for a coherence above 0.85.
+- [Decision 022](../../docs/decisions/022-cradle-resonance.md).
 
 ## Rotor locked
 
-**Setup:** the rotor pinned to the frame, so the cradle reads the motor's torque; the absorber uncoupled.
+**Rig configuration.** The rotor is pinned to the frame so that the cradle reads the motor's torque, and the absorber is uncoupled.
 
-With the rotor held still, current makes torque but no motion, so the motor's electrical and thermal constants can be measured without speed in the way. The thermal model goes last because it leaves the motor hot.
+With the rotor held still, current produces torque but no motion, so the motor's electrical and thermal constants are measured without the effects of speed. The thermal model runs last because it leaves the motor hot.
 
 ## Torque constant
 
-Measures Kt, the torque the motor makes per amp: the single most used number in a motor's design.
+Measures K<sub>t</sub>, the torque the motor produces per ampere, which is the most widely used figure in a motor's design.
 
-### What it tells you about the motor
+### Purpose
 
-Kt sets how much current a joint needs for a torque, and so the drive, the battery and the heat. It comes from the rotor's magnets and the winding, so a weak magnet, a wrong winding or a datasheet in another current convention all show here. It also varies a little with the rotor's angle: the back-EMF's 5th and 7th harmonics make a ripple at six times the electrical angle, which this test measures too (decision 027).
+K<sub>t</sub> sets the current a joint needs for a given torque, and therefore the drive, the battery and the heat. It follows from the rotor's magnets and the winding, so a weak magnet, a faulty winding or a datasheet in another current convention all appear here. K<sub>t</sub> also varies slightly with the rotor's angle. The back-EMF's 5th and 7th harmonics produce a ripple at six times the electrical angle, which this test also measures ([decision 027](../../docs/decisions/027-torque-constant-across-rotor-angles.md)).
 
-### How it runs
+### Procedure
 
-At each of three lock angles, 20° electrical apart, the drive holds currents from −5 A to +5 A in 1 A steps, in random order, five times each. The slope of the cradle's torque against current is Kt at that angle, with its 95% interval. Between angles the status bar asks you to turn the rotor and lock it again. A constant plus the sixth harmonic of the measured electrical angle is fitted through the three slopes: the constant is Kt, and the harmonic's size is the torque ripple. The plot in the window is torque against current as the trials finish. It takes about 25 minutes, plus the two relocks.
+At each of three lock angles, 20° electrical apart, the drive holds currents from −5 A to +5 A in 1 A steps, in random order, five times each. The slope of the cradle's torque against the current is K<sub>t</sub> at that angle, with its 95% interval. Between angles the status bar asks the operator to turn the rotor and lock it again. A constant plus the sixth harmonic of the measured electrical angle is fitted through the three slopes. The constant is K<sub>t</sub>, and the size of the harmonic is the torque ripple. The window plots torque against current as the trials finish. The test takes about 25 minutes in addition to the two relocks.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** rotor locked; the cradle calibrated. **Sent:** a tare to the cradle; enable, each current and disable to the motor's drive; the relocks to you. **Read:** the drive's current and angle, and the cradle's torque samples.
+The rotor is locked and the cradle is calibrated. The program sends a tare to the cradle, sends enable, each current and disable to the motor's drive, and asks the operator for each relock. It reads the drive's current and angle and the cradle's torque samples.
 
-### On the simulator
+### Simulated result
 
-Kt = 0.95109 ± 0.00080 N·m/A against 0.951 built in, +0.010%; ripple 2.021 ± 0.086% against 2%. Kt from the back-EMF test agrees, E_n = 0.14.
+K<sub>t</sub> is 0.95109 ± 0.00080 N·m/A against 0.951 in the simulator, a bias of +0.010%, and the ripple is 2.021 ± 0.086% against 2%. K<sub>t</sub> from the back-EMF test agrees, with E<sub>n</sub> = 0.14.
 
-### Sources
+![Torque constant, simulated run](guide_figures/torque_constant.png)
 
-- Lee et al. (2019), Sec. II-B-1: the locked-rotor current steps and their regression.
-- JCGM 100:2008 (GUM), G.4: the interval from the three angles.
-- Decision 027.
+*Torque against measured current at the first lock angle with the fitted line (left), and K<sub>t</sub> at the three lock angles with the reported value and its 95% interval (right).*
+
+### References
+
+- [Lee et al. (2019)](https://doi.org/10.1109/IROS40897.2019.8967626), Sec. II-B-1, for the locked-rotor current steps and their regression.
+- [JCGM 100:2008 (GUM)](https://doi.org/10.59161/JCGM100-2008E), G.4, for the interval from the three angles.
+- [Decision 027](../../docs/decisions/027-torque-constant-across-rotor-angles.md).
 
 ## Phase resistance and inductance
 
-Measures the winding's resistance and inductance, the two numbers that set the motor's copper loss and how fast its current can change.
+Measures the winding's resistance and inductance, which set the motor's copper loss and the rate at which its current can change.
 
-### What it tells you about the motor
+### Purpose
 
-The resistance sets the heat per amp squared, and with Kt it gives the motor constant Km, torque per square root of watt lost, which Lee et al. (2019, Sec. IV-E) also report for comparing motors. The inductance, with the resistance, sets the electrical time constant L/R, which limits how fast the drive can change the current.
+The resistance sets the heat produced per ampere squared. Together with K<sub>t</sub> it gives the motor constant K<sub>m</sub>, the torque per square root of the power lost, which [Lee et al. (2019, Sec. IV-E)](https://doi.org/10.1109/IROS40897.2019.8967626) also report for comparing motors. The inductance and the resistance set the electrical time constant L/R, which limits how quickly the drive can change the current.
 
-### How it runs
+### Procedure
 
-The rotor is locked and the drive measures the phases itself, as ODrive's motor calibration does: a DC current for the resistance, then a square wave for the inductance. The current makes no torque. The winding warms a little each time, so its temperature is read straight after and the resistance is corrected to 25 °C with copper's 0.0039 per kelvin. Five trials; about 15 seconds.
+The rotor is locked and the drive measures the phases itself, as ODrive's motor calibration does, with a DC current for the resistance and a square wave for the inductance. The current produces no torque. The winding warms slightly during each measurement, so its temperature is read immediately afterwards and the resistance is corrected to 25 °C with copper's coefficient of 0.0039 per kelvin. The test runs five trials and takes about 15 seconds.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** rotor locked. **Sent:** "measure R and L at 2.5 A" to the motor's drive, which ODrive runs as its own calibration. **Read:** the resistance, the inductance and the drive's temperature.
+The rotor is locked. The program sends "measure R and L at 2.5 A" to the motor's drive, which runs it as its own calibration. It reads the resistance, the inductance and the drive's temperature.
 
-### On the simulator
+### Simulated result
 
-R = 0.7984 ± 0.0043 Ω against 0.8; L = 1.700 ± 0.020 mH against 1.7; Km = 0.8691 ± 0.0024 N·m/√W.
+R is 0.7984 ± 0.0043 Ω against 0.8 Ω, L is 1.700 ± 0.020 mH against 1.7 mH, and K<sub>m</sub> is 0.8691 ± 0.0024 N·m/√W.
 
-### Sources
+![Phase resistance and inductance, simulated run](guide_figures/phase.png)
 
-- ODrive's motor calibration and its parameters.
-- Lee et al. (2019), Table I: the values reported this way.
-- Decision 017.
+*Phase resistance against winding temperature with the copper correction to 25 °C (top), and the inductance of each trial with the mean (bottom).*
+
+### References
+
+- [ODrive's documentation](https://docs.odriverobotics.com/) of the motor calibration and its parameters.
+- [Lee et al. (2019)](https://doi.org/10.1109/IROS40897.2019.8967626), Table I, for the values reported in this way.
+- [Decision 017](../../docs/decisions/017-phase-resistance-and-inductance.md).
 
 ## Current-loop step
 
-Times how fast the drive's current loop reaches a new current, and checks the torque at high current.
+Measures how quickly the drive's current loop reaches a new current, and checks the torque at high current.
 
-### What it tells you about the motor
+### Purpose
 
-How quickly the motor's torque can follow a command, which bounds every faster loop built on top of it. The torque per amp at 10 and 15 A against 5 A shows whether the iron saturates: a ratio below one means Kt falls at high current.
+The speed of the current loop limits how quickly the motor's torque can follow a command, and so it bounds every faster loop built on it. The torque per ampere at 10 A and 15 A relative to 5 A shows whether the iron saturates. A ratio below one means that K<sub>t</sub> falls at high current.
 
-### How it runs
+### Procedure
 
-A fast current probe is clamped on one phase lead. The drive steps its current from zero to 5, 10 and 15 A, holding each for 0.25 s, five times. The drive reports its current only every few milliseconds, so the probe times the rise, the overshoot and the settling. For a first-order loop, as ODrive tunes its current loop, the bandwidth is 0.35 over the 10–90% rise time. The cradle's torque over the current checks the torque at each level. It takes about 35 seconds.
+A fast current probe is clamped on one phase lead. The drive steps its current from zero to 5, 10 and 15 A, holding each level for 0.25 s, five times. The drive reports its current only every few milliseconds, so the probe times the rise, the overshoot and the settling. For a first-order loop, which is how ODrive tunes its current loop, the bandwidth is 0.35 divided by the 10–90% rise time. The cradle's torque divided by the current checks the torque at each level. The test takes about 35 seconds.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** rotor locked, the probe on a phase lead. **Sent:** enable, each current step and disable to the motor's drive; a tare to the cradle. **Read:** the probe's samples, the drive's current, the cradle's torque.
+The rotor is locked and the probe is clamped on a phase lead. The program sends enable, each current step and disable to the motor's drive, and a tare to the cradle. It reads the probe's samples, the drive's current and the cradle's torque.
 
-### On the simulator
+### Simulated result
 
-Bandwidth 159.3 ± 1.5 Hz against 159.2 built in; rise 2.197 ms at 5 A; torque per amp at 15 A over 5 A is 1.0008 ± 0.0014, no saturation, since the simulator has none.
+The bandwidth is 159.3 ± 1.5 Hz against 159.2 Hz in the simulator, and the rise time at 5 A is 2.197 ms. The torque per ampere at 15 A relative to 5 A is 1.0008 ± 0.0014, which shows no saturation because the simulator models none.
 
-### Sources
+![Current-loop step, simulated run](guide_figures/current_step.png)
 
-- Torres et al. (2026), Sec. 4.2, test LR-1.
-- Åström and Murray (2008), Sec. 5.3: rise, overshoot and settling.
-- Decision 023.
+*Phase current measured by the probe for steps to 5, 10 and 15 A (top), and the 10–90% rise time at each level (bottom).*
+
+### References
+
+- [Torres et al. (2026)](https://doi.org/10.3390/act15060301), Sec. 4.2, test LR-1.
+- Åström and Murray (2008), Sec. 5.3, for the rise time, overshoot and settling time.
+- [Decision 023](../../docs/decisions/023-current-loop-step.md).
 
 ## Thermal model
 
-Finds how fast the motor heats and cools, and from that the current it can carry continuously and for 20 s.
+Determines how quickly the motor heats and cools, and from that the current it can carry continuously and for 20 s.
 
-### What it tells you about the motor
+### Purpose
 
-Heat, not magnets, usually limits a motor's torque. The two-node model, winding and housing, gives the continuous current, which holds the winding at its rated temperature in 25 °C air, and the current that takes it there from cold in 20 s. These are the numbers a joint's duty cycle is checked against.
+Heat, rather than the magnets, usually limits a motor's torque. The two-node model of winding and housing gives the continuous current, which holds the winding at its rated temperature in 25 °C air, and the current that brings the winding from cold to that temperature in 20 s. A joint's duty cycle is checked against these two currents.
 
-### How it runs
+### Procedure
 
-The rotor is locked and the drive holds 3.5 A until the winding has warmed, up to 60 minutes or 90 °C, then switches it off while the motor cools for 30 minutes. A two-node thermal model is fitted to the thermistor's readings: two time constants, two thermal resistances and two heat capacities. Start with the motor at room temperature. It takes about 90 minutes; on the simulator, use "As fast as possible".
+The rotor is locked and the drive holds 3.5 A until the winding has warmed, for up to 60 minutes or until it reaches 90 °C. The drive then switches off while the motor cools for 30 minutes. A two-node thermal model is fitted to the thermistor's readings, with two time constants, two thermal resistances and two heat capacities. The motor must start at room temperature. The test takes about 90 minutes on the rig, and on the simulator it runs best at "As fast as possible".
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** rotor locked. **Sent:** enable, the heating current, then disable to the motor's drive. **Read:** the drive's current and the motor's temperature every 0.25 s.
+The rotor is locked. The program sends enable, the heating current and then disable to the motor's drive. It reads the drive's current and the motor's temperature every 0.25 s.
 
-### On the simulator
+### Simulated result
 
-Continuous current 4.536 A at a 100 °C winding, against ODrive's 5 A: the simulator's thermal values are assumed and cautious. Time constants 47 s and 32.4 minutes.
+The continuous current is 4.536 A at a winding temperature of 100 °C, against ODrive's 5 A, because the simulator's thermal values are assumed and conservative. The time constants are 47 s and 32.4 minutes.
 
-### Sources
+![Thermal model, simulated run](guide_figures/thermal.png)
 
-- Lee et al. (2019), Sec. II-C and Table I.
-- Decision 011.
+*Winding temperature during heating and cooling with the fitted two-node model (top), and the residual of the fit (bottom). The shaded interval marks the time with current on.*
+
+### References
+
+- [Lee et al. (2019)](https://doi.org/10.1109/IROS40897.2019.8967626), Sec. II-C and Table I.
+- [Decision 011](../../docs/decisions/011-thermal-test.md).
 
 ## Shaft free
 
-**Setup:** nothing on the motor's shaft; the absorber uncoupled.
+**Rig configuration.** The motor's shaft carries no load, and the absorber is uncoupled.
 
-With nothing attached, the motor's only load is its own rotor and friction, so the drive's control loops and the rotor's inertia and friction can be measured alone.
+With nothing attached, the motor's only load is its own rotor and friction, so the drive's control loops and the rotor's inertia and friction are measured in isolation.
 
 ## Speed loop
 
-Measures how fast and how stably the drive's speed loop follows a command.
+Measures how quickly and how stably the drive's speed loop follows a command.
 
-### What it tells you about the motor
+### Purpose
 
-Not the motor alone but the motor with its drive and tuning: the closed loop's bandwidth, its stability margins, and its step's rise, overshoot and settling. These say how well a joint will track a speed, and how close the tuning is to oscillating.
+The test describes the motor together with its drive and tuning rather than the motor alone. It gives the closed loop's bandwidth, its stability margins, and the rise time, overshoot and settling time of its step response. These figures show how well a joint will track a speed and how close the tuning is to oscillation.
 
-### How it runs
+### Procedure
 
-Each of five trials starts at rest, steps the speed to 100 rpm and holds it, then drives a sine of 100 ± 50 rpm at 20 frequencies from 0.5 to 100 Hz: two periods to settle, then five that are fitted. The drive is commanded and read every 1 ms. The step gives the rise time, overshoot, settling time and Torres et al.'s Dynamic Stability Score; the sines give the Bode plot and −3 dB bandwidth, and from the open loop, the Nyquist plot and the margins. The "Each trial" plot shows the gain at each frequency as it is measured. It takes about 5 minutes.
+Each of five trials starts at rest, steps the speed to 100 rpm and holds it, and then drives a sine of 100 ± 50 rpm at 20 frequencies from 0.5 to 100 Hz, with two periods to settle followed by five that are fitted. The drive is commanded and read every 1 ms. The step gives the rise time, the overshoot, the settling time and the Dynamic Stability Score of Torres et al. The sines give the Bode plot and the −3 dB bandwidth, and the open loop derived from them gives the Nyquist plot and the stability margins. The "Each trial" plot shows the gain at each frequency as it is measured. The test takes about 5 minutes.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** shaft free. **Sent:** enable, a speed every 1 ms, disable to the motor's drive. **Read:** the drive's speed every 1 ms.
+The shaft is free. The program sends enable, a speed every 1 ms and disable to the motor's drive. It reads the drive's speed every 1 ms.
 
-### On the simulator
+### Simulated result
 
-Bandwidth 12.7538 ± 0.0002 Hz against 12.7526 from the simulator's loop; phase margin 75.5°; overshoot 8.9%.
+The bandwidth is 12.7538 ± 0.0002 Hz against 12.7526 Hz for the simulator's loop, the phase margin is 75.5°, and the overshoot is 8.9%.
 
-### Sources
+![Speed loop, simulated run](guide_figures/speed_loop.png)
 
-- Torres et al. (2026), Sec. 4.1 (tests NL-1 and NL-2), Sec. 5.1.1 and 5.1.2 (Eq. 6, the Dynamic Stability Score).
-- Lee et al. (2019), Sec. II-D.
+*Closed-loop gain and phase with the −3 dB bandwidth (left), and the open-loop Nyquist plot with its phase margin above the step response of each trial (right).*
+
+### References
+
+- [Torres et al. (2026)](https://doi.org/10.3390/act15060301), Sec. 4.1 for tests NL-1 and NL-2, and Sec. 5.1.1 and 5.1.2 for the Dynamic Stability Score (Eq. 6).
+- [Lee et al. (2019)](https://doi.org/10.1109/IROS40897.2019.8967626), Sec. II-D.
 - Åström and Murray (2008), Sec. 5.3 and 9.3.
-- Decision 012.
+- [Decision 012](../../docs/decisions/012-loop-response-tests.md).
 
 ## Position loop
 
-Measures how fast and how stably the drive's position loop follows a command.
+Measures how quickly and how stably the drive's position loop follows a command.
 
-### What it tells you about the motor
+### Purpose
 
-How well a joint holds and moves to an angle: the bandwidth, the margins and the step's response of the motor with its drive. Friction matters more in a small motion, so the result depends on the sine's size, as Lee et al. found; compare motors at the same amplitude.
+The test shows how well a joint holds an angle and moves to a new one, through the bandwidth, the margins and the step response of the motor with its drive. Friction matters more in a small motion, so the result depends on the size of the sine, as Lee et al. observed. Motors are therefore compared at the same amplitude.
 
-### How it runs
+### Procedure
 
-Each trial holds the shaft, steps the angle 180° and holds it, then drives a ±5° sine at 20 frequencies from 0.5 to 30 Hz, as the speed-loop test does. It takes about 6 minutes.
+Each trial holds the shaft, steps the angle by 180° and holds it, and then drives a ±5° sine at 20 frequencies from 0.5 to 30 Hz in the same way as the speed-loop test. The test takes about 6 minutes.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** shaft free. **Sent:** enable, an angle every 1 ms, disable to the motor's drive. **Read:** the drive's angle and speed every 1 ms.
+The shaft is free. The program sends enable, an angle every 1 ms and disable to the motor's drive. It reads the drive's angle and speed every 1 ms.
 
-### On the simulator
+### Simulated result
 
-Bandwidth 4.0222 ± 0.0051 Hz; phase margin 72.6°; the 180° step rises in 128 ms, limited by the speed limit.
+The bandwidth is 4.0222 ± 0.0051 Hz and the phase margin is 72.6°. The 180° step rises in 128 ms, limited by the speed limit.
 
-### Sources
+![Position loop, simulated run](guide_figures/position_loop.png)
 
-- Torres et al. (2026), Sec. 4.1, tests NL-3 and NL-4.
-- Lee et al. (2019), Sec. II-D.
-- Decision 012.
+*Closed-loop gain and phase with the −3 dB bandwidth (left), and the open-loop Nyquist plot with its phase margin above the 180° step response of each trial (right).*
+
+### References
+
+- [Torres et al. (2026)](https://doi.org/10.3390/act15060301), Sec. 4.1, tests NL-3 and NL-4.
+- [Lee et al. (2019)](https://doi.org/10.1109/IROS40897.2019.8967626), Sec. II-D.
+- [Decision 012](../../docs/decisions/012-loop-response-tests.md).
 
 ## Inertia and friction
 
-Measures the rotor's inertia and its friction, the motor's own mechanical load.
+Measures the rotor's inertia and friction, which form the motor's own mechanical load.
 
-### What it tells you about the motor
+### Purpose
 
-The rotor's inertia adds to every joint's load when it accelerates, and the friction takes torque the joint never delivers. Coulomb friction is the torque needed just to keep turning; viscous friction grows with speed.
+The rotor's inertia adds to a joint's load whenever it accelerates, and friction consumes torque that the joint never delivers. Coulomb friction is the torque needed to keep the rotor turning at all, and viscous friction grows with speed.
 
-### How it runs
+### Procedure
 
-The speed loop holds 25 to 200 rpm in 25 rpm steps, both ways, in random order. At steady speed the motor's torque, Kt times its current, is all friction: a line through those torques gives the Coulomb friction (its step at zero speed) and the viscous friction (its slope). Then the loop drives a 100 ± 50 rpm sine at 10 frequencies from 1 to 20 Hz, and the part of torque over speed that leads by 90° gives the inertia. It takes about 6 minutes.
+The speed loop holds speeds from 25 to 200 rpm in 25 rpm steps, in both directions and in random order. At steady speed the motor's torque, K<sub>t</sub> times its current, is entirely friction. A line through those torques gives the Coulomb friction as its step at zero speed and the viscous friction as its slope. The loop then drives a 100 ± 50 rpm sine at 10 frequencies from 1 to 20 Hz, and the component of torque over speed that leads by 90° gives the inertia. The test takes about 6 minutes.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** shaft free. **Sent:** enable, each speed and sine, disable to the motor's drive. **Read:** the drive's current and speed.
+The shaft is free. The program sends enable, each speed and sine, and disable to the motor's drive. It reads the drive's current and speed.
 
-### On the simulator
+### Simulated result
 
-Inertia 0.0039942 ± 0.0000045 kg·m² against 0.004; Coulomb friction 0.05989 ± 0.00079 N·m against 0.06; viscous 0.002511 ± 0.000060 N·m·s/rad against 0.0025.
+The inertia is 0.0039942 ± 0.0000045 kg·m² against 0.004 kg·m², the Coulomb friction is 0.05989 ± 0.00079 N·m against 0.06 N·m, and the viscous friction is 0.002511 ± 0.000060 N·m·s/rad against 0.0025 N·m·s/rad.
 
-### Sources
+![Inertia and friction, simulated run](guide_figures/inertia_friction.png)
 
-- Lee et al. (2019), Sec. II-B-2 and III-B-2.
-- Armstrong-Hélouvry et al. (1994): friction near standstill.
-- Decision 013.
+*Friction torque, K<sub>t</sub> times current, against speed with the Coulomb and viscous fit (top), and the inertia found at each sine frequency (bottom).*
+
+### References
+
+- [Lee et al. (2019)](https://doi.org/10.1109/IROS40897.2019.8967626), Sec. II-B-2 and III-B-2.
+- [Armstrong-Hélouvry et al. (1994)](https://doi.org/10.1016/0005-1098%2894%2990209-7), for friction near standstill.
+- [Decision 013](../../docs/decisions/013-inertia-and-friction.md).
 
 ## Absorber turning the motor
 
-**Setup:** the absorber coupled to the shaft; the motor's drive off.
+**Rig configuration.** The absorber is coupled to the shaft, and the motor's drive is off.
 
-A second motor, the absorber, turns the motor under test. With its drive off, the motor makes no torque of its own, so what the rig measures is the motor as a generator: its back-EMF, its cogging and its drag.
+A second motor, the absorber, turns the motor under test. With its drive off, the motor produces no torque of its own, so the rig measures the motor as a generator, through its back-EMF, its cogging and its drag.
 
 ## Rig check, driven
 
-Checks that the driven setup's absorber, encoder and voltage probe are wired, scaled and timed as the tests assume.
+Verifies that the absorber, the encoder and the voltage probe of the driven setup are wired, scaled and timed as the tests assume.
 
-### What it tells you about the motor
+### Purpose
 
-As with the locked check, nothing about the motor: it tells you whether the driven rig can be trusted. A probe set to 1:1 when it is 10:1, an encoder counting backwards or a drive on another clock would spoil the back-EMF and cogging results quietly; this fails loudly instead (decision 025).
+Like the locked check, this check describes the rig rather than the motor. A probe set to 1:1 when it is 10:1, an encoder counting backwards or a drive on a different clock would corrupt the back-EMF and cogging results without any visible sign. This check fails explicitly instead ([decision 025](../../docs/decisions/025-rig-checks.md)).
 
-### How it runs
+### Procedure
 
-The motor's drive stays off. The absorber turns the shaft forward at 30 rpm. Its speed must follow its command within 5%; the motor's drive and the shaft encoder must give the same speed, with the same sign, within 5%; and the voltage's amplitude must be the expected back-EMF constant times the speed within 30%. The encoder and the probe must sample at 1 kHz on the run's clock. Thirteen checks; about 10 seconds.
+The motor's drive stays off while the absorber turns the shaft forward at 30 rpm. The absorber's speed must follow its command within 5%. The motor's drive and the shaft encoder must report the same speed, with the same sign, within 5%. The voltage's amplitude must equal the expected back-EMF constant times the speed within 30%. The encoder and the probe must sample at 1 kHz on the run's clock. The check has thirteen parts and takes about 10 seconds.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** absorber coupled, motor's drive off. **Sent:** enable, a speed and disable to the absorber's drive. **Read:** both drives' readings, the encoder's angles and the probe's voltages.
+The absorber is coupled and the motor's drive is off. The program sends enable, a speed and disable to the absorber's drive. It reads both drives, the encoder's angles and the probe's voltages.
 
-### On the simulator
+### Simulated result
 
-All 13 checks pass, and each has a fault of its own in the unit tests (`docs/audit.md`, TST-4).
+All thirteen checks pass, and each has a fault of its own in the unit tests ([the audit](../../docs/audit.md), TST-4).
 
-### Sources
+![Driven rig check, simulated run](guide_figures/rig_check_driven.png)
 
-- Decision 025.
+*The thirteen checks with their measured values and accepted bands, from the simulated run.*
+
+### References
+
+- [Decision 025](../../docs/decisions/025-rig-checks.md).
 
 ## Back-EMF constant
 
-Measures the voltage the motor makes per unit speed, which gives Kt and Kv a second, independent way.
+Measures the voltage the motor generates per unit of speed, which gives K<sub>t</sub> and K<sub>v</sub> by a second, independent method.
 
-### What it tells you about the motor
+### Purpose
 
-The back-EMF constant is the magnets' strength seen from the winding. It sets the speed the motor can reach on a given bus, and, by energy balance, it is Kt in another form, so it checks the torque test without using the cradle. Its distortion shows how far the back-EMF is from a sine, which is what makes torque ripple.
+The back-EMF constant k<sub>e</sub> expresses the strength of the magnets as seen from the winding. It sets the speed the motor can reach on a given bus voltage, and by energy balance it equals K<sub>t</sub> in another form, so it checks the torque test without using the cradle. The distortion of the back-EMF shows how far it departs from a sine, which is the origin of torque ripple.
 
-### How it runs
+### Procedure
 
-The absorber spins the motor with its phases open, from 25 to 200 rpm in 25 rpm steps, both ways, three trials each. The line-to-line voltage's fundamental is measured over whole revolutions, and its slope against speed is the back-EMF constant. Kt = (√3/2)·ke for ODrive's peak-current convention, and Kv follows. It takes about 5 minutes.
+The absorber spins the motor with its phases open, from 25 to 200 rpm in 25 rpm steps, in both directions, three trials each. The fundamental of the line-to-line voltage is measured over whole revolutions, and its slope against speed is the back-EMF constant. For ODrive's peak-current convention, K<sub>t</sub> = (√3/2)·k<sub>e</sub>, and K<sub>v</sub> follows from k<sub>e</sub>. The test takes about 5 minutes.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** absorber coupled, motor's drive off. **Sent:** enable, each speed and disable to the absorber's drive. **Read:** the probe's line-to-line voltage, the encoder and both drives' speeds.
+The absorber is coupled and the motor's drive is off. The program sends enable, each speed and disable to the absorber's drive. It reads the probe's line-to-line voltage, the encoder and the speeds of both drives.
 
-### On the simulator
+### Simulated result
 
-ke = 1.09810 ± 0.00012 V·s/rad against 1.09812; Kt from it 0.95098 ± 0.00010 N·m/A, agreeing with the torque test (E_n = 0.14); Kv 8.696 rpm/V against ODrive's 8.7.
+k<sub>e</sub> is 1.09810 ± 0.00012 V·s/rad against 1.09812 V·s/rad. K<sub>t</sub> derived from it is 0.95098 ± 0.00010 N·m/A, in agreement with the torque test (E<sub>n</sub> = 0.14), and K<sub>v</sub> is 8.696 rpm/V against ODrive's 8.7 rpm/V.
 
-### Sources
+![Back-EMF constant, simulated run](guide_figures/back_emf.png)
 
-- Bojoi and Armando (HBM): the no-load test, the fundamental only.
-- Rallabandi et al. (2017), Sec. II: IEEE Std 1812's open-circuit test.
-- Lee et al. (2023), Sec. III-A2: back-EMF above the datasheet's.
-- Decision 007.
+*Peak line-to-line back-EMF against speed, with the forward and reverse averages and the fitted k<sub>e</sub>.*
+
+### References
+
+- Bojoi and Armando (HBM), for the no-load test and the use of the fundamental only.
+- [Rallabandi et al. (2017)](https://doi.org/10.1109/ECCE.2017.8096742), Sec. II, for the open-circuit test of IEEE Std 1812.
+- [Lee et al. (2023)](https://arxiv.org/abs/2310.00080), Sec. III-A2, for a back-EMF above the datasheet's.
+- [Decision 007](../../docs/decisions/007-driven-configuration.md).
 
 ## Cogging torque
 
-Measures the torque the magnets make against the stator teeth with no current at all: the motor's "notchiness".
+Measures the torque that the magnets produce against the stator teeth with no current at all, which is felt as the motor's notchiness.
 
-### What it tells you about the motor
+### Purpose
 
-Cogging is felt as ripple at low speed and limits how smoothly a joint can hold or move slowly. Its main order, the least common multiple of the slots and poles, 270 per revolution for the BotWheel, says where it comes from; other orders point to eccentricity or magnet tolerances.
+Cogging appears as ripple at low speed and limits how smoothly a joint can hold a position or move slowly. Its main order, the least common multiple of the slots and poles, is 270 per revolution for the BotWheel and indicates its source. Other orders point to eccentricity or to tolerances in the magnets.
 
-### How it runs
+### Procedure
 
-The absorber turns the motor at 1 rpm with its phases open, one revolution each way, three times. The shaft encoder gives the angle of every torque sample. The average of the two directions is the cogging, and half their difference is the drag. At this speed the cogging also ripples the shaft's speed, so the test records that ripple, and the datasheet adds back the viscous drag it puts on the reading (decision 008). It takes about 6 minutes.
+The absorber turns the motor at 1 rpm with its phases open, one revolution in each direction, three times. The shaft encoder gives the angle of every torque sample. The average of the two directions is the cogging, and half their difference is the drag. At this speed the cogging also ripples the shaft's speed, so the test records that ripple, and the datasheet adds back the viscous drag that the ripple places on the reading ([decision 008](../../docs/decisions/008-cogging-measurement.md)). The test takes about 6 minutes.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** absorber coupled, motor's drive off; the cradle calibrated. **Sent:** enable, 1 rpm each way and disable to the absorber's drive; a tare to the cradle. **Read:** the cradle's torque and the encoder's angle at 1 kHz.
+The absorber is coupled, the motor's drive is off and the cradle is calibrated. The program sends enable, 1 rpm in each direction and disable to the absorber's drive, and a tare to the cradle. It reads the cradle's torque and the encoder's angle at 1 kHz.
 
-### On the simulator
+### Simulated result
 
-Amplitude at order 270 0.024782 ± 0.000057 N·m as read, 0.025001 ± 0.000057 after the drag correction, against 0.025 built in; peak to peak 0.0513 N·m.
+The amplitude at order 270 is 0.024782 ± 0.000057 N·m as read and 0.025001 ± 0.000057 N·m after the drag correction, against 0.025 N·m in the simulator. The peak-to-peak cogging is 0.0513 N·m.
 
-### Sources
+![Cogging torque, simulated run](guide_figures/cogging.png)
 
-- Leitner et al. (2020): cogging as the mean of the two directions.
-- Taran et al. (2019), Sec. II, for IEEE Std 1812's cogging test.
-- Zhu and Howe (2000), Sec. III: the main order.
-- Piccoli and Yim (2016): both directions, and friction in the ripple.
-- Decision 008.
+*Cogging torque over one revolution (top), the forward, reverse and averaged waveforms over 4° (middle), and the order spectrum with its main order at 270 (bottom).*
+
+### References
+
+- [Leitner et al. (2020)](https://doi.org/10.1109/TIA.2020.2990876), for the cogging as the mean of the two directions.
+- Taran et al. (2019), Sec. II, for the cogging test of IEEE Std 1812.
+- [Zhu and Howe (2000)](https://doi.org/10.1109/60.900501), Sec. III, for the main order.
+- [Piccoli and Yim (2016)](https://doi.org/10.1177/0278364915599045), for measuring both directions and for friction in the ripple.
+- [Decision 008](../../docs/decisions/008-cogging-measurement.md).
 
 ## Drag with the phases shorted
 
-Measures the braking torque when the motor's phases are shorted, which gives Km and L/R from the cradle alone.
+Measures the braking torque produced when the motor's phases are shorted, which gives K<sub>m</sub> and L/R from the cradle alone.
 
-### What it tells you about the motor
+### Purpose
 
-Shorted, the back-EMF drives a current around the winding that brakes the rotor. That drag is how a robot joint resists being back-driven with its drive off, or after a fault. At low speed it is Km² times the speed, so it gives the motor constant a second way, independent of the drive's current reading, and its bend gives the electrical time constant L/R.
+With the phases shorted, the back-EMF drives a current around the winding that brakes the rotor. That drag determines how strongly a robot joint resists being back-driven with its drive off or after a fault. At low speed the drag equals K<sub>m</sub><sup>2</sup> times the speed, so it gives the motor constant by a second method, independent of the drive's current reading, and the curvature of the drag gives the electrical time constant L/R.
 
-### How it runs
+### Procedure
 
-The absorber turns the motor at each speed from 5 to 60 rpm, both ways, first with the phases open and then, once you have disconnected the leads from the drive and joined them, shorted. The shorted drag less the open drag is fitted with the short-circuit current's torque. The safety layer can't see that current, so the test caps the absorber's speed. It takes about 4 minutes, plus the two changes of the leads.
+The absorber turns the motor at each speed from 5 to 60 rpm, in both directions, first with the phases open. The operator then disconnects the leads from the drive and joins them, and the speeds are repeated with the phases shorted. The shorted drag minus the open drag is fitted with the torque of the short-circuit current. The safety layer cannot measure that current, so the test limits the absorber's speed. The test takes about 4 minutes in addition to the two changes of the leads.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** absorber coupled, motor's drive off. **Sent:** enable, each speed and disable to the absorber's drive; a tare to the cradle; "short the phases" and "connect them again" to you. **Read:** the cradle's torque, the absorber's speed and the motor's temperature.
+The absorber is coupled and the motor's drive is off. The program sends enable, each speed and disable to the absorber's drive and a tare to the cradle, and it asks the operator to short the phases and later to reconnect them. It reads the cradle's torque, the absorber's speed and the motor's temperature.
 
-### On the simulator
+### Simulated result
 
-Drag per speed 0.75370 ± 0.00013 N·m·s/rad against 0.7537; L/R 2.1287 ± 0.0066 ms against 2.125; Km 0.868157 ± 0.000072 N·m/√W, agreeing with Km from Kt and R.
+The drag per unit speed is 0.75370 ± 0.00013 N·m·s/rad against 0.7537 N·m·s/rad, L/R is 2.1287 ± 0.0066 ms against 2.125 ms, and K<sub>m</sub> is 0.868157 ± 0.000072 N·m/√W, in agreement with K<sub>m</sub> from K<sub>t</sub> and R.
 
-### Sources
+![Drag with the phases shorted, simulated run](guide_figures/shorted_drag.png)
 
-- Lee et al. (2023), Sec. II-D and App. D (Eqs. 103 and 105).
-- Roboteq: the shorted-phase current.
-- Decision 021.
+*Drag with the phases shorted, with the open-phase drag removed, against speed with the fit and the low-speed line (top), and the open-phase drag from friction and iron loss (bottom).*
+
+### References
+
+- [Lee et al. (2023)](https://arxiv.org/abs/2310.00080), Sec. II-D and App. D (Eqs. 103 and 105).
+- Roboteq, for the shorted-phase current.
+- [Decision 021](../../docs/decisions/021-drag-with-the-phases-shorted.md).
 
 ## Absorber loading the motor
 
-**Setup:** the absorber coupled to the shaft; both drives on.
+**Rig configuration.** The absorber is coupled to the shaft, and both drives are on.
 
-Now the absorber holds a torque or a speed against the motor while the motor's drive controls it, as a robot's load would. These tests show what changes under load.
+The absorber now holds a torque or a speed against the motor while the motor's drive controls it, as a robot's load would. These tests show what changes under load.
 
 ## Speed loop under load
 
-Measures the speed loop as the speed-loop test does, but against a load, and how fast it recovers when the load comes on.
+Measures the speed loop in the same way as the speed-loop test, but against a load, together with its recovery when the load is applied.
 
-### What it tells you about the motor
+### Purpose
 
-Whether the drive's tuning holds when the joint carries a load: the dip in speed as a load torque arrives, and the time until the speed is back within 5% of its command.
+The test shows whether the drive's tuning holds when the joint carries a load, through the dip in speed as a load torque arrives and the time until the speed returns within 5% of its command.
 
-### How it runs
+### Procedure
 
-Each trial steps the speed to 100 rpm and holds it, then the absorber puts on a 2 N·m load and the step is held again for 60 s. The speed-loop test's sines then run under the load. It takes about 10 minutes.
+Each trial steps the speed to 100 rpm and holds it. The absorber then applies a 2 N·m load, and the speed is held for a further 60 s. The sines of the speed-loop test then run under the load. The test takes about 10 minutes.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** absorber coupled, both drives on. **Sent:** a speed every 1 ms to the motor's drive; a torque every 1 ms to the absorber's drive. **Read:** both drives every 1 ms.
+The absorber is coupled and both drives are on. The program sends a speed every 1 ms to the motor's drive and a torque every 1 ms to the absorber's drive. It reads both drives every 1 ms.
 
-### On the simulator
+### Simulated result
 
-Dip 5.905 ± 0.011 rad/s as the load comes on, recovered in 0.203 s; bandwidth 12.7508 Hz, unchanged from the free loop, since the simulated loop is linear.
+The speed dips by 5.905 ± 0.011 rad/s when the load is applied and recovers in 0.203 s. The bandwidth is 12.7508 Hz, unchanged from the free loop because the simulated loop is linear.
 
-### Sources
+![Speed loop under load, simulated run](guide_figures/speed_loop_load.png)
 
-- Torres et al. (2026), Sec. 4.3 (tests DL-1 and DL-2) and Sec. 5.1.6 (Eq. 10).
-- Decision 014.
+*Closed-loop gain and phase under the load (left), and the Nyquist plot above the step response and the recovery after the load is applied (right).*
+
+### References
+
+- [Torres et al. (2026)](https://doi.org/10.3390/act15060301), Sec. 4.3 for tests DL-1 and DL-2, and Sec. 5.1.6 (Eq. 10).
+- [Decision 014](../../docs/decisions/014-loaded-tests.md).
 
 ## Position loop under load
 
-Measures the position loop as the position-loop test does, but against a load.
+Measures the position loop in the same way as the position-loop test, but against a load.
 
-### What it tells you about the motor
+### Purpose
 
-How much a load slows the joint's position response: comparing this with the free test gives Torres et al.'s load robustness indices on the datasheet.
+The test shows how much a load slows the joint's position response. Comparing it with the free test gives the load robustness indices of Torres et al. on the datasheet.
 
-### How it runs
+### Procedure
 
-Each trial holds the shaft for 2 s, with a 2 N·m load coming on after 0.5 s, then steps the angle 180° and holds it. The position-loop test's ±5° sines then run under the load. It takes about 6 minutes.
+Each trial holds the shaft for 2 s, with a 2 N·m load applied after 0.5 s, and then steps the angle by 180° and holds it. The ±5° sines of the position-loop test then run under the load. The test takes about 6 minutes.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** absorber coupled, both drives on. **Sent:** an angle every 1 ms to the motor's drive; a torque to the absorber's drive. **Read:** both drives every 1 ms.
+The absorber is coupled and both drives are on. The program sends an angle every 1 ms to the motor's drive and a torque to the absorber's drive. It reads both drives every 1 ms.
 
-### On the simulator
+### Simulated result
 
-Bandwidth 3.7632 Hz against 4.0222 free: the absorber's own friction adds to the load.
+The bandwidth is 3.7632 Hz against 4.0222 Hz for the free loop, because the absorber's own friction adds to the load.
 
-### Sources
+![Position loop under load, simulated run](guide_figures/position_loop_load.png)
 
-- Torres et al. (2026), Sec. 4.3 (tests DL-5 and DL-3) and Sec. 5.1.4 (Eq. 8).
-- Decision 014.
+*Closed-loop gain and phase under the load (left), and the Nyquist plot above the 180° step response (right).*
+
+### References
+
+- [Torres et al. (2026)](https://doi.org/10.3390/act15060301), Sec. 4.3 for tests DL-5 and DL-3, and Sec. 5.1.4 (Eq. 8).
+- [Decision 014](../../docs/decisions/014-loaded-tests.md).
 
 ## Disturbance rejection
 
-Measures how far a shaking torque moves the shaft while the drive holds it still.
+Measures how far an oscillating torque moves the shaft while the drive holds it still.
 
-### What it tells you about the motor
+### Purpose
 
-How stiff the joint is against a disturbance at each frequency. The dynamic stiffness, torque over the angle it moves the shaft, is lowest at one frequency, and that is where a load would shake the joint most.
+The test gives the joint's stiffness against a disturbance at each frequency. The dynamic stiffness, the torque divided by the angle it causes, is lowest at one frequency, where a load would shake the joint most.
 
-### How it runs
+### Procedure
 
-The motor's position loop holds the shaft while the absorber adds a ±0.5 N·m sine torque at 20 frequencies from 1 to 100 Hz, three trials. The test reports the lowest stiffness and its frequency, and Torres et al.'s Vibration Rejection Index, the range of the angle over the sweep. It takes about 2 minutes.
+The motor's position loop holds the shaft while the absorber adds a ±0.5 N·m sine torque at 20 frequencies from 1 to 100 Hz, in three trials. The test reports the lowest stiffness and its frequency, and the Vibration Rejection Index of Torres et al., which is the range of the angle over the sweep. The test takes about 2 minutes.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** absorber coupled, both drives on. **Sent:** "hold this angle" to the motor's drive; a torque every 1 ms to the absorber's drive. **Read:** both drives every 1 ms.
+The absorber is coupled and both drives are on. The program sends "hold this angle" to the motor's drive and a torque every 1 ms to the absorber's drive. It reads both drives every 1 ms.
 
-### On the simulator
+### Simulated result
 
-Lowest stiffness 7.1748 ± 0.0029 N·m/rad at 2.64 Hz; VRI 0.1335 rad.
+The lowest stiffness is 7.1748 ± 0.0029 N·m/rad at 2.64 Hz, and the Vibration Rejection Index is 0.1335 rad.
 
-### Sources
+![Disturbance rejection, simulated run](guide_figures/disturbance.png)
 
-- Torres et al. (2026), Sec. 4.3 (test DL-4) and Sec. 5.1.5 (Eq. 9).
-- Ellis and Lorenz (1999), Eq. 9: dynamic stiffness.
-- Decision 015.
+*Dynamic stiffness, the torque divided by the angle it causes, at each frequency (top), and the angle error during the first sweep (bottom).*
+
+### References
+
+- [Torres et al. (2026)](https://doi.org/10.3390/act15060301), Sec. 4.3 for test DL-4, and Sec. 5.1.5 (Eq. 9).
+- [Ellis and Lorenz (1999)](https://doi.org/10.1109/IAS.1999.799205), Eq. 9, for the dynamic stiffness.
+- [Decision 015](../../docs/decisions/015-disturbance-and-load-robustness.md).
 
 ## Efficiency map and envelope
 
-Maps the motor and drive's efficiency over speed and torque, and finds the torque it can reach at each speed.
+Maps the efficiency of the motor and drive over speed and torque, and finds the torque available at each speed.
 
-### What it tells you about the motor
+### Purpose
 
-Where the motor wastes least energy, which sets a robot's battery life, and the envelope of torque against speed that the bus voltage allows. The nominal speed, where the envelope's current falls to the continuous current, is the motor's rated working point.
+The map shows where the motor wastes the least energy, which sets a robot's battery life, and the envelope shows the torque against speed that the bus voltage allows. The nominal speed, where the envelope's current falls to the continuous current, is the motor's rated working point.
 
-### How it runs
+### Procedure
 
-The absorber holds each speed from 20 to 240 rpm in 20 rpm steps while the motor's drive ramps its current to each level, 1 to 6 A. Each point settles, is recorded and ramps back down. Efficiency is the cradle's torque times the speed over the bus voltage times the bus current, so it is the motor's and the drive's together. A map holds for one bus voltage, which the datasheet names. It takes about 8 minutes.
+The absorber holds each speed from 20 to 240 rpm in 20 rpm steps while the motor's drive ramps its current to each level from 1 to 6 A. Each point settles, is recorded and ramps back down. The efficiency is the cradle's torque times the speed, divided by the bus voltage times the bus current, so it is the efficiency of the motor and the drive together. A map holds for one bus voltage, which the datasheet states. The test takes about 8 minutes.
 
-### On the rig
+### Rig setup and signals
 
-**Setup:** absorber coupled, both drives on; the cradle calibrated. **Sent:** each speed to the absorber's drive; each current ramp to the motor's drive; a tare to the cradle. **Read:** the cradle's torque, both drives' speeds, and the bus voltage and current.
+The absorber is coupled, both drives are on and the cradle is calibrated. The program sends each speed to the absorber's drive, each current ramp to the motor's drive and a tare to the cradle. It reads the cradle's torque, the speeds of both drives, and the bus voltage and current.
 
-### On the simulator
+### Simulated result
 
-Peak efficiency 84.7% at 221 rpm and 1.68 N·m on a 36 V bus; nominal speed 180.3 rpm at 4.65 N·m.
+The peak efficiency is 84.7% at 221 rpm and 1.68 N·m on a 36 V bus, and the nominal speed is 180.3 rpm at 4.65 N·m. [Hsieh et al. (2023)](https://doi.org/10.3390/act12080318), Figs. 4 and 5, show measured efficiency maps of an exterior-rotor motor and of its drive at 24 V and 36 V, which offer a comparison for the rig's results.
 
-### Sources
+![Efficiency map and envelope, simulated run](guide_figures/efficiency_map.png)
 
-- Hsieh et al. (2023), Sec. 2.2, Eqs. 2 and 3.
-- Lee et al. (2019), Sec. II-A.
-- maxon motor (2009), p. 37: the rated working point.
-- Decisions 020 and 028.
+*Efficiency of the motor and drive over speed and torque on a 36 V bus, with the envelope at the top current and the nominal point (top), and the current reached at each speed against the continuous current (bottom).*
+
+### References
+
+- [Hsieh et al. (2023)](https://doi.org/10.3390/act12080318), Sec. 2.2, Eqs. 2 and 3.
+- [Lee et al. (2019)](https://doi.org/10.1109/IROS40897.2019.8967626), Sec. II-A.
+- maxon motor (2009), p. 37, for the rated working point.
+- [Decision 020](../../docs/decisions/020-efficiency-map-and-envelope.md) and [decision 028](../../docs/decisions/028-bus-voltage-of-the-efficiency-map.md).

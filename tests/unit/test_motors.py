@@ -249,7 +249,7 @@ def test_a_published_key_given_twice_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_missing_file_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(MotorFileError, match="can't be read"):
+    with pytest.raises(MotorFileError, match="cannot be read"):
         load_motor(tmp_path / "none.toml")
 
 

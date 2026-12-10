@@ -287,7 +287,7 @@ class SimClock(Clock):
                 waiting. Time stops at the step where it was seen.
         """
         if duration_s < 0.0:
-            raise ValueError("duration_s can't be negative")
+            raise ValueError("duration_s cannot be negative")
         if self.stop_requested:
             raise RunStoppedError
         for _ in range(round(duration_s / self._dt_s)):

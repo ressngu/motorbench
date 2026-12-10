@@ -135,7 +135,7 @@ def load_rig(path: Path | Traversable) -> RigFile:
         content = path.read_text(encoding="utf-8")
     except OSError as error:
         raise RigFileError(
-            f"{path.name}: can't be read ({error.strerror})"
+            f"{path.name}: cannot be read ({error.strerror})"
         ) from None
     try:
         data = tomllib.loads(content)

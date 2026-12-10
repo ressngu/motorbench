@@ -30,16 +30,17 @@ from typing import Any
 import numpy as np
 import pyqtgraph as pg
 from numpy.typing import NDArray
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QCloseEvent,
+    QColor,
     QDesktopServices,
     QKeySequence,
     QPalette,
     QShortcut,
 )
+from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QApplication,
     QComboBox,
     QDialog,
@@ -49,7 +50,6 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QMainWindow,
     QProgressBar,
@@ -57,8 +57,6 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSpinBox,
-    QTableWidget,
-    QTableWidgetItem,
     QTextBrowser,
     QToolButton,
     QTreeWidget,
@@ -84,13 +82,25 @@ from motorbench.controller import (
 )
 from motorbench.datasheet import write_datasheet
 from motorbench.events import DriveStates, Progress, TrialRow
-from motorbench.guide import GENERAL_PAGES, GuidePage, load_guide
+from motorbench.guide import (
+    GENERAL_PAGES,
+    GuidePage,
+    load_guide,
+    package_dir,
+    page_html,
+)
 from motorbench.interfaces import DriveState
 from motorbench.motors import BOTWHEEL, MotorFile, MotorValues, load_motor
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration, TestProcedure
 from motorbench.rigs import SIMULATED_RIG, load_rig
 from motorbench.run_folder import with_measured_kt
+from motorbench.signal_diagram import (
+    ActivityTracker,
+    Colours,
+    diagram_size,
+    diagram_svg,
+)
 from motorbench.signals import (
     DEVICES,
     NOTHING_YET,
@@ -140,36 +150,28 @@ ERROR_STYLE = f"color: {RED};"
 """A status line that reports a failure or a refusal."""
 
 NO_TRIALS = (
-    "This test has no trials to plot as it runs. Its result shows in the"
-    " status bar when it ends, and its plot is saved in the run's folder"
-    " as plot.png."
+    "This test has no trials to plot during the run. Its result appears"
+    " in the status bar when the run ends, and its plot is saved as"
+    " plot.png in the run folder."
 )
 """Shown, greyed, for a test with no per-trial plot."""
 
 GUIDE_TREE_WIDTH = 280
 """Width of the guide's list of pages."""
 
-SIGNAL_COLUMNS = (
-    "Device",
-    "On the rig",
-    "Link",
-    "Last sent",
-    "Last received",
-    "Sent",
-    "Received",
+SIGNALS_CAPTION = (
+    "Each test calls the devices through their interfaces, below the"
+    " run's safety layer. The simulator serves these calls now; on the"
+    " rig, each board's adapter carries the same calls over the link"
+    " shown (decisions 001 and 034)."
 )
-"""The Signals view's columns; the last two count since Start."""
+"""The Signals view's explanation of what the diagram shows."""
 
-SIGNALS_INTRO = (
-    "Every device a test can talk to. The tests call each through its"
-    " interface, and the run's safety layer sits between them; these are"
-    " the calls that reach the device. The simulator answers them now; on"
-    " the rig, each device's adapter carries the same calls over its link."
-)
-"""What the Signals view shows, and why (decision 033)."""
+NO_RUN = "No test has been run in this session."
+"""The Signals view's heading before the first run."""
 
-NOT_USED = "Not in this test's setup"
-"""Shown, greyed, for a device the chosen test's rig doesn't have."""
+DIAGRAM_SCALE = 0.9
+"""Size of the Signals diagram on screen, against its own units."""
 
 type BenchFactory = Callable[[float | None, Configuration], Bench]
 """Makes a fresh bench for each run.
@@ -300,8 +302,8 @@ class MainWindow(QMainWindow):
         self.guide_button = QToolButton()
         self.guide_button.setText("?")
         self.guide_button.setToolTip(
-            "About this test: what it tells you about the motor, how it"
-            " runs, what it sends on the rig, and its sources"
+            "Open the guide to this test: its purpose, procedure, rig"
+            " signals and references"
         )
         self.guide_button.clicked.connect(self.show_guide)
         test_row = QWidget()
@@ -385,8 +387,8 @@ class MainWindow(QMainWindow):
         tiles.setRowStretch(2, 1)  # names and values stay together
         self.signals_button = QPushButton("Signals…")
         self.signals_button.setToolTip(
-            "Every device the tests talk to, where it is on the rig, and"
-            " what was sent to it and came back"
+            "Show the commands sent to each device of the rig and the"
+            " readings it returns"
         )
         self.signals_button.clicked.connect(self.show_signals)
         tiles.addWidget(self.signals_button, 0, len(READOUT_NAMES), 2, 1)
@@ -744,11 +746,12 @@ class MainWindow(QMainWindow):
 
 
 class GuideWindow(QDialog):
-    """The guide, beside the window: why, the rig day, and each test.
+    """The guide beside the window: motorbench, the rig day, each test.
 
-    Its pages come from ``guide.md`` (decision 033). The list on the
-    left has the general pages, then each setup with its tests under
-    it, in the window's order.
+    Its pages come from ``guide.md`` and are shown as HTML, with their
+    figures, subscripts and links (decisions 033 and 034). The list on
+    the left holds the general pages, then each setup with its tests
+    under it, in the window's order. Links open in the web browser.
 
     Attributes:
         tree: The list of pages.
@@ -767,8 +770,9 @@ class GuideWindow(QDialog):
         """
         super().__init__(parent)
         self.setWindowTitle("motorbench guide")
-        self.resize(950, 680)
+        self.resize(1060, 760)
         self._pages = dict(pages)
+        self._base = package_dir()
         self._items: dict[str, QTreeWidgetItem] = {}
         self.shown = ""
         self.tree = QTreeWidget()
@@ -817,92 +821,118 @@ class GuideWindow(QDialog):
     def _show_text(self, title: str) -> None:
         if title != self.shown:
             self.shown = title
-            self.text.setMarkdown(self._pages[title].markdown)
+            self.text.setHtml(page_html(self._pages[title], self._base))
 
 
 class SignalsWindow(QDialog):
-    """Every device, where it is on the rig, and what it sent and got.
+    """A diagram of the rig's boards and links, with the latest signals.
 
-    The window refreshes it every 50 ms while it is open (decision 033).
+    The window refreshes it every 50 ms while it is open (decision 034).
+    An arrow is highlighted while messages pass along it, and a board
+    that the last test did not use is drawn dashed.
 
     Attributes:
-        bench: Which bench answered, or that no test has run yet.
-        table: One row for each device in ``DEVICES``.
+        bench: Which bench served the last run, or that none has run.
+        diagram: The diagram, drawn from SVG.
+        svg: The SVG last drawn.
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
         """Build the view, before any run."""
         super().__init__(parent)
         self.setWindowTitle("motorbench signals")
-        self.resize(1150, 380)
-        intro = QLabel(SIGNALS_INTRO)
-        intro.setWordWrap(True)
+        caption = QLabel(SIGNALS_CAPTION)
+        caption.setWordWrap(True)
         self.bench = QLabel()
-        self.bench.setWordWrap(True)
-        self.table = QTableWidget(len(DEVICES), len(SIGNAL_COLUMNS))
-        self.table.setHorizontalHeaderLabels(list(SIGNAL_COLUMNS))
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(
-            QAbstractItemView.EditTrigger.NoEditTriggers
+        self.diagram = QSvgWidget()
+        width, height = diagram_size()
+        self.diagram.setFixedSize(
+            round(width * DIAGRAM_SCALE), round(height * DIAGRAM_SCALE)
         )
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(
-            SIGNAL_COLUMNS.index("Last received"),
-            QHeaderView.ResizeMode.Stretch,
-        )
-        self._cells = [
-            [QTableWidgetItem() for _ in SIGNAL_COLUMNS] for _ in DEVICES
-        ]
-        for row, cells in enumerate(self._cells):
-            for column, cell in enumerate(cells):
-                self.table.setItem(row, column, cell)
+        self.svg = ""
+        self._log: SignalLog | None = None
+        self._tracker = ActivityTracker()
         layout = QVBoxLayout(self)
-        layout.addWidget(intro)
+        layout.addWidget(caption)
         layout.addWidget(self.bench)
-        layout.addWidget(self.table, 1)
+        layout.addWidget(self.diagram)
         self.show_log(None)
 
-    def show_log(self, log: SignalLog | None) -> None:
-        """Show a run's signals, or the devices alone before any run."""
+    def show_log(
+        self, log: SignalLog | None, now: float | None = None
+    ) -> None:
+        """Draw a run's signals, or the rig alone before any run.
+
+        Args:
+            log: The last run's log, or None before the first run.
+            now: The time of the snapshot (s); the monotonic clock if
+                not given.
+        """
+        if log is not self._log:
+            self._log = log
+            self._tracker = ActivityTracker()
         if log is None:
-            self.bench.setText("No test has run yet: start one to see it.")
-            rows = tuple(
+            self.bench.setText(NO_RUN)
+            rows: tuple[DeviceSignals, ...] = tuple(
                 DeviceSignals(device, True, NOTHING_YET, NOTHING_YET, 0, 0)
                 for device in DEVICES
             )
+            bench = "No run yet"
         else:
             self.bench.setText(bench_text(log.bench_type))
             rows = log.snapshot()
-        for cells, row in zip(self._cells, rows, strict=True):
-            texts = (
-                row.device.name,
-                row.device.on_the_rig,
-                row.device.link,
-                row.sent if row.in_use else NOT_USED,
-                row.received if row.in_use else "",
-                f"{row.sent_count:,}",
-                f"{row.received_count:,}",
-            )
-            flags = (
-                Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-                if row.in_use
-                else Qt.ItemFlag.NoItemFlags
-            )
-            for cell, text in zip(cells, texts, strict=True):
-                if cell.text() != text:
-                    cell.setText(text)
-                cell.setFlags(flags)
+            bench = bench_name(log.bench_type)
+        moment = time.monotonic() if now is None else now
+        traffic = self._tracker.update(rows, moment)
+        svg = diagram_svg(rows, traffic, self._colours(), bench)
+        if svg != self.svg:
+            self.svg = svg
+            self.diagram.load(QByteArray(svg.encode("utf-8")))
+
+    def _colours(self) -> Colours:
+        """Take the diagram's colours from the window's palette."""
+        palette = self.palette()
+        role = QPalette.ColorRole
+        return Colours(
+            text=palette.color(role.WindowText).name(),
+            muted=blended(
+                palette.color(role.PlaceholderText), palette.color(role.Base)
+            ),
+            accent=palette.color(role.Highlight).name(),
+            surface=palette.color(role.Base).name(),
+            font=self.font().family(),
+        )
+
+
+def blended(colour: QColor, under: QColor) -> str:
+    """Return a colour as drawn over another, by its alpha, as #rrggbb.
+
+    The palette's placeholder text is often black at half opacity, which
+    SVG would draw as black without the blend.
+    """
+    alpha = colour.alphaF()
+    pairs = (
+        (colour.redF(), under.redF()),
+        (colour.greenF(), under.greenF()),
+        (colour.blueF(), under.blueF()),
+    )
+    channels = [round(255 * (alpha * a + (1 - alpha) * b)) for a, b in pairs]
+    return "#" + "".join(f"{channel:02x}" for channel in channels)
+
+
+def bench_name(bench_type: str) -> str:
+    """Return the name of the bench that served a run's calls."""
+    return "Simulator" if bench_type == "simulator" else bench_type.title()
 
 
 def bench_text(bench_type: str) -> str:
-    """Say which bench answered the last run's calls."""
+    """Describe the bench that served the last run's calls."""
     if bench_type == "simulator":
         return (
-            "Last run on the simulator: it answered every call below. On"
-            " the rig, the adapters will answer the same calls."
+            "The simulated BotWheel served the last run. On the rig, the"
+            " device adapters receive the same calls."
         )
-    return f"Last run on the bench of type {bench_type!r}."
+    return f"The bench of type {bench_type!r} served the last run."
 
 
 def place_of(test_type: type[TestProcedure[Any, Any]]) -> tuple[int, int]:
@@ -956,12 +986,12 @@ def simulated_motor(path: Path | None) -> MotorFile:
     file with other limits is fine (decision 024).
 
     Raises:
-        ValueError: If the file can't be used, saying why.
+        ValueError: If the file cannot be used, saying why.
     """
     motor = BOTWHEEL if path is None else load_motor(path)
     if motor.name != BOTWHEEL.name:
         raise ValueError(
-            f"The simulator models the {BOTWHEEL.name} only, so it can't"
+            f"The simulator models the {BOTWHEEL.name} only and cannot"
             f" stand in for the {motor.name}."
         )
     return motor

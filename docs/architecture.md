@@ -350,7 +350,7 @@ classDiagram
 
 ## Running a test from the window
 
-The window asks a `RunController` to start a test on a fresh bench. The controller makes a `Run`, which wraps the rig's drives in `SafeDrive`s, and the cradle in a `CalibratedTorqueSensor` when the test measures with it and the cradle has a calibration (decision 019). The controller then executes the run in a worker thread, and the run makes its folder. Every event goes to the run folder and to a queue, and the window empties the queue every 50 ms (decision 004; Lecture 19, slides 22–23). When the rig has an operator, the controller wraps it in a `_PromptingOperator`: the worker puts each step in the same queue and waits for Continue, then the bench's own operator carries the step out, so the simulator hangs its masses only once the person has (decision 018). Before the run adds its safety layer, the controller also wraps each of the bench's devices in a traced one from `signals.py`, which notes each command and reading in the run's `SignalLog` and passes it on unchanged; the window's Signals view reads the log (decision 033).
+The window asks a `RunController` to start a test on a fresh bench. The controller makes a `Run`, which wraps the rig's drives in `SafeDrive`s, and the cradle in a `CalibratedTorqueSensor` when the test measures with it and the cradle has a calibration (decision 019). The controller then executes the run in a worker thread, and the run makes its folder. Every event goes to the run folder and to a queue, and the window empties the queue every 50 ms (decision 004; Lecture 19, slides 22–23). When the rig has an operator, the controller wraps it in a `_PromptingOperator`: the worker puts each step in the same queue and waits for Continue, then the bench's own operator carries the step out, so the simulator hangs its masses only once the person has (decision 018). Before the run adds its safety layer, the controller also wraps each of the bench's devices in a traced one from `signals.py`, which records each command and reading in the run's `SignalLog` and passes it on unchanged. The window's Signals view reads the log and draws it as a diagram of the rig's boards and links, which `signal_diagram.py` builds as SVG with an `ActivityTracker` to mark the arrows with recent traffic (decisions 033 and 034).
 
 ```mermaid
 classDiagram
@@ -411,7 +411,12 @@ classDiagram
     }
     class SignalsWindow {
         <<view>>
-        +show_log(log)
+        +svg : str
+        +show_log(log, now)
+    }
+    class ActivityTracker {
+        +hold_s : float
+        +update(rows, now) dict
     }
     class SignalLog {
         +bench_type : str
@@ -436,6 +441,7 @@ classDiagram
     MainWindow *-- "1" GuideWindow : opens beside it
     MainWindow *-- "1" SignalsWindow : opens beside it
     SignalsWindow ..> SignalLog : shows
+    SignalsWindow *-- "1" ActivityTracker : marks recent traffic
     RunController *-- "0..1" SignalLog : current run's signals
     SignalLog ..> TracedDrive : wraps each device in its own
     MotorDrive <|-- TracedDrive
@@ -544,8 +550,9 @@ No shared module imports a test's module, except `controller.py`, which lists th
 | `motors.py` | Motor files: `load_motor()`, which reads, checks and converts one, `MotorFile`, `PublishedSpec`, `SafetyLimits` and `MotorValues`, what the tests' settings start from; the BotWheel's file is `motor_files/botwheel.toml` (decisions 024 and 030) |
 | `safety.py` | `SafeDrive`, `SafetyLatch`, and the limits for the BotWheel (from its motor file) and the absorber |
 | `controller.py` | `RunController`; `TESTS`, every test in the datasheet's order; `TEST_GROUPS`, the window's tests by setup (decision 026), and `TEST_SETUPS`, how to set the rig up for each (decision 033); and the readings in display units |
-| `signals.py` | `SignalLog` and the traced devices: what a run sent each device and what it sent back, and `DEVICES`, where each is on the rig and its link (decision 033) |
-| `guide.py`, `guide.md` | The guide the window's "?" opens: why motorbench exists, the rig day, the Signals view, each setup and each test, with its sources (decision 033) |
+| `signals.py` | `SignalLog` and the traced devices: what a run sent each device and what it returned, and `DEVICES`, with each device's board and link (decision 033) |
+| `signal_diagram.py` | The Signals view's diagram of the rig's boards, links and traffic, built as SVG; `ActivityTracker` marks the arrows with recent traffic (decision 034) |
+| `guide.py`, `guide.md`, `guide_figures/` | The guide the window's "?" opens: the purpose of motorbench, the rig day, the Signals view, each setup and each test with its figure and references; `page_html` converts a page to the HTML the window shows (decisions 033 and 034) |
 | `app.py` | The window; `TracePoints`, the time plot's points in arrays that grow; `GuideWindow` and `SignalsWindow`, which open beside it |
 | `datasheet.py` | The datasheet summary, the comparisons between tests, Km, BWPI and UBUL, the cradle calibration each run used, and its command |
 

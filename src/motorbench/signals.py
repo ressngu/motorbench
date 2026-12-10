@@ -1,17 +1,18 @@
-"""What a run sends to each device, and what each device sends back.
+"""The commands a run sends to each device and the readings it returns.
 
-The window's Signals view (decision 033) lists every device a test can
-talk to, where it sits on the rig and over which link, and, while a test
-runs, the last command sent to it and the last reading it returned,
-with counts. It shows why the program was built before the rig: the
-tests talk only to the device interfaces (decision 001), the simulator
-answers them today, and on the rig an adapter for each device carries
-the same calls over the link shown (``docs/hardware-phase.md``).
+The window's Signals view (decisions 033 and 034) draws every device of
+the rig, the board that serves it and the link that reaches that board,
+together with the last command sent to each device, the last reading it
+returned and the number of each. The view shows why the program was
+built before the rig. The tests communicate only through the device
+interfaces (decision 001); the simulator serves those calls today, and
+on the rig an adapter for each device carries the same calls over the
+link shown (``docs/hardware-phase.md``).
 
-The controller wraps each of the bench's devices in a traced one
-before the run puts its safety layer on top, so what is logged is what
-reaches the device. The traced devices only pass each call on and note
-it: a run's results are the same with them as without
+The controller wraps each of the bench's devices in a traced device
+before the run adds its safety layer, so the log records what reaches
+each device. A traced device passes every call on unchanged and records
+it, and a run's results are identical with and without tracing
 (``tests/unit/test_signals.py``).
 
 AI usage: drafted with Claude; reviewed and edited by me.
@@ -50,79 +51,55 @@ RPM_PER_RAD_S = 60.0 / (2.0 * math.pi)
 """Converts rad/s to rpm, the unit the live readings use."""
 
 NOTHING_YET = "—"
-"""Shown before a device has sent or received anything."""
+"""Shown before a device has received a command or given a reading."""
 
 
 @dataclass(frozen=True)
 class Device:
-    """A device a test can talk to, and where it is on the rig.
+    """A device of the rig, and the board and link that serve it.
 
     Attributes:
         key: The ``Rig`` field that holds it, such as ``"drive"``.
-        name: What the window calls it.
-        on_the_rig: The part that will answer on the real rig.
-        link: How that part is reached from the computer.
+        name: The device's name in the window.
+        board: The board that serves the device on the real rig.
+        link: The link between the computer and that board.
     """
 
     key: str
     name: str
-    on_the_rig: str
+    board: str
     link: str
 
 
+HUB = "Hub (STM32)"
+"""The board that reads the load cells, encoder and interlocks."""
+
+HUB_LINK = "USB serial, 1 kHz"
+"""The hub's link: one frame of samples every millisecond."""
+
+AD3 = "Analog Discovery 3"
+"""The instrument that samples the voltage and current probes."""
+
 DEVICES: tuple[Device, ...] = (
-    Device(
-        "drive",
-        "Motor's drive",
-        "ODrive S1 driving the motor under test",
-        "CAN at 1 Mbit/s (python-can)",
-    ),
+    Device("drive", "Motor's drive", "ODrive S1", "CAN, 1 Mbit/s"),
     Device(
         "absorber",
         "Absorber's drive",
-        "Servo drive of the absorber motor",
-        "Chosen before the rig (audit finding F34)",
+        "Absorber's servo drive",
+        "To be chosen (F34)",
     ),
+    Device("torque", "Cradle load cells", HUB, HUB_LINK),
+    Device("encoder", "Shaft encoder", HUB, HUB_LINK),
+    Device("interlocks", "Interlocks", HUB, HUB_LINK),
+    Device("voltage", "Voltage probe, 10:1", AD3, "USB"),
+    Device("current_probe", "Current probe, ACS724", AD3, "USB"),
     Device(
-        "torque",
-        "Cradle",
-        "Load cells under the cradle's arm, read by the hub (STM32)",
-        "USB serial, 1 kHz frames",
-    ),
-    Device(
-        "encoder",
-        "Shaft encoder",
-        "Encoder on the test shaft, read by the hub",
-        "USB serial, 1 kHz frames",
-    ),
-    Device(
-        "voltage",
-        "Voltage probe",
-        "Analog Discovery 3, line to line through a 10:1 probe",
-        "USB (pydwf)",
-    ),
-    Device(
-        "current_probe",
-        "Current probe",
-        "ACS724 on a phase lead, read by the Analog Discovery 3",
-        "USB (pydwf)",
-    ),
-    Device(
-        "interlocks",
-        "Interlocks",
-        "E-stop, guard and shaft-lock switches, read by the hub",
-        "USB serial",
-    ),
-    Device(
-        "operator",
-        "Operator",
-        "You, at the rig",
-        "The status bar and Continue",
+        "operator", "Operator", "Operator at the rig", "Status bar, Continue"
     ),
 )
-"""Every device a test can talk to, in the order the window lists them.
+"""Every device of the rig, grouped by board, in the window's order.
 
-The parts and links are the hardware phase's adapters
+The boards and links are those of the hardware phase's adapters
 (``docs/hardware-phase.md``, "Write the adapters").
 """
 
@@ -134,8 +111,8 @@ class DeviceSignals:
     Attributes:
         device: The device.
         in_use: Whether the run's rig has it.
-        sent: The last command sent to it, in words.
-        received: The last reading it returned, in words.
+        sent: The last command sent to it, as text.
+        received: The last reading it returned, as text.
         sent_count: Commands sent since the run started.
         received_count: Readings returned since the run started.
     """
@@ -158,15 +135,15 @@ type Reading = (
     | InterlockState
     | None
 )
-"""What a device can return; None for an operator's step done."""
+"""What a device can return; None for a completed operator step."""
 
 
 class SignalLog:
-    """Notes each command and reading of one run, for the window.
+    """Records each command and reading of one run, for the window.
 
-    The run's worker thread writes, and the window reads a snapshot
-    every 50 ms, so both go through one lock. A command is kept as its
-    name and value and put in words only when the window asks.
+    The run's worker thread writes and the window reads a snapshot every
+    50 ms, so both go through one lock. A command is kept as its name
+    and value and converted to text only when the window asks.
     """
 
     def __init__(self, bench_type: str = "") -> None:
@@ -234,13 +211,13 @@ class SignalLog:
     def note_sent(
         self, key: str, command: str, value: float | OperatorStep | None
     ) -> None:
-        """Note a command sent to a device."""
+        """Record a command sent to a device."""
         with self._lock:
             self._sent[key] = (command, value)
             self._sent_counts[key] = self._sent_counts.get(key, 0) + 1
 
     def note_received(self, key: str, reading: Reading) -> None:
-        """Note a reading a device returned."""
+        """Record a reading a device returned."""
         with self._lock:
             self._received[key] = reading
             self._received_counts[key] = self._received_counts.get(key, 0) + 1
@@ -278,7 +255,7 @@ class SignalLog:
 
 
 def command_text(command: str, value: float | OperatorStep | None) -> str:
-    """Put a command in words, in the live readings' units."""
+    """Return a command as text, in the live readings' units."""
     if isinstance(value, HangMasses | ShortPhases | RelockRotor):
         return value.instruction
     if value is None:
@@ -297,7 +274,7 @@ def command_text(command: str, value: float | OperatorStep | None) -> str:
 
 
 def reading_text(reading: Reading) -> str:
-    """Put a reading in words, in the live readings' units."""
+    """Return a reading as text, in the live readings' units."""
     match reading:
         case DriveState():
             return (
@@ -327,7 +304,7 @@ def reading_text(reading: Reading) -> str:
                 )
             )
         case None:
-            return "Done"
+            return "Continue pressed"
 
 
 def series_text(
@@ -338,11 +315,11 @@ def series_text(
         return "No samples"
     space = "" if unit == "°" else " "
     last = float(values[-1]) * scale
-    return f"{values.size} samples, last {last:.4f}{space}{unit}"
+    return f"{values.size:,} samples, last {last:.4f}{space}{unit}"
 
 
 class TracedDrive(MotorDrive):
-    """A drive that notes each command and reading, and passes it on."""
+    """A drive that records each call and passes it on."""
 
     def __init__(self, inner: MotorDrive, log: SignalLog, key: str) -> None:
         """Trace a drive in a log, under its ``DEVICES`` key."""
@@ -390,7 +367,7 @@ class TracedDrive(MotorDrive):
 
 
 class TracedTorqueSensor(TorqueSensor):
-    """A cradle that notes each tare and block, and passes it on."""
+    """A cradle that records each tare and block and passes it on."""
 
     def __init__(self, inner: TorqueSensor, log: SignalLog, key: str) -> None:
         """Trace a torque sensor in a log, under its ``DEVICES`` key."""
@@ -411,7 +388,7 @@ class TracedTorqueSensor(TorqueSensor):
 
 
 class TracedEncoder(ShaftEncoder):
-    """A shaft encoder that notes each block, and passes it on."""
+    """A shaft encoder that records each block and passes it on."""
 
     def __init__(self, inner: ShaftEncoder, log: SignalLog, key: str) -> None:
         """Trace an encoder in a log, under its ``DEVICES`` key."""
@@ -427,7 +404,7 @@ class TracedEncoder(ShaftEncoder):
 
 
 class TracedVoltageSensor(VoltageSensor):
-    """A voltage probe that notes each block, and passes it on."""
+    """A voltage probe that records each block and passes it on."""
 
     def __init__(self, inner: VoltageSensor, log: SignalLog, key: str) -> None:
         """Trace a voltage probe in a log, under its ``DEVICES`` key."""
@@ -443,7 +420,7 @@ class TracedVoltageSensor(VoltageSensor):
 
 
 class TracedCurrentProbe(CurrentProbe):
-    """A current probe that notes each block, and passes it on."""
+    """A current probe that records each block and passes it on."""
 
     def __init__(self, inner: CurrentProbe, log: SignalLog, key: str) -> None:
         """Trace a current probe in a log, under its ``DEVICES`` key."""
@@ -475,7 +452,7 @@ class TracedInterlocks(Interlocks):
 
 
 class TracedOperator(Operator):
-    """An operator that notes each step asked and when it is done."""
+    """An operator that records each step and its completion."""
 
     def __init__(self, inner: Operator, log: SignalLog, key: str) -> None:
         """Trace the operator in a log, under its ``DEVICES`` key."""
