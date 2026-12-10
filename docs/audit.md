@@ -408,7 +408,7 @@ Updated to v0.25.0 on 2026-12-09, outside the repository, with the report: for e
 - 2026-12-08, PR 11: F1, F6 and F23 fixed, F8 half; RIG-1, RIG-2, SAF-2, SAF-5 and DAT-1 done; F32 found (decision 031; v0.24.0).
 - 2026-12-08, PR 12: F8 fixed; SAF-3 and SAF-4 done (decision 032; v0.25.0).
 - 2026-12-09, PR 13: PER-1, TST-3, RT-7 and DOC-6 done; COM-3 and TST-1 brought up to date; F33 and F34 found, F33 accepted.
-- 2026-12-09, PR 14: DAT-2 and GUI-3 done; F21 fixed (v0.26.0).
+- 2026-12-09, PR 14: DAT-2 and GUI-3 done; F21 fixed. The merge script took an old pull request with the same branch name, #10 of Nov 28, for this one: it skipped PR 14 and tagged #10's commit as v0.26.0. That tag and its release were deleted, and PR 14 merged after PR 15, as v0.28.0.
 - 2026-12-09, PR 15: COM-5, RIG-4 and RIG-5 done; F19 fixed (v0.27.0).
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

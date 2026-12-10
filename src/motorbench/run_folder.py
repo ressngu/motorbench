@@ -365,7 +365,8 @@ class Run[DataT, ResultT]:
         if rig.absorber is not None:
             if absorber_limits is None:
                 raise ValueError(
-                    "The rig has an absorber but no limits for it."
+                    "The rig has an absorber but no limits for it: give"
+                    " them in the rig file's [absorber.limits] table."
                 )
             self.absorber_limits = absorber_limits.strictest(
                 procedure.absorber_safety_limits(absorber_limits)

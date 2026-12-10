@@ -536,9 +536,9 @@ class MainWindow(QMainWindow):
                 case AskOperator(step):
                     self._asking = True
                     self._show_status(step.instruction)
-                case Finished(headline, folder):
+                case Finished(headline, folder, passed):
                     self._asking = False
-                    self._show_status(headline)
+                    self._show_status(headline, error=not passed)
                     self._folder = folder
                 case Stopped(reason, folder):
                     self._asking = False

@@ -1,0 +1,14 @@
+{
+  "damping_nm_s_rad": 0.7536959056243637,
+  "damping_ci95_nm_s_rad": 0.00012561286350976745,
+  "km_nm_sqrt_w": 0.8681566135348874,
+  "km_ci95_nm_sqrt_w": 7.234458711217295e-05,
+  "time_constant_ms": 2.128695375638176,
+  "time_constant_ci95_ms": 0.00662480448332833,
+  "fit_r2": 0.9999999589070797,
+  "largest_drag_nm": 4.505537458606323,
+  "largest_drag_speed_rpm": 59.78921673368164,
+  "peak_drag_nm": 11.802156918114035,
+  "peak_drag_speed_rpm": 299.0656998898796,
+  "temp_range_c": 1.9946596135532673
+}

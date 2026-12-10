@@ -1,0 +1,111 @@
+{
+  "format": 2,
+  "test": "current_step",
+  "settings": {
+    "top_current_a": 15.0,
+    "steps": 3,
+    "hold_s": 0.25,
+    "rest_s": 2.0,
+    "trials": 5
+  },
+  "rig": {
+    "type": "simulator",
+    "seed": 1,
+    "dt_s": 0.001,
+    "configuration": "locked",
+    "lock_holds": true,
+    "lock_angle_rad": 0.0,
+    "ambient_c": 25.0,
+    "start_temp_c": 25.0,
+    "motor": {
+      "kt_nm_a": 0.951,
+      "phase_resistance_ohm": 0.8,
+      "phase_inductance_h": 0.0017,
+      "pole_pairs": 15,
+      "continuous_current_a": 5.0,
+      "peak_current_a": 15.0,
+      "encoder_cpr": 3200,
+      "inertia_kg_m2": 0.004,
+      "coulomb_friction_nm": 0.06,
+      "viscous_friction_nm_s_rad": 0.0025,
+      "cogging_amplitude_nm": 0.025,
+      "cogging_order": 270,
+      "current_bandwidth_rad_s": 1000.0,
+      "winding_capacity_j_k": 120.0,
+      "housing_capacity_j_k": 900.0,
+      "winding_to_housing_k_w": 0.45,
+      "housing_to_ambient_k_w": 1.9,
+      "emf_5th_fraction": 0.04,
+      "emf_7th_fraction": 0.02
+    },
+    "absorber": null,
+    "measurement": {
+      "current_noise_a": 0.02,
+      "torque_noise_nm": 0.005,
+      "torque_offset_nm": 0.05,
+      "voltage_noise_v": 0.05,
+      "temp_noise_c": 0.1,
+      "shaft_encoder_cpr": 16384,
+      "buffer_s": 60.0,
+      "tare_window_s": 0.5,
+      "torque_gain": 1.0,
+      "cradle_hysteresis_nm": 0.0,
+      "cradle_natural_hz": 0.0,
+      "cradle_damping_ratio": 0.05,
+      "current_probe_rate_hz": 20000.0,
+      "current_probe_noise_a": 0.02
+    }
+  },
+  "configuration": "locked",
+  "limits": {
+    "peak_current_a": 15.0,
+    "continuous_current_a": 5.0,
+    "peak_time_s": 3.0,
+    "max_temp_c": 100.0,
+    "max_speed_rad_s": 2.0,
+    "min_bus_v": 32.0,
+    "max_bus_v": 40.0,
+    "max_call_gap_s": 0.5
+  },
+  "absorber_limits": null,
+  "current_convention": "ODrive: q-axis current equals the peak phase current",
+  "motorbench_version": "0.25.0",
+  "git_commit": "unknown",
+  "python_version": "3.13.18",
+  "packages": {
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "matplotlib": "3.11.2",
+    "pyside6-essentials": "not installed",
+    "pyqtgraph": "not installed"
+  },
+  "started": "2026-12-09T07:22:09-08:00",
+  "rig_file": {
+    "name": "Simulated bench",
+    "sha256": "d8dd1d93aaab09cf89a05f566066643e6aeb28c9c40b657785953e08619b477d",
+    "cradle": {
+      "arm_mm": 150.0,
+      "load_cells": "200 N pair (simulated)"
+    }
+  },
+  "motor_file": {
+    "name": "ODrive BotWheel",
+    "sha256": "149c387985b42eb216a3ab51eed10a702ee00e8c62f4d50d820f3b65d21e0a9d"
+  },
+  "cradle_calibration": {
+    "run": "2026-12-09_072203_calibration",
+    "sensitivity_pos": 0.9999941586104097,
+    "sensitivity_neg": 1.0000007066643348,
+    "uncertainty_pct": 0.08361372424462192,
+    "low_nm": 1.4715000000000003,
+    "high_nm": 7.357500000000001
+  },
+  "finished": "2026-12-09T07:22:09-08:00",
+  "outcome": "completed",
+  "timing": {
+    "ticks": 3375,
+    "late_max_ms": 0.0,
+    "late_p9999_ms": 0.0,
+    "late_over_period": 0
+  }
+}

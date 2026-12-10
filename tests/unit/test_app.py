@@ -21,7 +21,13 @@ from PySide6.QtWidgets import QDoubleSpinBox, QGroupBox
 from pytestqt.qtbot import QtBot
 
 from motorbench import app
-from motorbench.app import NO_READING, SPEEDS, MainWindow, TracePoints
+from motorbench.app import (
+    ERROR_STYLE,
+    NO_READING,
+    SPEEDS,
+    MainWindow,
+    TracePoints,
+)
 from motorbench.back_emf import BackEmfTest
 from motorbench.calibration import CalibrationTest
 from motorbench.controller import (
@@ -34,9 +40,10 @@ from motorbench.datasheet import DATASHEET_NAME
 from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.loop_response import SpeedLoopTest
 from motorbench.motors import BOTWHEEL
+from motorbench.rig_check import LockedRigCheck
 from motorbench.run_folder import record_run
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
-from motorbench.sim import SimBench
+from motorbench.sim import DEFAULT_MEASUREMENT, SimBench
 from motorbench.torque_constant import TorqueConstantTest
 
 REAL_TIME = 0
@@ -156,6 +163,31 @@ def test_a_refused_setting_is_explained_and_nothing_runs(
         "The lowest frequency must be below the highest frequency."
     )
     assert not window.controller.running
+
+
+def test_a_failed_rig_check_shows_as_an_error(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    # Audit item GUI-3: the run completes, but the status bar shows the
+    # failed checks in red, as it shows a stopped run.
+    reversed_cradle = replace(DEFAULT_MEASUREMENT, torque_gain=-1.0)
+    window = MainWindow(
+        RunController(tmp_path, BOTWHEEL_LIMITS),
+        lambda speed, configuration: SimBench(
+            configuration=configuration,
+            speed=speed,
+            measurement=reversed_cradle,
+        ),
+        BOTWHEEL,
+    )
+    qtbot.addWidget(window)
+    window.select_test(LockedRigCheck)
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.start_button.click()
+    qtbot.waitUntil(
+        lambda: "rig checks failed" in window.status.text(), timeout=15_000
+    )
+    assert window.status.styleSheet() == ERROR_STYLE
 
 
 def test_open_folder_shows_the_last_run(

@@ -1,0 +1,16 @@
+{
+  "clock_wait_s": 0.5,
+  "drive_lag_s": 0.0,
+  "absorber_lag_s": 0.0,
+  "absorber_speed_rad_s": 3.141593080868872,
+  "motor_speed_rad_s": 3.141593080868872,
+  "encoder_speed_rad_s": 3.1416294875456803,
+  "encoder_rate_hz": 1000.0,
+  "encoder_lag_s": 0.0,
+  "encoder_span_s": 1.999,
+  "voltage_amplitude_v": 3.455821714326093,
+  "voltage_rate_hz": 1000.0,
+  "voltage_lag_s": 0.0,
+  "voltage_span_s": 1.999,
+  "failed": 0.0
+}

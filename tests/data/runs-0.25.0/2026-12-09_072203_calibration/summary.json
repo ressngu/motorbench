@@ -1,0 +1,13 @@
+{
+  "sensitivity_pos": 0.9999941586104097,
+  "sensitivity_ci95_pos": 1.700752799785543e-05,
+  "sensitivity_neg": 1.0000007066643348,
+  "sensitivity_ci95_neg": 1.1512829244285946e-05,
+  "uncertainty_pct": 0.08361372424462192,
+  "reversibility_pct": 0.004898988678768607,
+  "repeatability_pct": 0.01110231301967056,
+  "fit_error_pct": 0.004844663411802179,
+  "zero_error_nm": 0.00014777422744968738,
+  "resolution_nm": 0.00010046877365488954,
+  "temp_range_c": 0.47171273585132667
+}

@@ -1,0 +1,10 @@
+{
+  "inertia_kg_m2": 0.0039941704223863264,
+  "inertia_ci95_kg_m2": 4.5317626711069576e-06,
+  "coulomb_friction_nm": 0.059893838366235776,
+  "coulomb_friction_ci95_nm": 0.0007934800985886208,
+  "viscous_friction_nm_s_rad": 0.002510985585869205,
+  "viscous_friction_ci95_nm_s_rad": 6.001886859837892e-05,
+  "friction_r2": 0.9998212691465211,
+  "frequencies_used": 10.0
+}
