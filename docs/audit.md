@@ -83,6 +83,9 @@ The run folders and datasheet of this baseline are the reference for every later
 | F38 | GUI | S4 | P0 | Fixed (PR 17): the box is greyed and says where the result goes | The rig checks and the cradle resonance have no trials, so their "Each trial" plot stayed empty with no reason given |
 | F39 | DOC, GUI | S3 | P0 | Fixed (PR 17): "?" opens a guide at the chosen test, from `guide.md`, with what the test tells you about the motor, how it runs, what it sends on the rig, the simulator's result and its sources; a test checks every page and citation | The window gave one line of method per test; why a test is run, what it shows about the motor and where its method comes from were only in the manual and the decisions |
 | F40 | GUI, DOC | S3 | P0 | Fixed (PR 17): "Signals…" shows every device, where it is on the rig, its link, and the last command and reading that reached it, with counts (decision 033) | Nothing in the window showed what the program sends each device, or how the simulated devices map to the rig's, which is why the program was built before the rig |
+| F41 | DOC, GUI | S3 | P0 | Fixed (PR 18): the guide, the Signals view, the window's labels and tooltips, the setup notes and the status messages rewritten in a formal register, in complete sentences, without the second person or contractions; a test checks the guide (decision 034) | Found in the review of v0.30.0: fragments such as "Every device a test can talk to." and phrasing such as "the relocks to you" |
+| F42 | DOC | S4 | P0 | Fixed (PR 18): the guide is shown as HTML with subscripts, links to each source's DOI and to each decision on GitHub, and on every test's page a figure from the simulated run (decision 034) | Constants appeared as Kt and ke, the sources and decisions were named but not linked, and no page had a figure |
+| F43 | GUI | S3 | P0 | Fixed (PR 18): a diagram of the computer, the boards and their links, with each device's last command and reading, arrows highlighted while messages pass and unused boards dashed (decision 034) | The Signals table was seven columns of text that showed neither how the rig is connected nor which devices were active |
 
 ## Results by item
 
@@ -240,7 +243,7 @@ Every goal has code, a decision, tests and a sample run. `scripts/run_every_test
 
 Every message the window can show was listed by where it comes from: the form's checks of each setting and of the motor's limits, the run's checks of the rig and its interlocks, the operator's steps, each test's headline, and each reason a run stops. DES-6 had already made the errors raised inside the tests say what to do. The manual's Messages table now has a row for each kind, with what to do.
 
-One gap was fixed: a rig check that failed completed like any test, so the status bar showed its failures in the colour of a result. A test now says whether its result passed (`TestProcedure.passed()`, true for a measurement), and the window shows a failed rig check in red, as it shows a stopped run. The plot already marks each failed check. The absorber-limits error now names the rig file's table to fill in.
+Since PR 18, the window's labels, notes and tooltips are complete sentences, and the messages that used contractions use full forms (F41). One gap was fixed: a rig check that failed completed like any test, so the status bar showed its failures in the colour of a result. A test now says whether its result passed (`TestProcedure.passed()`, true for a measurement), and the window shows a failed rig check in red, as it shows a stopped run. The plot already marks each failed check. The absorber-limits error now names the rig file's table to fill in.
 
 ### DAT-2: the names in run folders
 
@@ -331,14 +334,14 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 491 in 34 files | Each module alone, with test doubles |
-| Window | 28 in `test_app.py` | The window, on real Qt in CI |
+| Unit | 503 in 35 files | Each module alone, with test doubles |
+| Window | 29 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 10 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table |
 | Architecture | 7 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
-| Scripts | 3 in `test_scripts.py` | The scripts run as documented |
+| Scripts | 4 in `test_scripts.py` | The scripts run as documented |
 | Software in the loop | 70 in 18 files | Each test's analysis on the simulator against the model |
 
-Counted on 2026-12-10, after PR 17: 609 test functions; with parameters, pytest collects 882 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 22 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-10, after PR 18: 623 test functions; with parameters, pytest collects 897 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 22 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI for v0.18.0 is 98% overall (5,038 statements, 750 branches). Three modules are under 95%:
 
@@ -492,5 +495,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-09, PR 15: COM-5, RIG-4 and RIG-5 done; F19 fixed (v0.27.0).
 - 2026-12-09, PR 16: SIM-2 to SIM-4, PER-2, TST-4, DES-5, DES-7, RT-9, GUI-4 and RIG-6 done; F35 and F36 found; the items left open listed (v0.29.0).
 - 2026-12-10, PR 17: F37 to F40, found in the walk-through on Windows, fixed: the setup chosen before the test, the guide, the Signals view, and the greyed plot of a test without trials (decision 033; v0.30.0).
+- 2026-12-10, PR 18: F41 to F43, found in the review of v0.30.0, fixed: a formal register throughout the program's text, the guide with subscripts, links and figures, and the Signals view as a diagram of the rig (decision 034; v0.31.0).
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

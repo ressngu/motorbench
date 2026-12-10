@@ -36,6 +36,22 @@ def test_run_every_test_saves_each_run_and_the_datasheet(
     assert "Datasheet: " in printed
 
 
+def test_guide_figures_copies_each_tests_newest_plot(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runs = tmp_path / "runs"
+    assert main_of("run_every_test")([str(runs), "--only", "phase"]) == 0
+    figures = tmp_path / "figures"
+    # Only one test has a run, so the others are listed as missing.
+    assert main_of("guide_figures")([str(runs), "--into", str(figures)]) == 1
+    (folder,) = (p for p in runs.iterdir() if p.is_dir())
+    copied = figures / "phase.png"
+    assert copied.read_bytes() == (folder / "plot.png").read_bytes()
+    assert [p.name for p in figures.iterdir()] == ["phase.png"]
+    printed = capsys.readouterr().out
+    assert "No run with a plot for: torque_constant, " in printed
+
+
 def test_run_every_test_refuses_an_unknown_test(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         main_of("run_every_test")([str(tmp_path), "--only", "no_such_test"])

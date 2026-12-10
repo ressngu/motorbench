@@ -1,9 +1,11 @@
-"""Unit tests for the guide the window's "?" opens (decision 033).
+"""Unit tests for the guide the window's "?" opens (decisions 033, 034).
 
 The guide must have a page for everything the window lists, in its
-order, each test's page must have the same parts, and every source a
-page cites must be in ``docs/references.md``, so a test added without a
-page, or a page citing an unchecked source, fails here.
+order, and each test's page must have the same parts and a figure.
+Every source a page cites must be in ``docs/references.md``, every link
+must lead to a document or source that exists, and the text must keep
+a formal register. A test added without a page, or a page citing an
+unchecked source, fails here.
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -15,10 +17,16 @@ import pytest
 
 from motorbench.controller import TEST_GROUPS, TEST_SETUPS
 from motorbench.guide import (
+    FIGURE_WIDTH,
+    FIGURES_DIR,
     GENERAL_PAGES,
+    REPO_URL,
     TEST_PAGE_PARTS,
+    GuidePage,
     guide_text,
     load_guide,
+    package_dir,
+    page_html,
 )
 
 ROOT = Path(__file__).parents[2]
@@ -33,6 +41,11 @@ CITATION = re.compile(
 
 DECISION = re.compile(r"[Dd]ecisions? (\d{3})(?: and (\d{3}))?")
 """A citation of one or two decisions, such as ``decision 027``."""
+
+LINK = re.compile(r"\]\((?P<href>[^)\s]+)\)")
+"""The target of a Markdown link or figure."""
+
+GUIDE_DIR = ROOT / "src" / "motorbench"
 
 
 def test_the_guide_is_packaged_with_the_code() -> None:
@@ -56,8 +69,34 @@ def test_each_test_page_has_the_same_parts_in_order() -> None:
 def test_each_setup_page_says_how_to_set_the_rig_up() -> None:
     pages = load_guide()
     for heading, _ in TEST_GROUPS:
-        assert "**Setup:**" in pages[heading].markdown
+        assert "**Rig configuration.**" in pages[heading].markdown
         assert heading in TEST_SETUPS
+
+
+def test_each_test_page_shows_its_own_figure() -> None:
+    pages = load_guide()
+    for _, tests in TEST_GROUPS:
+        for test in tests:
+            figure = f"]({FIGURES_DIR}/{test.name}.png)"
+            assert figure in pages[test.title].markdown, test.title
+            assert (GUIDE_DIR / FIGURES_DIR / f"{test.name}.png").is_file()
+
+
+def test_every_link_leads_to_a_document_or_a_listed_source() -> None:
+    references = REFERENCES.read_text(encoding="utf-8")
+    targets = LINK.findall(guide_text())
+    assert len(targets) > 80  # the pattern finds the links
+    for href in targets:
+        if href.startswith("https://"):
+            assert href in references, href
+        else:
+            assert (GUIDE_DIR / href.partition("#")[0]).resolve().is_file()
+
+
+def test_the_guide_keeps_a_formal_register() -> None:
+    text = guide_text()
+    assert not re.search(r"\b(you|your)\b", text, re.IGNORECASE)
+    assert "n't" not in text
 
 
 def test_every_author_cited_is_in_the_references() -> None:
@@ -98,3 +137,32 @@ def test_a_page_runs_from_its_heading_to_the_next() -> None:
     assert list(pages) == ["A", "B"]
     assert pages["A"].markdown == "## A\n\nOne."
     assert pages["B"].markdown == "## B\n\nTwo."
+
+
+def test_a_page_becomes_html_with_its_markup(tmp_path: Path) -> None:
+    page = GuidePage(
+        "A",
+        "## A\n\nK<sub>t</sub> is **bold**, *slanted* and `code`; <b>x</b>."
+        "\n\n- [Decision 001](../../docs/decisions/001-interfaces.md)"
+        "\n- [Source](https://doi.org/10.1/x)\n\n1. One\n2. Two\n\n"
+        "![A plot](guide_figures/a.png)\n",
+    )
+    made = page_html(page, tmp_path)  # absolute on every system
+    assert "<h2>A</h2>" in made
+    assert "K<sub>t</sub> is <b>bold</b>, <i>slanted</i>" in made
+    assert "<code>code</code>" in made
+    assert "&lt;b&gt;x&lt;/b&gt;" in made  # other tags are escaped
+    decision = f"{REPO_URL}/blob/main/docs/decisions/001-interfaces.md"
+    assert f'<ul><li><a href="{decision}">Decision 001</a></li>' in made
+    assert '<a href="https://doi.org/10.1/x">Source</a>' in made
+    assert "<ol><li>One</li><li>Two</li></ol>" in made
+    image = (tmp_path / "guide_figures" / "a.png").as_uri()
+    assert f'<img src="{image}" alt="A plot" width="{FIGURE_WIDTH}">' in made
+
+
+def test_every_page_converts_and_its_figures_exist() -> None:
+    for page in load_guide().values():
+        made = page_html(page, package_dir())
+        assert "**" not in made, page.title  # every bold converted
+        for found in re.finditer(r'<img src="file://[^"]+"', made):
+            assert found.group(0).endswith('.png"'), page.title

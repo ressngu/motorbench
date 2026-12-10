@@ -1,8 +1,8 @@
 """Unit tests for the signal log and the traced devices (decision 033).
 
 A traced device must pass every call on unchanged, so a run's results
-are the same with the Signals view as without it; and the log must say
-in words what each device was sent and sent back.
+are the same with the Signals view as without it, and the log must give
+as text what each device was sent and what it returned.
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -43,17 +43,17 @@ def test_every_device_is_a_device_field_of_the_rig() -> None:
         "absorber",
         "torque",
         "encoder",
+        "interlocks",
         "voltage",
         "current_probe",
-        "interlocks",
         "operator",
     ]
     assert {d.key for d in DEVICES} == devices
 
 
 def test_a_traced_rig_gives_the_same_results() -> None:
-    # The wrappers only note each call, so a rig check measures exactly
-    # the same through them, locked and driven.
+    # The wrappers only record each call, so a rig check measures
+    # exactly the same through them, locked and driven.
     for check, configuration in (
         (LockedRigCheck(), Configuration.LOCKED),
         (DrivenRigCheck(), Configuration.DRIVEN),
@@ -81,7 +81,9 @@ def test_the_log_counts_what_each_device_was_sent_and_sent_back() -> None:
     assert drive.sent == "Disable"  # the test ends by disabling it
     assert drive.received.endswith("°C")
     assert cradle.sent == "Tare"
-    assert re.fullmatch(r"\d+ samples, last -?\d+\.\d{4} N·m", cradle.received)
+    assert re.fullmatch(
+        r"[\d,]+ samples, last -?\d+\.\d{4} N·m", cradle.received
+    )
     # A locked rig has no absorber, so nothing reaches it.
     absorber = signals["absorber"]
     assert not absorber.in_use
@@ -103,7 +105,7 @@ def test_a_driven_rig_traces_the_absorber_encoder_and_probe() -> None:
         assert signals[key].sent == NOTHING_YET  # only read
 
 
-def test_commands_are_put_in_the_live_readings_units() -> None:
+def test_commands_are_given_in_the_live_readings_units() -> None:
     assert command_text("set_current", 1.5) == "Hold 1.500 A"
     assert command_text("set_velocity", 2.0 * math.pi) == "Hold 60.0 rpm"
     assert command_text("set_position", math.pi) == "Go to 180.00°"
@@ -113,7 +115,7 @@ def test_commands_are_put_in_the_live_readings_units() -> None:
     assert command_text("carry_out", step) == step.instruction
 
 
-def test_readings_are_put_in_words() -> None:
+def test_readings_are_given_as_text() -> None:
     state = DriveState(
         t_s=1.0,
         iq_a=1.25,
@@ -134,7 +136,9 @@ def test_readings_are_put_in_words() -> None:
         e_stop_released=True, guard_closed=False, shaft_locked=True
     )
     assert reading_text(switches) == "E-stop out, guard open, lock in"
-    assert reading_text(None) == "Done"
+    assert reading_text(None) == "Continue pressed"
+    many = TorqueSeries(np.zeros(1500), np.full(1500, 0.25))
+    assert reading_text(many) == "1,500 samples, last 0.2500 N·m"
 
 
 class Hands(Operator):
@@ -145,7 +149,7 @@ class Hands(Operator):
         self.steps.append(step)
 
 
-def test_an_operator_step_is_noted_when_asked_and_when_done() -> None:
+def test_an_operator_step_is_recorded_when_asked_and_completed() -> None:
     log = SignalLog()
     hands = Hands()
     operator = TracedOperator(hands, log, "operator")
@@ -154,7 +158,7 @@ def test_an_operator_step_is_noted_when_asked_and_when_done() -> None:
     assert hands.steps == [step]  # passed on
     row = {r.device.key: r for r in log.snapshot()}["operator"]
     assert row.sent == step.instruction
-    assert row.received == "Done"
+    assert row.received == "Continue pressed"
     assert (row.sent_count, row.received_count) == (1, 1)
 
 

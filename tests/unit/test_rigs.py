@@ -123,7 +123,7 @@ def test_a_rig_needs_its_supply(tmp_path: Path) -> None:
 
 
 def test_a_missing_or_broken_file_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(RigFileError, match="can't be read"):
+    with pytest.raises(RigFileError, match="cannot be read"):
         load_rig(tmp_path / "none.toml")
     with pytest.raises(RigFileError, match="not valid TOML"):
         load_rig(write(tmp_path, "name = "))

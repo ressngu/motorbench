@@ -387,15 +387,16 @@ class TestProcedure[DataT, ResultT](ABC):
         if self.configuration is Configuration.LOCKED:
             if not switches.shaft_locked:
                 raise ValueError(
-                    f"{self.title} needs the shaft lock in: put it in."
+                    f"{self.title} requires the shaft lock. Insert the"
+                    " shaft lock."
                 )
             return
         if switches.shaft_locked:
             raise ValueError(
-                f"{self.title} turns the shaft: take the shaft lock out."
+                f"{self.title} turns the shaft. Remove the shaft lock."
             )
         if self.turns_shaft and not switches.guard_closed:
-            raise ValueError(f"{self.title} turns the shaft: close the guard.")
+            raise ValueError(f"{self.title} turns the shaft. Close the guard.")
 
     def safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
         """Return this test's safety limits: the motor's, or stricter.

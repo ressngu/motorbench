@@ -799,10 +799,10 @@ def test_a_run_says_its_format_and_a_newer_one_is_refused(
         (
             TorqueConstantTest(QUICK),
             {"shaft_locked": False},
-            "needs the shaft lock in",
+            "requires the shaft lock",
         ),
-        (SpeedLoopTest(), {"shaft_locked": True}, "take the shaft lock out"),
-        (SpeedLoopTest(), {"guard_closed": False}, "close the guard"),
+        (SpeedLoopTest(), {"shaft_locked": True}, "Remove the shaft lock"),
+        (SpeedLoopTest(), {"guard_closed": False}, "Close the guard"),
     ],
     ids=["e-stop", "lock out", "lock in", "guard open"],
 )

@@ -18,7 +18,7 @@ uv sync
 uv run motorbench
 ```
 
-The window works from top to bottom on the left, in the order you work: choose a test, set it up, run it. The right side shows what the test is doing.
+The left side of the window follows the order of the work from top to bottom: choose a test, set it up and run it. The right side shows what the test is doing.
 
 ```text
 +-- Test ---------------------------+  +-- Live readings -------------------+
@@ -54,14 +54,14 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 
 ## Run a test
 
-1. Choose the rig's setup, then the test, in the Test box. The settings change to that test's own. Press "?" to read what the test tells you about the motor, how it runs, and its sources.
+1. Choose the rig's setup, then the test, in the Test box. The settings change to that test's own. Press "?" to read the test's purpose, procedure, rig signals and references.
 2. Change any settings. Each one is limited to the range beside its name, and the defaults follow the test's method.
 3. Choose the simulation speed. 1x runs in real time, like the rig will. 10x and "As fast as possible" give the same results sooner, because the simulator's clock only counts steps.
 4. Press Start. The settings are locked until the test ends.
 5. Watch the readings, the plots and the progress bar. When the test ends, the status bar shows the result, such as `Kt = 0.95082 ± 0.00016 N·m/A (95%), R² = 1.00000` from the simulator. Results are rounded as on the datasheet: the interval to two significant digits and the value to match. `± < 0.000005` means the trials agreed to better than the last digit shown, which happens only on the simulator.
 6. Press "Open results folder" to see everything the run saved.
 
-Some tests need you to do something at the rig, such as hang masses for the cradle calibration or short the motor's phases for the drag test. The test then waits: the status bar says what to do, and Continue lights up. Do it, then press Continue. STOP works while the test waits. On the simulated bench, the simulator does the step once you press Continue.
+Some tests need a change at the rig, such as hanging masses for the cradle calibration or shorting the motor's phases for the drag test. The test then waits: the status bar states the change, and Continue lights up. Make the change, then press Continue. STOP works while the test waits. On the simulated bench, the simulator makes the change when Continue is pressed.
 
 If a setting is refused, the status bar says why in red, and nothing starts.
 
@@ -71,17 +71,9 @@ Press STOP, or Esc while the window is active, at any time. STOP disables every 
 
 The safety layer stops a test the same way if a command or a reading crosses a limit. The status bar then shows the reason, such as `Stopped: speed 2.13 rad/s is above 2 rad/s`. A stopped run stays stopped: start a new run to try again.
 
-## The guide
-
-"?" beside the Test drop-down opens the guide beside the window, at the chosen test. Its list on the left has three general pages, why motorbench exists, the rig-day workflow and the Signals view, then each setup with its tests under it. Each test's page says what the test tells you about the motor, how it runs, what it sends and reads on the rig, what the simulator gives, and its sources, with the section, equation or table to look at. The pages are [`src/motorbench/guide.md`](../src/motorbench/guide.md), which GitHub shows as well.
-
-## The Signals view
-
-"Signals…" in the Live readings box opens a table of every device a test can talk to: the motor's drive, the absorber's drive, the cradle, the shaft encoder, the voltage and current probes, the interlocks and you, the operator. For each it gives the part that answers on the rig and the link to it, the last command sent to it and the last reading it sent back, and how many of each since Start. A device the chosen test's setup doesn't have is greyed. The calls are logged below the safety layer, so they are what reaches the device (decision 033). On the simulator, the simulator answers them; on the rig, each device's adapter carries the same calls over its link. Commands and readings are in the live readings' units.
-
 ### Safety limits
 
-These are the BotWheel's limits, from its motor file (see [Another motor](#another-motor)). A test may only tighten them: the torque-constant test caps the speed at 2 rad/s, so a rotor that isn't locked stops the test at once.
+These are the BotWheel's limits, from its motor file (see [Another motor](#another-motor)). A test may only tighten them: the torque-constant test caps the speed at 2 rad/s, so a rotor that is not locked stops the test at once.
 
 | Limit | Value | Why |
 | --- | --- | --- |
@@ -93,6 +85,16 @@ These are the BotWheel's limits, from its motor file (see [Another motor](#anoth
 | Time between drive calls | 0.5 s | Like the ODrive's own watchdog |
 
 A missing reading also stops the test. Decision 006 gives the evidence for each limit.
+
+## The guide
+
+"?" beside the Test drop-down opens the guide beside the window, at the chosen test (decisions 033 and 034). Its list on the left holds three general pages, About motorbench, Rig-day workflow and Signals view, followed by each setup with its tests under it. Each test's page has the same parts: Purpose, which states what the test reveals about the motor; Procedure; Rig setup and signals, which lists what the test sends and reads on the rig; Simulated result, with the run's plot from the simulated BotWheel; and References. Constants appear with their subscripts, such as K<sub>t</sub>. Each source and decision is a link that opens in the web browser, at its DOI or on GitHub. The pages are [`src/motorbench/guide.md`](../src/motorbench/guide.md), which GitHub shows as well, and `scripts/guide_figures.py` copies the figures from a set of runs.
+
+## The Signals view
+
+"Signals…" in the Live readings box opens a diagram of the rig (decision 034). The computer appears on the left and each board on the right, joined by the link that reaches it: the ODrive S1 over CAN, the absorber's drive over a link still to be chosen (audit F34), the hub that reads the load cells, the shaft encoder and the interlocks over USB serial, the Analog Discovery 3 over USB, and the operator through the status bar and Continue. Each board lists its devices with the last command sent to each, the last reading it returned, and the number of each since Start.
+
+Two arrows on each link show the traffic: commands to the board above, readings from it below. An arrow is highlighted for one second after a message passes along it, and a board that the last test did not use is drawn dashed. The calls are recorded below the safety layer, so they are what reaches each device. The simulator serves them now; on the rig, each board's adapter carries the same calls over its link. Commands and readings are in the live readings' units.
 
 ## The tests
 
@@ -114,7 +116,7 @@ The sections below follow the datasheet's order, the motor's constants first.
 
 The rotor is locked to the torque sensor, and the drive holds currents from −5 A to +5 A in 1 A steps, in random order. The slope of torque against current is the torque constant at that rotor angle, with its 95% interval. Method: Lee et al. (2019), Sec. II-B-1.
 
-The torque constant varies a little with the rotor's angle: the back-EMF's 5th and 7th harmonics make a torque ripple at six times the electrical angle. So the test runs at three lock angles, 20° electrical apart, which is 1.33° of shaft angle for the BotWheel's 15 pole pairs. Between angles the drive turns off and the status bar asks you to unlock the rotor, turn it by the angle it gives, lock it again, and press Continue. The turn needn't be exact: the analysis uses the angle the drive measures, which the Angle reading shows once you press Continue. If the rotor is more than half a step from the angle, the status bar asks again. A constant plus a cosine and a sine of six times the measured electrical angle are fitted through the three slopes. The constant is Kt, with its interval from the three slopes', and the cosine and sine's amplitude is the torque ripple, as a percentage of Kt. One lock angle reproduces Lee et al.'s protocol. Decision 027. It takes about 25 minutes with the defaults, plus the two steps.
+The torque constant varies a little with the rotor's angle: the back-EMF's 5th and 7th harmonics make a torque ripple at six times the electrical angle. So the test runs at three lock angles, 20° electrical apart, which is 1.33° of shaft angle for the BotWheel's 15 pole pairs. Between angles the drive turns off and the status bar asks the operator to unlock the rotor, turn it by the angle given, lock it again and press Continue. The turn need not be exact, because the analysis uses the angle the drive measures, which the Angle reading shows once Continue is pressed. If the rotor is more than half a step from the angle, the status bar asks again. A constant plus a cosine and a sine of six times the measured electrical angle are fitted through the three slopes. The constant is Kt, with its interval from the three slopes', and the cosine and sine's amplitude is the torque ripple, as a percentage of Kt. One lock angle reproduces Lee et al.'s protocol. Decision 027. It takes about 25 minutes with the defaults, plus the two steps.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -164,7 +166,7 @@ The absorber turns the motor slowly with its phases open, one revolution each wa
 
 ### Drag with the phases shorted
 
-The absorber is coupled to the motor, whose drive stays off, and turns it at each speed, both ways: first with the phases open, then shorted. When the status bar asks, disconnect the motor's three phase leads from its drive and join them together, then press Continue; at the end, separate them and connect the drive again. The absorber is stopped and off while you do. Shorted, the back-EMF drives a current through the winding that brakes the rotor. The shorted drag less the open drag is fitted with that current's torque. At low speed it is the motor constant squared times the speed, so the test gives Km a second way, from the cradle alone, and the electrical time constant L/R from how the drag bends. The datasheet sets this Km beside the one from Kt and R. Methods: Lee et al. (2023), Sec. II-D; Roboteq; decision 021. It takes about 4 minutes with the defaults, plus the two steps.
+The absorber is coupled to the motor, whose drive stays off, and turns it at each speed, both ways: first with the phases open, then shorted. When the status bar asks, disconnect the motor's three phase leads from its drive and join them together, then press Continue; at the end, separate them and connect the drive again. The absorber is stopped and off during the change. Shorted, the back-EMF drives a current through the winding that brakes the rotor. The shorted drag less the open drag is fitted with that current's torque. At low speed it is the motor constant squared times the speed, so the test gives Km a second way, from the cradle alone, and the electrical time constant L/R from how the drag bends. The datasheet sets this Km beside the one from Kt and R. Methods: Lee et al. (2023), Sec. II-D; Roboteq; decision 021. It takes about 4 minutes with the defaults, plus the two steps.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -176,7 +178,7 @@ The absorber is coupled to the motor, whose drive stays off, and turns it at eac
 | Rest after each point | 0 to 60 s | 6 s | Time at rest after each shorted point, so the absorber's I²t and the winding recover |
 | Pole pairs | 1 to 50 | 15 | The motor's, to turn speed into electrical speed |
 
-The safety layer can't see the shorted current: it flows in the short, not the drive. The test caps the absorber at 67 rpm instead. If the test stops while the phases are shorted, separate them and connect the drive again before the next test.
+The safety layer cannot measure the shorted current: it flows in the short, not the drive. The test caps the absorber at 67 rpm instead. If the test stops while the phases are shorted, separate them and connect the drive again before the next test.
 
 ### Thermal model
 
@@ -193,7 +195,7 @@ The rotor is locked, and the drive holds a constant current until the winding ha
 
 ### Speed loop
 
-Nothing is attached to the shaft. Each trial starts at rest, steps the speed and holds it, then drives a sine about a set speed at each test frequency in turn, from the lowest: two periods to settle, then five that are fitted. The drive is commanded and read every 1 ms. The step gives the rise time (10% to 90%), the overshoot, the 2% settling time, the steady-state error and Torres et al.'s Dynamic Stability Score. The sines give the closed loop's Bode plot and −3 dB bandwidth, and, from the open loop, its Nyquist plot and stability margins. The bandwidth is read from a cubic spline through the gain in dB against log frequency, since straight lines between the 20 frequencies read it up to 1% low. A margin the loop doesn't reach within the frequencies tested is left out. With friction, the results depend on the sine's amplitude and the step's size, so the datasheet names them with each row, as "±50 rpm sines"; the loaded tests name the load too. Methods: Torres et al. (2026), Sec. 4.1, tests NL-1 and NL-2, and Lee et al. (2019), Sec. II-D. It takes about 5 minutes with the defaults.
+Nothing is attached to the shaft. Each trial starts at rest, steps the speed and holds it, then drives a sine about a set speed at each test frequency in turn, from the lowest: two periods to settle, then five that are fitted. The drive is commanded and read every 1 ms. The step gives the rise time (10% to 90%), the overshoot, the 2% settling time, the steady-state error and Torres et al.'s Dynamic Stability Score. The sines give the closed loop's Bode plot and −3 dB bandwidth, and, from the open loop, its Nyquist plot and stability margins. The bandwidth is read from a cubic spline through the gain in dB against log frequency, since straight lines between the 20 frequencies read it up to 1% low. A margin the loop does not reach within the frequencies tested is left out. With friction, the results depend on the sine's amplitude and the step's size, so the datasheet names them with each row, as "±50 rpm sines"; the loaded tests name the load too. Methods: Torres et al. (2026), Sec. 4.1, tests NL-1 and NL-2, and Lee et al. (2019), Sec. II-D. It takes about 5 minutes with the defaults.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -284,7 +286,7 @@ The VRI grows with the torque, so compare runs made with the same amplitude.
 
 ### Efficiency map and envelope
 
-The absorber is coupled to the motor and holds each speed in turn, from the lowest, while the motor's drive ramps its current to each level, from the lowest, at 10 A/s. Each point settles, is recorded, and ramps back to zero for a rest. The output power is the cradle's torque times the speed, and the input power is the bus voltage times the bus current, so the efficiency is the motor's and the drive's together. Where the drive's voltage can't push the current asked for, the current it reaches is the envelope. The nominal speed is where that current falls to the motor's continuous current, and the datasheet gives it with the torque there and the peak efficiency. Above the nominal speed the envelope depends on the bus, so a map holds for one bus voltage: the test records the mean over its points, and the headline, the plot and each datasheet row name it, as "at 36.0 V" (decision 028). Run the map on the bus the motor runs from in use. The plot shows the map, its envelope and the nominal point. Methods: Hsieh et al. (2023), Sec. 2.2 and Eqs. 2–3; Lee et al. (2019), Sec. II-A; the nominal point is maxon's rated working point. It takes about 8 minutes with the defaults.
+The absorber is coupled to the motor and holds each speed in turn, from the lowest, while the motor's drive ramps its current to each level, from the lowest, at 10 A/s. Each point settles, is recorded, and ramps back to zero for a rest. The output power is the cradle's torque times the speed, and the input power is the bus voltage times the bus current, so the efficiency is the motor's and the drive's together. Where the drive's voltage cannot push the current asked for, the current it reaches is the envelope. The nominal speed is where that current falls to the motor's continuous current, and the datasheet gives it with the torque there and the peak efficiency. Above the nominal speed the envelope depends on the bus, so a map holds for one bus voltage: the test records the mean over its points, and the headline, the plot and each datasheet row name it, as "at 36.0 V" (decision 028). Run the map on the bus the motor runs from in use. The plot shows the map, its envelope and the nominal point. Methods: Hsieh et al. (2023), Sec. 2.2 and Eqs. 2–3; Lee et al. (2019), Sec. II-A; the nominal point is maxon's rated working point. It takes about 8 minutes with the defaults.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -298,7 +300,7 @@ The absorber is coupled to the motor and holds each speed in turn, from the lowe
 | Recording time | 0.2 to 10 s | 1 s | Time averaged for each point |
 | Rest between points | 0 to 60 s | 4 s | Time at zero current after each point, so the absorber's I²t and the winding recover |
 
-Below the speed where the top current meets the voltage limit, the envelope is the test's top current, not the motor's: the absorber can't hold the BotWheel's 14 N·m peak.
+Below the speed where the top current meets the voltage limit, the envelope is the test's top current, not the motor's: the absorber cannot hold the BotWheel's 14 N·m peak.
 
 ### Cradle calibration
 
@@ -331,7 +333,7 @@ The rotor is locked, and the drive follows a random current, white noise filtere
 
 ### Current-loop step
 
-The rotor is locked, and a fast current probe is clamped on one of the motor's phase leads. The drive steps its current from zero to each level and holds it, as Torres et al.'s LR-1 steps the torque to the peak, with steps between. The drive reports its current only every few milliseconds, so the probe times the rise, the overshoot and the settling. For a first-order loop, as ODrive tunes its current loop, the bandwidth is 0.35 over the rise time; the datasheet gives it from the smallest step. The cradle's torque over the current checks the torque, at each level and as each level's ratio to the smallest: a ratio below one shows the iron saturating, and the ratio cancels the torque ripple at the lock angle (decision 027). A probe's phase carries less of the current at some rotor angles: if it carries less than 30%, the test stops and asks you to lock the rotor a few degrees on. Methods: Torres et al. (2026), Sec. 4.2; Åström and Murray (2008), Sec. 5.3; decision 023. It takes about 35 seconds with the defaults.
+The rotor is locked, and a fast current probe is clamped on one of the motor's phase leads. The drive steps its current from zero to each level and holds it, as Torres et al.'s LR-1 steps the torque to the peak, with steps between. The drive reports its current only every few milliseconds, so the probe times the rise, the overshoot and the settling. For a first-order loop, as ODrive tunes its current loop, the bandwidth is 0.35 over the rise time; the datasheet gives it from the smallest step. The cradle's torque over the current checks the torque, at each level and as each level's ratio to the smallest: a ratio below one shows the iron saturating, and the ratio cancels the torque ripple at the lock angle (decision 027). A probe's phase carries less of the current at some rotor angles: if it carries less than 30%, the test stops and asks for the rotor to be locked a few degrees further on. Methods: Torres et al. (2026), Sec. 4.2; Åström and Murray (2008), Sec. 5.3; decision 023. It takes about 35 seconds with the defaults.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -430,7 +432,7 @@ uv run motorbench-datasheet --motor my_motor.toml
 
 The file is checked before anything runs, and a mistake, such as a misspelt limit or a continuous current above the peak, is named with the file. The simulator models the BotWheel only, so the window takes another motor's file only once the rig is connected; a BotWheel file with other limits, such as a 44 to 49 V bus window for a 48 V supply, works on the simulator too. Each test's settings start from the motor file: its pole pairs, Kt, Kv, phase resistance, the drive encoder's counts, and currents and temperatures as shares of its limits, such as half the continuous current for the phase test. When a torque-constant run on this bench and motor has completed, the tests that turn current into torque start from its Kt instead. A run whose current or temperature is set above the motor's limit is refused before anything moves.
 
-Kt, Kv, R and L each state their convention, and motorbench converts them to its own: Kt `per peak amp` or `per rms amp`, Kv `line-to-line peak` or `line-to-line rms`, R and L `phase to neutral` or `line to line`. The datasheet lists any value it converted. The `[motor]` table gives the drive encoder's `encoder_counts`, a `gear_ratio`, which must be 1 for now, and `thermistor`, which must be true, since the safety layer needs the winding's temperature. Pole pairs, Kt, Kv and the phase resistance are needed; if the maker doesn't publish one, estimate it and say so in its note.
+Kt, Kv, R and L each state their convention, and motorbench converts them to its own: Kt `per peak amp` or `per rms amp`, Kv `line-to-line peak` or `line-to-line rms`, R and L `phase to neutral` or `line to line`. The datasheet lists any value it converted. The `[motor]` table gives the drive encoder's `encoder_counts`, a `gear_ratio`, which must be 1 for now, and `thermistor`, which must be true, since the safety layer needs the winding's temperature. Pole pairs, Kt, Kv and the phase resistance are needed; if the maker does not publish one, estimate it and say so in its note.
 
 ## Messages
 
@@ -439,11 +441,11 @@ Kt, Kv, R and L each state their convention, and motorbench converts them to its
 | An instruction ending `then press Continue.`, such as `Hang 2 kg in all on the positive arm, …` or `Unlock the rotor, turn it …` | Do it, then press Continue. STOP still works while the test waits. |
 | `… must be from … to …` or `… must be a whole number.` | Change that setting in the form; each test's table above gives its range. |
 | `… must be at most …, the motor's continuous current.`, `peak current.` or `temperature limit.` | The setting is above what the motor file allows. Lower it; a different motor needs its own motor file (`--motor`). |
-| `2 of 10 rig checks failed:` and each failed check, in red | The run completed, but the rig isn't as its files say. Fix what each failed check names, then run the check again before any test. |
+| `2 of 10 rig checks failed:` and each failed check, in red | The run completed, but the rig does not match its files. Fix what each failed check names, then run the check again before any test. |
 | `Stopped: STOP pressed` | Start a new run when ready. |
 | `Stopped: window closed` | The window was closed during a run. The run folder keeps what was read. |
 | `Stopped:` and a limit, such as `temperature 100.20 °C is above 100 °C` | Find out why the limit was crossed before running again. `run.json` keeps the reason. A reason that starts with `absorber:` came from the absorber's drive. |
-| `Release the E-stop before …`, `… needs the shaft lock in`, `… turns the shaft: take the shaft lock out` or `… close the guard` | Set the switch as it says, then start again. A locked test needs the lock in; a test that turns the shaft needs it out and the guard closed (decision 032). |
+| `Release the E-stop before …`, `… requires the shaft lock. Insert the shaft lock.`, `… turns the shaft. Remove the shaft lock.` or `… Close the guard.` | Set the switch as it says, then start again. A locked test needs the lock in; a test that turns the shaft needs it out and the guard closed (decision 032). |
 | `Stopped: drive silent …` or `Stopped: cradle silent …` | A drive or the hub stopped sending. Check its cable and power, and that its timestamps are on the run's clock. |
 | `The rig file … says the bench has interlocks, but the rig gives none: connect the hub.` | Connect the hub, or use a rig file whose `[safety] interlocks` is false. |
 | `The rig has an absorber but no limits for it: …` | Give the absorber's limits in the rig file's `[absorber.limits]` table. |
@@ -452,7 +454,7 @@ Kt, Kv, R and L each state their convention, and motorbench converts them to its
 | `Stopped: error:` and a description | Something unexpected happened. The run folder keeps the data up to the error. |
 | `Stopped: error: RuntimeError('The thermal model did not fit the readings: ...')` | Check that the motor started at room temperature and that the temperature readings are steady, then run the test again. |
 | `Stopped: error: ValueError('No frequency fitted with R² of 0.85 or more: ...')` | The inertia test found no clean sine. Check that the shaft turns freely and the speed readings are steady. |
-| `Stopped: error: ValueError('The drive returned a measurement that isn't positive: ...')` | The phase test got a bad value from the drive. Check the motor's leads, then run it again. |
+| `Stopped: error: ValueError('The drive returned a measurement that is not positive: ...')` | The phase test got a bad value from the drive. Check the motor's leads, then run it again. |
 | `Stopped: error: ValueError('The voltage is sampled too slowly for its second harmonic: ...')` | Record the back-EMF at least four times faster than the electrical frequency, or run slower. |
 | `A cradle sensitivity must be positive, ...` | The latest calibration reads torque backwards. Check the load cells' wiring and which arm the masses hang on, then calibrate again. |
 | `Stopped: error: RuntimeError('The shaft turned ...; check the coupling.')` | The cogging test found the shaft falling behind the absorber. Check the coupling. |

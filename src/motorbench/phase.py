@@ -232,14 +232,14 @@ def analyze_phase(trials: tuple[PhaseTrial, ...]) -> PhaseResult:
     values = [(t.resistance_25c_ohm, t.inductance_h) for t in trials]
     if not all(r > 0.0 and h > 0.0 for r, h in values):
         raise ValueError(
-            "The drive returned a measurement that isn't positive: check"
+            "The drive returned a measurement that is not positive: check"
             " the motor's leads, then run the test again."
         )
     resistance = mean_ci([r for r, _ in values])
     inductance = mean_ci([h for _, h in values])
     if resistance is None or inductance is None:  # positive, so finite
         raise ValueError(
-            "The drive returned a measurement that isn't a number: check"
+            "The drive returned a measurement that is not a number: check"
             " the motor's leads, then run the test again."
         )
     return PhaseResult(

@@ -49,7 +49,7 @@ class WallClock(Clock):
                 waiting.
         """
         if duration_s < 0.0:
-            raise ValueError("duration_s can't be negative")
+            raise ValueError("duration_s cannot be negative")
         self.wait_until(self.now_s() + duration_s)
 
     def wait_until(self, t_s: float) -> None:

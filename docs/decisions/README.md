@@ -36,6 +36,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [030](030-motor-values-in-test-settings.md) | Motor values in test settings | 2026-12-08 | |
 | [031](031-rig-files.md) | Rig files | 2026-12-08 | 2 |
 | [032](032-interlocks-and-silent-devices.md) | Interlocks and silent devices | 2026-12-08 | |
-| [033](033-setup-choice-guide-and-signals.md) | The setup choice, the guide and the Signals view | 2026-12-10 | |
+| [033](033-setup-choice-guide-and-signals.md) | The setup choice, the guide and the Signals view | 2026-12-10 | 1 |
+| [034](034-guide-format-and-signals-diagram.md) | The guide's form and the Signals diagram | 2026-12-10 | |
 
 AI usage: drafted with Claude; reviewed and edited by me.

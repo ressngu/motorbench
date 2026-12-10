@@ -6,7 +6,7 @@ What motorbench needs before, and on, the first day with the rig (audit items CO
 
 | Item | Why | Finding |
 | --- | --- | --- |
-| The absorber's fast link: an analog torque command from the hub or the AD3, with the drive's current monitor read by the hub; or a drive with CANopen or EtherCAT; or the absorber at 10 ms | Modbus RTU can't carry a command and a reading every 1 ms (`timing.md`, Bus load). Choose before buying the absorber's drive | F34 |
+| The absorber's fast link: an analog torque command from the hub or the AD3, with the drive's current monitor read by the hub; or a drive with CANopen or EtherCAT; or the absorber at 10 ms | Modbus RTU cannot carry a command and a reading every 1 ms (`timing.md`, Bus load). Choose before buying the absorber's drive | F34 |
 | A low-pass filter below 500 Hz in front of the hub's load-cell ADC, or faster sampling | A cradle mode above 500 Hz would alias into the band the resonance test reads | F25 |
 | The cradle's 150 mm arm, or a longer one, for the current step | 15 A makes about 14 N·m, more than the 200 N cells' ±10 N·m at 50 mm | F32 |
 | The voltage and current probes' calibrations, with their uncertainties | No interval holds the probes' gains yet: the back-EMF constant's and the current step's would grow by them | COM-5 |
@@ -27,7 +27,7 @@ Each adapter implements its interface in `interfaces.py` and gets a contract tes
 
 ## 3. Before rig day
 
-1. **Timing (RT-5).** On the rig's computer, with the window open and a browser running: `uv run python scripts/measure_timing.py --seconds 600`. Decision 029's budget: 99.99% of 1 ms ticks within one period, none later than 0.5 s. If it isn't met, the 1 ms waveforms move to the hub.
+1. **Timing (RT-5).** On the rig's computer, with the window open and a browser running: `uv run python scripts/measure_timing.py --seconds 600`. Decision 029's budget: 99.99% of 1 ms ticks within one period, none later than 0.5 s. If it is not met, the 1 ms waveforms move to the hub.
 2. **The rig file.** Copy `rig_files/simulated.toml` and give the real arm, load cells and serial numbers, full scale, supply window and absorber limits, with `interlocks = true` and the 100 ms `reading_timeout_s` (decisions 031 and 032). Start the window with `--rig` and the file.
 3. **The motor file.** The BotWheel's ships with motorbench; another motor needs its own, with each published value's convention (decision 030).
 4. **Clocks (RT-6).** With the hub, the drives and the AD3 connected, align their time stamps to the hub's, as the rig plan says, and measure the offset left. It must be under one period, 1 ms; the rig checks catch only a stream more than 50 ms behind.
@@ -38,8 +38,8 @@ Each adapter implements its interface in `interfaces.py` and gets a contract tes
 The window lists the tests in this order (decision 026). Each step needs the one before it (RIG-4).
 
 1. **Interlocks.** With the drives unpowered, start a locked test with the shaft lock out, then a free test with the guard open: each must be refused, saying which switch to set.
-2. **Direction (F19).** After ODrive's calibration, command a slow positive speed from `odrivetool` and watch the shaft from its end. Write what you see in the rig file as `positive = "counterclockwise"` or `"clockwise"`; every run then records it, and the datasheet states it.
-3. **Rig check, locked.** All 10 checks pass: each stream's clock and rate, the cradle's zero, and its torque per amp in sign and scale. Keep "Signals…" open while it runs: each device's row should show its commands going out and its readings coming back over its adapter (decision 033).
+2. **Direction (F19).** After ODrive's calibration, command a slow positive speed from `odrivetool` and watch the shaft from its end. Record the observed direction in the rig file as `positive = "counterclockwise"` or `"clockwise"`; every run then records it, and the datasheet states it.
+3. **Rig check, locked.** All 10 checks pass: each stream's clock and rate, the cradle's zero, and its torque per amp in sign and scale. Keep "Signals…" open while it runs: the arrows of the ODrive's and the hub's links should light as commands go out and readings come back through their adapters (decisions 033 and 034).
 4. **Cradle calibration.** Then compare its resolution with the 25 mN·m cogging the BotWheel should show; if the resolution is not well below it, use the smaller load-cell pair for the cogging test (F30).
 5. **Cradle resonance.** The flat band must cover what the torque tests read; a mode near 500 Hz needs F25's filter first.
 6. **The locked and free tests,** top to bottom in the window. The thermal test ends the locked group because it leaves the motor hot.

@@ -180,8 +180,8 @@ def direction_note(runs: Sequence[SavedRun]) -> list[str]:
     if all(rig_of(run).get("type") == "simulator" for run in runs):
         return []
     return [
-        "Which way positive turns isn't recorded: give the rig file's"
-        " `positive`, seen from the shaft's end (audit F19).",
+        "The positive direction of rotation is not recorded. Give the"
+        " rig file's `positive`, seen from the shaft's end (audit F19).",
         "",
     ]
 
@@ -634,7 +634,7 @@ def notes(
         "Each ± is half of a 95% interval from the test's repeated"
         " trials. For torque from a calibrated cradle, it includes the"
         " cradle's calibration too (see Cradle correction); the voltage"
-        " probe's calibration isn't included yet. Intervals keep two"
+        " probe's calibration is not included yet. Intervals keep two"
         " significant digits, and values are rounded to match (NIST"
         " GLP 9), to at most six significant digits; '± < 0.000005'"
         " means the trials agreed to better than the last digit shown.",
