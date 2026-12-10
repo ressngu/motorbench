@@ -1,0 +1,10 @@
+{
+  "vri_rad": 0.13351768777756623,
+  "vri_ci95_rad": 0.0,
+  "min_stiffness_nm_rad": 7.1748317443222085,
+  "min_stiffness_ci95_nm_rad": 0.0029200598135924556,
+  "min_stiffness_freq_hz": 2.636650898730358,
+  "min_stiffness_freq_ci95_hz": 0.0,
+  "frequencies_used": 20.0,
+  "min_fit_r2": 0.8823146047424505
+}

@@ -1,0 +1,23 @@
+{
+  "bandwidth_hz": 12.75381649952882,
+  "bandwidth_ci95_hz": 0.00015240636186397558,
+  "crossover_hz": 10.240850573201008,
+  "crossover_ci95_hz": 4.669192819676454e-06,
+  "phase_margin_deg": 75.51931616558338,
+  "phase_margin_ci95_deg": 0.0003953187427236792,
+  "rise_time_s": 0.024997449741973557,
+  "rise_time_ci95_s": 0.0007294683866858826,
+  "overshoot_pct": 8.88783434031823,
+  "overshoot_ci95_pct": 0.9360819376771738,
+  "settling_time_s": 0.18260000000000218,
+  "settling_time_ci95_s": 0.005164486429524865,
+  "steady_error_pct": -9.264062697526442e-06,
+  "steady_error_ci95_pct": 2.5721161742728013e-05,
+  "dss_pct": 0.06818750574335244,
+  "dss_ci95_pct": 0.00123098586603284,
+  "frequencies_used": 20.0,
+  "min_fit_r2": 0.9972858445693232,
+  "sine_amplitude": 50.00000000000001,
+  "step_size": 100.00000000000001,
+  "outside_delay_ms": 0.0
+}

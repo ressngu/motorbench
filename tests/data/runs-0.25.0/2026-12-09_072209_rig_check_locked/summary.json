@@ -1,0 +1,13 @@
+{
+  "clock_wait_s": 0.5,
+  "drive_lag_s": 0.0,
+  "cradle_rate_hz": 1000.0000000000001,
+  "cradle_lag_s": 0.0,
+  "cradle_span_s": 0.9989999999999999,
+  "cradle_zero_nm": 0.0004847710421127514,
+  "drive_current_pos_a": 0.995754673991,
+  "torque_per_amp_pos_nm_a": 0.9363825060901186,
+  "drive_current_neg_a": -1.0055820194329335,
+  "torque_per_amp_neg_nm_a": 0.9265481735926162,
+  "failed": 0.0
+}

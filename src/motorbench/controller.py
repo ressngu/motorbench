@@ -133,10 +133,18 @@ class Bench(Protocol):
 
 @dataclass(frozen=True)
 class Finished:
-    """The test completed."""
+    """The test completed.
+
+    Attributes:
+        headline: The result in one line.
+        folder: The run folder.
+        passed: False if the test is a check and it failed, such as a
+            rig check; the window then shows the headline as an error.
+    """
 
     headline: str
     folder: Path
+    passed: bool = True
 
 
 @dataclass(frozen=True)
@@ -349,7 +357,8 @@ class RunController:
             self._messages.put(Stopped(reason, run.folder))
         else:
             headline = run.procedure.headline(result)
-            self._messages.put(Finished(headline, folder))
+            passed = run.procedure.passed(result)
+            self._messages.put(Finished(headline, folder, passed))
 
 
 @dataclass(frozen=True)

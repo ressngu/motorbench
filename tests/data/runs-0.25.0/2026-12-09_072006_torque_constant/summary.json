@@ -1,0 +1,18 @@
+{
+  "kt_nm_a": 0.9510942768136377,
+  "kt_ci95_nm_a": 0.0008049873383519114,
+  "intercept_nm": -0.00015763077274133933,
+  "r_squared": 0.9999998624272693,
+  "lock_angles": 3.0,
+  "kt_ripple_pct": 2.021400353766873,
+  "kt_ripple_ci95_pct": 0.08601618457966506,
+  "electrical_angle_1_deg": 0.0,
+  "kt_angle_1_nm_a": 0.9318803052515992,
+  "kt_angle_1_ci95_nm_a": 0.00026063207482789405,
+  "electrical_angle_2_deg": 20.25,
+  "kt_angle_2_nm_a": 0.9605678502444424,
+  "kt_angle_2_ci95_nm_a": 0.0002005786009781255,
+  "electrical_angle_3_deg": 40.5,
+  "kt_angle_3_nm_a": 0.9604083913350236,
+  "kt_angle_3_ci95_nm_a": 0.00022125682864040046
+}

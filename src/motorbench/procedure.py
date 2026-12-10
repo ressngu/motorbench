@@ -460,6 +460,18 @@ class TestProcedure[DataT, ResultT](ABC):
         values = self.summary(result).items()
         return ", ".join(f"{name} = {value:.6g}" for name, value in values)
 
+    def passed(self, result: ResultT) -> bool:
+        """Return whether the result is a pass, for the window.
+
+        A hook with a default: a measurement has no pass or fail, so it
+        passes. A check, such as a rig check, overrides it, and the
+        window shows a failed one as an error (audit item GUI-3).
+
+        Args:
+            result: Output of ``analyze()``.
+        """
+        return True
+
     @abstractmethod
     def plot(self, result: ResultT, path: Path) -> None:
         """Save a plot of a result to ``path``."""

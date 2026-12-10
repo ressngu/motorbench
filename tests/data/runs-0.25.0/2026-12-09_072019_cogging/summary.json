@@ -1,0 +1,15 @@
+{
+  "peak_to_peak_nm": 0.0512719458521134,
+  "dominant_order": 270.0,
+  "dominant_amplitude_nm": 0.024782441251163915,
+  "dominant_ci95_nm": 5.703820832145241e-05,
+  "drag_nm": 0.06038205127007662,
+  "offset_nm": 0.05000081042041343,
+  "max_order": 600.0,
+  "above_band_order": 3706.0,
+  "above_band_nm": 6.122970257185031e-05,
+  "speed_rpm": 1.000016666944449,
+  "speed_ripple_rad_s": 0.08710754651155529,
+  "speed_ripple_ci95_rad_s": 2.0627943026674853e-14,
+  "speed_ripple_quadrature_rad_s": -7.779651978311851e-05
+}

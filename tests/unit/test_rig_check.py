@@ -106,6 +106,7 @@ def test_the_simulated_rig_passes_every_check() -> None:
     assert result.failed == ()
     assert locked.headline(result) == "All 10 rig checks passed"
     assert locked.summary(result)["failed"] == 0.0
+    assert locked.passed(result)
     driven = DrivenRigCheck()
     result = driven.run(driven_rig())
     assert result.failed == ()
@@ -120,6 +121,7 @@ def test_a_reversed_cradle_fails_the_torque_sign() -> None:
     }
     headline = LockedRigCheck().headline(result)
     assert headline.startswith("2 of 10 rig checks failed: Cradle's torque")
+    assert not LockedRigCheck().passed(result)  # the window shows it red
 
 
 def test_a_cradle_off_by_a_wrong_arm_fails_its_scale() -> None:

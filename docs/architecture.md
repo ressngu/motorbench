@@ -167,6 +167,7 @@ classDiagram
         +summary(result)* dict
         +plot(result, path)*
         +headline(result) str
+        +passed(result) bool
         +params() list
         +from_params(values) TestProcedure
         +datasheet_rows(summary) list
@@ -451,7 +452,7 @@ sequenceDiagram
         TestProcedure-->>Run: result
         Run->>Sinks: run.json outcome, summary.json, plot.png
         Run-->>RunController: result and folder
-        Note over RunController: the worker queues Finished(headline, folder)
+        Note over RunController: the worker queues Finished(headline, folder, passed)
     and window, every 50 ms
         MainWindow->>RunController: poll()
         RunController-->>MainWindow: events since the last poll

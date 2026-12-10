@@ -10,6 +10,7 @@ import json
 import math
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +50,7 @@ from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.shorted_drag import ShortedDragTest
-from motorbench.sim import SimBench
+from motorbench.sim import DEFAULT_MEASUREMENT, SimBench
 from motorbench.thermal import ThermalTest
 from motorbench.torque_constant import (
     TorqueConstantSettings,
@@ -109,9 +110,22 @@ def test_a_run_reports_its_data_then_its_result(
     assert sum(isinstance(m, Progress) for m in messages) == 3
     assert isinstance(end, Finished)
     assert end.headline.startswith("Kt = ")
+    assert end.passed  # a measurement has no pass or fail
     assert outcome(end.folder) == "completed"
     assert end.folder is not None
     assert end.folder.parent == controller.root  # where the datasheet looks
+
+
+def test_a_failed_check_finishes_as_failed(
+    controller: RunController,
+) -> None:
+    # Audit item GUI-3: a rig check that fails completes, and says so.
+    measurement = replace(DEFAULT_MEASUREMENT, torque_gain=-1.0)
+    controller.start(LockedRigCheck(), SimBench(measurement=measurement))
+    _, end = wait_for_end(controller)
+    assert isinstance(end, Finished)
+    assert end.headline.startswith("2 of 10 rig checks failed")
+    assert not end.passed
 
 
 def test_stop_ends_a_running_test_at_once(controller: RunController) -> None:

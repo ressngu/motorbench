@@ -467,6 +467,10 @@ class LockedRigCheck(
         """Say whether every check passed, and name any that failed."""
         return headline_of(result)
 
+    def passed(self, result: RigCheckResult) -> bool:
+        """Return whether every check passed."""
+        return not result.failed
+
     def plot(self, result: RigCheckResult, path: Path) -> None:
         """Save the checks, passed and failed."""
         plot_checks(result, path, self.title)
@@ -683,6 +687,10 @@ class DrivenRigCheck(
     def headline(self, result: RigCheckResult) -> str:
         """Say whether every check passed, and name any that failed."""
         return headline_of(result)
+
+    def passed(self, result: RigCheckResult) -> bool:
+        """Return whether every check passed."""
+        return not result.failed
 
     def plot(self, result: RigCheckResult, path: Path) -> None:
         """Save the checks, passed and failed."""

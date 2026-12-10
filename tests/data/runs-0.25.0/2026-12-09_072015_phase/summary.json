@@ -1,0 +1,9 @@
+{
+  "phase_resistance_ohm": 0.7983990110280859,
+  "phase_resistance_ci95_ohm": 0.004289714877693829,
+  "phase_inductance_mh": 1.6997785682201336,
+  "phase_inductance_ci95_mh": 0.02018819621254721,
+  "lowest_temp_c": 25.268441624012517,
+  "highest_temp_c": 25.836807104001657,
+  "calibration_current_a": 2.5
+}

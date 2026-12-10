@@ -1,0 +1,8 @@
+{
+  "gain_nm_a": 0.9317997914219878,
+  "gain_ci95_nm_a": 0.0002641150941144578,
+  "flat_hz": 199.70703125,
+  "flat_is_lower_bound": 1.0,
+  "coherent_frequencies": 409.0,
+  "rms_current_a": 0.8549920546884554
+}
