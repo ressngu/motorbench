@@ -21,6 +21,7 @@ from motorbench.calibration import CalibrationSettings, CalibrationTest
 from motorbench.cogging import CoggingSettings, CoggingTest
 from motorbench.controller import (
     TEST_GROUPS,
+    TEST_SETUPS,
     TESTS,
     AskOperator,
     Finished,
@@ -114,6 +115,22 @@ def test_a_run_reports_its_data_then_its_result(
     assert outcome(end.folder) == "completed"
     assert end.folder is not None
     assert end.folder.parent == controller.root  # where the datasheet looks
+
+
+def test_each_run_traces_what_its_devices_were_sent(
+    controller: RunController,
+) -> None:
+    # Decision 033: the Signals view reads this log.
+    assert controller.signals is None  # before the first run
+    controller.start(LockedRigCheck(), SimBench())
+    _, end = wait_for_end(controller)
+    assert isinstance(end, Finished)
+    log = controller.signals
+    assert log is not None
+    assert log.bench_type == "simulator"
+    drive = {row.device.key: row for row in log.snapshot()}["drive"]
+    assert drive.sent_count > 0
+    assert drive.received_count > 0
 
 
 def test_a_failed_check_finishes_as_failed(
@@ -333,6 +350,12 @@ GROUPED = [test for _, tests in TEST_GROUPS for test in tests]
 def test_the_window_groups_every_test_once() -> None:
     # Adding a test to TESTS without a group, or twice, fails here.
     assert sorted(t.name for t in GROUPED) == sorted(t.name for t in TESTS)
+
+
+def test_each_group_says_how_to_set_the_rig_up() -> None:
+    # Decision 033: the window shows it under the setup's name.
+    assert list(TEST_SETUPS) == [heading for heading, _ in TEST_GROUPS]
+    assert all(TEST_SETUPS.values())
 
 
 def test_after_the_first_group_each_group_is_one_setup() -> None:
