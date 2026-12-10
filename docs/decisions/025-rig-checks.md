@@ -44,7 +44,7 @@ Lecture 17 places hardware-in-the-loop tests above software-in-the-loop ones: th
 
 ## Consequences
 
-- On the simulator every check passes, and each fault is built into a test device that gets one thing wrong (a reversed cradle, a 3× arm, a cradle on another clock, a 500 Hz cradle, a reversed encoder, a probe set 1:1 for 10:1): each fails the check meant for it, and only that one.
+- On the simulator every check passes, and each fault is built into a test device that gets one thing wrong (a reversed cradle, a 3× arm, a cradle on another clock, a 500 Hz cradle, a reversed encoder, a probe set 1:1 for 10:1): each fails the check meant for it, and only that one. (Added 2026-12-09: every one of the 23 checks now has a fault of its own, among them a clock whose waits run long, a cradle never tared, a drive holding half its current, an absorber slower than asked and a drive reading turns, not rad/s; audit TST-4.)
 - The checks don't cover the current probe or the operator; the current-loop step and the calibration check those themselves.
 - On rig day the order is: the locked check, the cradle calibration (decision 018), then the driven check before the driven tests.
 

@@ -1,9 +1,11 @@
-"""Checks on how the modules depend on each other.
+"""Checks on how the modules depend on each other, and their constants.
 
 Each test's module builds on the shared modules (the procedure, the
 devices, the intervals, the sweeps) and never on another test's, so a
 test can change or go without touching the rest. What two tests share
-lives in a shared module (docs/architecture.md, "Modules").
+lives in a shared module (docs/architecture.md, "Modules"). Each
+module's constants say what they are or where they come from (audit
+item DES-5).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -31,6 +33,41 @@ def imports(name: str) -> set[str]:
             found.add(node.module)
         elif isinstance(node, ast.Import):
             found.update(alias.name for alias in node.names)
+    return found
+
+
+def unexplained_constants(name: str) -> list[str]:
+    """Return a module's constants with no docstring and no comment.
+
+    A constant is a module-level name in capitals. Its docstring is the
+    string just after it, and its comment the line just before it.
+    """
+    source = (PACKAGE / f"{name}.py").read_text(encoding="utf-8")
+    lines = source.splitlines()
+    body = ast.parse(source).body
+    found = []
+    for node, after in zip(body, [*body[1:], None], strict=True):
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+        else:
+            continue
+        names = [
+            target.id
+            for target in targets
+            if isinstance(target, ast.Name) and target.id.isupper()
+        ]
+        documented = (
+            isinstance(after, ast.Expr)
+            and isinstance(after.value, ast.Constant)
+            and isinstance(after.value.value, str)
+        )
+        commented = (
+            node.lineno > 1 and lines[node.lineno - 2].lstrip()[:1] == "#"
+        )
+        if not (documented or commented):
+            found.extend(names)
     return found
 
 
@@ -90,3 +127,9 @@ def test_shared_modules_dont_import_a_test_module() -> None:
     for name in sorted(MODULES - TEST_MODULES - allowed):
         found = imported_modules(name) & TEST_MODULES
         assert not found, f"{name} imports {sorted(found)}"
+
+
+def test_every_constant_says_what_it_is_or_where_it_comes_from() -> None:
+    for name in sorted(MODULES):
+        found = unexplained_constants(name)
+        assert not found, f"{name}: {found}"

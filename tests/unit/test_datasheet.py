@@ -270,7 +270,9 @@ def test_a_calibrated_cradle_widens_its_results_intervals(
     # The back-EMF test's Kt doesn't come from the cradle.
     assert "back-EMF, (√3/2)·ke_ll | 0.95090 ± 0.00095 |" in sheet
     # The cogging run has no calibration, so its interval stays.
-    assert "| Cogging amplitude at that order | 0.024780 ± 0.000040 |" in sheet
+    assert (
+        "| Cogging amplitude at that order, as read | 0.024780 ± 0.000040 |"
+    ) in sheet
     table = sheet.split("## Cradle correction")[1].split("\n## ")[0]
     assert (
         "| Torque constant | 2026-12-01_140000_calibration | 1.0192 | 1.0190"

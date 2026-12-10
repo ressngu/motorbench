@@ -562,6 +562,8 @@ def fit_thermal(
 
     best = None
     for fast_s in (20.0, 60.0, 200.0):
+        # Starting points only: a fifth of the resistance from winding
+        # to housing, the rest to the air. The fit moves from them.
         r_wh, r_ha = 0.2 * r_total, 0.8 * r_total
         guess = np.array(
             [

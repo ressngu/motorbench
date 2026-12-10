@@ -259,8 +259,9 @@ class TorqueConstantTest(
     name = "torque_constant"
     title = "Torque constant"
     method = (
-        "Locked rotor, -5 to +5 A in 1 A steps, torque against current"
-        " (Lee et al. 2019, Sec. II-B-1)"
+        "Locked rotor at three angles 20° electrical apart, -5 to +5 A in"
+        " 1 A steps, torque against current (Lee et al. 2019, Sec. II-B-1;"
+        " decision 027)"
     )
     live_plot = LivePlot(
         x="current_a",

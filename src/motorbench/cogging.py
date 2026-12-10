@@ -426,7 +426,7 @@ class CoggingTest(
             ),
             DatasheetRow(
                 "cogging_amplitude_nm",
-                "Cogging amplitude at that order",
+                "Cogging amplitude at that order, as read",
                 summary["dominant_amplitude_nm"],
                 "N·m",
                 summary["dominant_ci95_nm"],

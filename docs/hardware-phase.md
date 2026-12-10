@@ -1,6 +1,6 @@
 # Hardware phase
 
-What motorbench needs before, and on, the first day with the rig (audit items COM-5 and RIG-3 to RIG-5). The tests, the safety layer and the window run on the rig unchanged once each device has an adapter; this page lists what is left, in the order to do it.
+What motorbench needs before, and on, the first day with the rig (audit items COM-5, RIG-3 to RIG-5, RT-6 and RT-10). The tests, the safety layer and the window run on the rig unchanged once each device has an adapter; this page lists what is left, in the order to do it.
 
 ## 1. Decide and buy
 
@@ -30,6 +30,8 @@ Each adapter implements its interface in `interfaces.py` and gets a contract tes
 1. **Timing (RT-5).** On the rig's computer, with the window open and a browser running: `uv run python scripts/measure_timing.py --seconds 600`. Decision 029's budget: 99.99% of 1 ms ticks within one period, none later than 0.5 s. If it isn't met, the 1 ms waveforms move to the hub.
 2. **The rig file.** Copy `rig_files/simulated.toml` and give the real arm, load cells and serial numbers, full scale, supply window and absorber limits, with `interlocks = true` and the 100 ms `reading_timeout_s` (decisions 031 and 032). Start the window with `--rig` and the file.
 3. **The motor file.** The BotWheel's ships with motorbench; another motor needs its own, with each published value's convention (decision 030).
+4. **Clocks (RT-6).** With the hub, the drives and the AD3 connected, align their time stamps to the hub's, as the rig plan says, and measure the offset left. It must be under one period, 1 ms; the rig checks catch only a stream more than 50 ms behind.
+5. **STOP (RT-10).** With the hub's heartbeat at 100 ms or less, time how long the drives take to turn off after STOP is pressed, and after the USB cable is pulled. Write both in `failure-modes.md`.
 
 ## 4. Rig day, in order
 

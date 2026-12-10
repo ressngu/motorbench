@@ -71,6 +71,7 @@ CURRENT_CONVENTION = "ODrive: q-axis current equals the peak phase current"
 """Recorded in every run, since Kt depends on the current convention."""
 
 STATE_COLUMNS = STATE_FIELDS
+"""The columns of ``drive_states.csv``: a drive reading's fields."""
 
 
 WRITE_QUEUE_EVENTS = 256

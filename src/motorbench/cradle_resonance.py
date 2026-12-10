@@ -432,6 +432,10 @@ def analyze_resonance(run: CradleResonanceRun) -> CradleResonanceResult:
     kept = coherence >= MIN_COHERENCE
     fk, hk = f[kept], np.abs(response[kept])
 
+    # Starting points: the gain of the lowest twentieth of the kept
+    # frequencies, the peak's frequency and a light damping ratio. The
+    # bounds keep the mode above the lowest kept frequency and within
+    # five times the band, with a damping ratio from 0.001 to 2.
     low = hk[: max(3, fk.size // 20)]
     guess = np.array(
         [math.log(float(np.median(low))), float(fk[np.argmax(hk)]), 0.1]
