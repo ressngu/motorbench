@@ -441,6 +441,9 @@ def analyze_drag(run: ShortedDragRun) -> ShortedDragResult:
     def model(_: object, damping: float, tau: float) -> NDArray[np.float64]:
         return drag_model(w, ratio, damping, tau, p)
 
+    # Starting points only: the damping of a line through the drag
+    # against speed, as at low speed, and a time constant of 2 ms, the
+    # BotWheel's L/R in round numbers. The fit moves from both.
     guess = (float(np.sum(d * w * ratio) / np.sum((w * ratio) ** 2)), 2e-3)
     params, cov = optimize.curve_fit(model, w, d, p0=guess)
     damping, tau = float(params[0]), abs(float(params[1]))

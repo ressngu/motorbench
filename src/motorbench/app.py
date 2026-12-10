@@ -114,7 +114,10 @@ STOP_STYLE = (
     f"QPushButton {{ background-color: {RED}; color: white; {LARGE_TEXT}"
     " font-weight: bold; padding: 12px; }"
 )
+"""STOP: white on red, large and bold, so it is found at once."""
+
 ERROR_STYLE = f"color: {RED};"
+"""A status line that reports a failure or a refusal."""
 
 type BenchFactory = Callable[[float | None, Configuration], Bench]
 """Makes a fresh bench for each run.

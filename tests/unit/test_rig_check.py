@@ -1,14 +1,17 @@
 """Unit tests for the rig checks (decision 025).
 
-Each check passes on the simulated bench, and each kind of fault the
-checks are for is built here as a device that gets one thing wrong:
-the check that should catch it fails, and the headline names it.
+Each check passes on the simulated bench. Each kind of fault the checks
+are for is built here as a device, a clock or a cradle that gets one
+thing wrong, and every one of the 23 checks has a fault of its own: the
+check that should catch it fails, and only that check (audit item
+TST-4).
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 import math
-from dataclasses import replace
+from collections.abc import Callable
+from dataclasses import fields, replace
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +19,10 @@ import pytest
 
 from motorbench.interfaces import (
     AngleSeries,
+    Clock,
+    DriveState,
+    MotorDrive,
+    PhaseMeasurement,
     ShaftEncoder,
     TorqueSensor,
     TorqueSeries,
@@ -33,48 +40,217 @@ from motorbench.safety import ABSORBER_LIMITS
 from motorbench.sim import DEFAULT_MEASUREMENT, SimBench
 
 
-class LateCradle(TorqueSensor):
-    """A cradle stamping its samples with a clock 0.2 s behind."""
+def late[S: (TorqueSeries, AngleSeries, VoltageSeries)](block: S) -> S:
+    """The block stamped by a clock 0.2 s behind the run's."""
+    return replace(block, t_s=block.t_s - 0.2)
 
-    def __init__(self, inner: TorqueSensor) -> None:
+
+def every_second[S: (TorqueSeries, AngleSeries, VoltageSeries)](
+    block: S,
+) -> S:
+    """Every second sample: 500 Hz where the tests assume 1 kHz."""
+    return replace(
+        block, **{f.name: getattr(block, f.name)[::2] for f in fields(block)}
+    )
+
+
+def last_half[S: (TorqueSeries, AngleSeries, VoltageSeries)](block: S) -> S:
+    """Half the block asked for, as from a buffer too short."""
+    half = block.t_s.size // 2
+    return replace(
+        block, **{f.name: getattr(block, f.name)[half:] for f in fields(block)}
+    )
+
+
+def reversed_angle(block: AngleSeries) -> AngleSeries:
+    """An encoder counting the other way."""
+    return replace(block, angle_rad=-block.angle_rad)
+
+
+def tenth_of_the_voltage(block: VoltageSeries) -> VoltageSeries:
+    """A probe set to 1:1 where it is 10:1."""
+    return replace(block, voltage_v=block.voltage_v / 10.0)
+
+
+class AlteredCradle(TorqueSensor):
+    """A cradle whose blocks are altered on their way to the check."""
+
+    def __init__(
+        self,
+        inner: TorqueSensor,
+        alter: Callable[[TorqueSeries], TorqueSeries] = lambda b: b,
+    ) -> None:
         self.inner = inner
+        self.alter = alter
 
     def tare(self) -> None:
         self.inner.tare()
 
     def read_block(self, duration_s: float) -> TorqueSeries:
-        block = self.inner.read_block(duration_s)
-        return TorqueSeries(block.t_s - 0.2, block.torque_nm)
+        return self.alter(self.inner.read_block(duration_s))
 
 
-class SlowCradle(LateCradle):
-    """A cradle that keeps every second sample: 500 Hz."""
+class UntaredCradle(AlteredCradle):
+    """A cradle whose taring does nothing, 0.1 N·m off at rest."""
+
+    def tare(self) -> None:
+        pass
 
     def read_block(self, duration_s: float) -> TorqueSeries:
         block = self.inner.read_block(duration_s)
-        return TorqueSeries(block.t_s[::2], block.torque_nm[::2])
+        return replace(block, torque_nm=block.torque_nm + 0.1)
 
 
-class ReversedEncoder(ShaftEncoder):
-    """A shaft encoder counting the other way."""
+class AlteredEncoder(ShaftEncoder):
+    """A shaft encoder whose blocks are altered on their way."""
 
-    def __init__(self, inner: ShaftEncoder) -> None:
+    def __init__(
+        self, inner: ShaftEncoder, alter: Callable[[AngleSeries], AngleSeries]
+    ) -> None:
         self.inner = inner
+        self.alter = alter
 
     def read_block(self, duration_s: float) -> AngleSeries:
-        block = self.inner.read_block(duration_s)
-        return AngleSeries(block.t_s, -block.angle_rad)
+        return self.alter(self.inner.read_block(duration_s))
 
 
-class TenTimesProbe(VoltageSensor):
-    """A voltage probe set to 1:1 where it is 10:1."""
+class AlteredProbe(VoltageSensor):
+    """A voltage probe whose blocks are altered on their way."""
 
-    def __init__(self, inner: VoltageSensor) -> None:
+    def __init__(
+        self,
+        inner: VoltageSensor,
+        alter: Callable[[VoltageSeries], VoltageSeries],
+    ) -> None:
         self.inner = inner
+        self.alter = alter
 
     def read_block(self, duration_s: float) -> VoltageSeries:
-        block = self.inner.read_block(duration_s)
-        return VoltageSeries(block.t_s, block.voltage_v / 10.0)
+        return self.alter(self.inner.read_block(duration_s))
+
+
+class PassedOnDrive(MotorDrive):
+    """A drive that passes everything on to another."""
+
+    def __init__(self, inner: MotorDrive) -> None:
+        self.inner = inner
+
+    def enable(self) -> None:
+        self.inner.enable()
+
+    def disable(self) -> None:
+        self.inner.disable()
+
+    def set_current(self, iq_a: float) -> None:
+        self.inner.set_current(iq_a)
+
+    def set_velocity(self, speed_rad_s: float) -> None:
+        self.inner.set_velocity(speed_rad_s)
+
+    def set_position(self, angle_rad: float) -> None:
+        self.inner.set_position(angle_rad)
+
+    def read_state(self) -> DriveState:
+        return self.inner.read_state()
+
+    def measure_phase(self, current_a: float) -> PhaseMeasurement:
+        return self.inner.measure_phase(current_a)
+
+
+class LateDrive(PassedOnDrive):
+    """A drive stamping its readings with a clock 0.2 s behind."""
+
+    def read_state(self) -> DriveState:
+        state = self.inner.read_state()
+        return replace(state, t_s=state.t_s - 0.2)
+
+
+class HalfCurrentDrive(PassedOnDrive):
+    """A drive holding half the current it is asked for."""
+
+    def set_current(self, iq_a: float) -> None:
+        self.inner.set_current(iq_a / 2.0)
+
+
+class TurnsDrive(PassedOnDrive):
+    """A drive reporting its speed in turns a second, not rad/s."""
+
+    def read_state(self) -> DriveState:
+        state = self.inner.read_state()
+        return replace(state, speed_rad_s=state.speed_rad_s / (2.0 * np.pi))
+
+
+class SlowAbsorber(PassedOnDrive):
+    """An absorber turning at 80% of the speed it is asked for."""
+
+    def set_velocity(self, speed_rad_s: float) -> None:
+        self.inner.set_velocity(0.8 * speed_rad_s)
+
+
+class OversleepingClock(Clock):
+    """A clock whose waits run 20% long, as a busy computer's can."""
+
+    def __init__(self, inner: Clock) -> None:
+        super().__init__()
+        self.inner = inner
+
+    @property
+    def real_time(self) -> bool:
+        return self.inner.real_time
+
+    def now_s(self) -> float:
+        return self.inner.now_s()
+
+    def wait(self, duration_s: float) -> None:
+        self.inner.wait(1.2 * duration_s)
+
+
+type Fault = Callable[[Rig], Rig]
+
+
+def cradle(alter: Callable[[TorqueSeries], TorqueSeries]) -> Fault:
+    """Return a fault that alters the cradle's blocks."""
+    return lambda rig: replace(rig, torque=AlteredCradle(rig.torque, alter))
+
+
+def encoder(alter: Callable[[AngleSeries], AngleSeries]) -> Fault:
+    """Return a fault that alters the shaft encoder's blocks."""
+
+    def fault(rig: Rig) -> Rig:
+        assert rig.encoder is not None
+        return replace(rig, encoder=AlteredEncoder(rig.encoder, alter))
+
+    return fault
+
+
+def probe(alter: Callable[[VoltageSeries], VoltageSeries]) -> Fault:
+    """Return a fault that alters the voltage probe's blocks."""
+
+    def fault(rig: Rig) -> Rig:
+        assert rig.voltage is not None
+        return replace(rig, voltage=AlteredProbe(rig.voltage, alter))
+
+    return fault
+
+
+def motor_drive(drive_type: type[PassedOnDrive]) -> Fault:
+    """Return a fault that puts a faulty drive in the motor's place."""
+    return lambda rig: replace(rig, drive=drive_type(rig.drive))
+
+
+def absorber(drive_type: type[PassedOnDrive]) -> Fault:
+    """Return a fault that puts a faulty drive in the absorber's."""
+
+    def fault(rig: Rig) -> Rig:
+        assert rig.absorber is not None
+        return replace(rig, absorber=drive_type(rig.absorber))
+
+    return fault
+
+
+def oversleeping(rig: Rig) -> Rig:
+    """Put a clock whose waits run long in the rig's."""
+    return replace(rig, clock=OversleepingClock(rig.clock))
 
 
 def locked_rig(torque_gain: float = 1.0) -> Rig:
@@ -84,6 +260,74 @@ def locked_rig(torque_gain: float = 1.0) -> Rig:
 
 def driven_rig() -> Rig:
     return SimBench(configuration=Configuration.DRIVEN, seed=1).rig()
+
+
+TORQUE_PER_AMP = {"torque_per_amp_pos_nm_a", "torque_per_amp_neg_nm_a"}
+
+LOCKED_FAULTS: dict[str, tuple[Fault, set[str]]] = {
+    "a clock whose waits run long": (oversleeping, {"clock_wait_s"}),
+    "a drive on another clock": (motor_drive(LateDrive), {"drive_lag_s"}),
+    "a cradle on another clock": (cradle(late), {"cradle_lag_s"}),
+    "a cradle at 500 Hz": (cradle(every_second), {"cradle_rate_hz"}),
+    "a cradle giving half its block": (
+        cradle(last_half),
+        {"cradle_span_s"},
+    ),
+    "a cradle never tared": (
+        lambda rig: replace(rig, torque=UntaredCradle(rig.torque)),
+        {"cradle_zero_nm"},
+    ),
+    "a drive holding half the current": (
+        motor_drive(HalfCurrentDrive),
+        {"drive_current_pos_a", "drive_current_neg_a"},
+    ),
+    # Load cells wired the other way, and the 150 mm arm entered as
+    # 50 mm, which reads three times the torque.
+    "a reversed cradle": (lambda _: locked_rig(-1.0), TORQUE_PER_AMP),
+    "a cradle with the wrong arm": (lambda _: locked_rig(3.0), TORQUE_PER_AMP),
+}
+"""Each fault the locked check is for, and the checks it should fail."""
+
+DRIVEN_FAULTS: dict[str, tuple[Fault, set[str]]] = {
+    "a clock whose waits run long": (oversleeping, {"clock_wait_s"}),
+    "a motor's drive on another clock": (
+        motor_drive(LateDrive),
+        {"drive_lag_s"},
+    ),
+    "an absorber on another clock": (
+        absorber(LateDrive),
+        {"absorber_lag_s"},
+    ),
+    "an absorber slower than asked": (
+        absorber(SlowAbsorber),
+        {"absorber_speed_rad_s"},
+    ),
+    "a motor's drive reading turns": (
+        motor_drive(TurnsDrive),
+        {"motor_speed_rad_s"},
+    ),
+    "a reversed encoder": (
+        encoder(reversed_angle),
+        {"encoder_speed_rad_s"},
+    ),
+    "an encoder on another clock": (encoder(late), {"encoder_lag_s"}),
+    "an encoder at 500 Hz": (encoder(every_second), {"encoder_rate_hz"}),
+    "an encoder giving half its block": (
+        encoder(last_half),
+        {"encoder_span_s"},
+    ),
+    "a probe ratio set wrong": (
+        probe(tenth_of_the_voltage),
+        {"voltage_amplitude_v"},
+    ),
+    "a probe on another clock": (probe(late), {"voltage_lag_s"}),
+    "a probe at 500 Hz": (probe(every_second), {"voltage_rate_hz"}),
+    "a probe giving half its block": (
+        probe(last_half),
+        {"voltage_span_s"},
+    ),
+}
+"""Each fault the driven check is for, and the checks it should fail."""
 
 
 def failed_keys(result: RigCheckResult) -> set[str]:
@@ -124,40 +368,32 @@ def test_a_reversed_cradle_fails_the_torque_sign() -> None:
     assert not LockedRigCheck().passed(result)  # the window shows it red
 
 
-def test_a_cradle_off_by_a_wrong_arm_fails_its_scale() -> None:
-    # The 150 mm arm entered as 50 mm reads three times the torque.
-    result = LockedRigCheck().run(locked_rig(torque_gain=3.0))
-    assert failed_keys(result) == {
-        "torque_per_amp_pos_nm_a",
-        "torque_per_amp_neg_nm_a",
-    }
+@pytest.mark.parametrize(
+    ("fault", "fails"), LOCKED_FAULTS.values(), ids=list(LOCKED_FAULTS)
+)
+def test_each_fault_fails_its_locked_check(
+    fault: Fault, fails: set[str]
+) -> None:
+    assert failed_keys(LockedRigCheck().run(fault(locked_rig()))) == fails
 
 
-def test_a_cradle_on_another_clock_or_too_slow_is_caught() -> None:
-    rig = locked_rig()
-    late = LockedRigCheck().run(replace(rig, torque=LateCradle(rig.torque)))
-    assert failed_keys(late) == {"cradle_lag_s"}
-    rig = locked_rig()
-    slow = LockedRigCheck().run(replace(rig, torque=SlowCradle(rig.torque)))
-    assert failed_keys(slow) == {"cradle_rate_hz"}
+@pytest.mark.parametrize(
+    ("fault", "fails"), DRIVEN_FAULTS.values(), ids=list(DRIVEN_FAULTS)
+)
+def test_each_fault_fails_its_driven_check(
+    fault: Fault, fails: set[str]
+) -> None:
+    assert failed_keys(DrivenRigCheck().run(fault(driven_rig()))) == fails
 
 
-def test_a_reversed_encoder_fails_the_speed_sign() -> None:
-    rig = driven_rig()
-    assert rig.encoder is not None
-    result = DrivenRigCheck().run(
-        replace(rig, encoder=ReversedEncoder(rig.encoder))
-    )
-    assert failed_keys(result) == {"encoder_speed_rad_s"}
-
-
-def test_a_probe_ratio_set_wrong_fails_the_voltage() -> None:
-    rig = driven_rig()
-    assert rig.voltage is not None
-    result = DrivenRigCheck().run(
-        replace(rig, voltage=TenTimesProbe(rig.voltage))
-    )
-    assert failed_keys(result) == {"voltage_amplitude_v"}
+def test_every_check_has_a_fault_of_its_own() -> None:
+    for test, rig, faults in (
+        (LockedRigCheck(), locked_rig(), LOCKED_FAULTS),
+        (DrivenRigCheck(), driven_rig(), DRIVEN_FAULTS),
+    ):
+        checks = {check.key for check in test.run(rig).checks}
+        caught = set().union(*(fails for _, fails in faults.values()))
+        assert caught == checks
 
 
 def test_the_driven_check_keeps_the_shaft_slow() -> None:

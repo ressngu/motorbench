@@ -181,7 +181,15 @@ RESISTANCE_REF_C = 25.0
 
 @dataclass(frozen=True)
 class MeasurementParams:
-    """Noise, offset and buffer settings of the simulated sensors."""
+    """Noise, offset and buffer settings of the simulated sensors.
+
+    Each noise is the standard deviation of a sample's Gaussian noise.
+    The noises and the cradle's offset are assumed, not taken from the
+    planned parts' data sheets (audit SIM-3): they give the intervals
+    scatter to cover. The voltage's 0.05 V, for one, is about 15 of the
+    AD3's 3.36 mV steps on its ±25 V range. On the rig, each sensor's
+    noise is whatever it reads.
+    """
 
     current_noise_a: float = 0.02
     torque_noise_nm: float = 0.005
@@ -886,9 +894,11 @@ class SimMotorDrive(MotorDrive):
     def _speed_loop_a(self, dt_s: float, low_a: float, high_a: float) -> float:
         """Return the current command from the PI speed loop.
 
-        The integral only grows while the output is within the current
-        the drive can hold, so it can't wind up (Lecture 17's
-        integrator windup).
+        The integral is backward Euler, and only grows while the output
+        is within the current the drive can hold, so it can't wind up.
+        Lecture 20 (slide 28) stops windup in a PI written as increments
+        by storing the saturated output; holding the integral is the
+        same idea for a PI written with its integral.
         """
         error = self._speed_cmd_rad_s - self._motor.speed_rad_s
         integral = self._integral_rad + error * dt_s

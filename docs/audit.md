@@ -77,6 +77,8 @@ The run folders and datasheet of this baseline are the reference for every later
 | F28 | UNC, RIG | S4 | P2 | Open | The drive's angle reading, 3200 counts a turn on the simulated BotWheel, is most of Kt's interval: ±0.00080 N·m/A, where the slopes alone give ±0.00012. A finer angle reading in the locked setup, such as the rig's 14-bit shaft encoder (decision 008), would cut that part about fivefold |
 | F33 | PER | S4 | P2 | Accepted: the price of decision 029's ticks (PER-1) | Since v0.21.0 the speed loop does 3.5% more work on the simulator, counted in instructions: 2.6% from PR 9, mostly in the ticker that times each 1 ms tick, and 0.9% from PRs 10 to 12. The writer thread also switches threads about 5,000 times in a speed-loop run. Wall times on the cloud machine scatter by up to 15% from run to run, so decision 029's 33.6 s before and 34.5 s after could not show it |
 | F34 | RT, RIG | S2 | P1 | Documented: decide with the absorber's drive, before the rig in January; the options are in `timing.md` (Bus load) and `hardware-phase.md` | Decision 014 commands and reads the absorber every 1 ms, but the rig plan's absorber drive talks Modbus RTU, whose guide asks for 1.75 ms of silence after every frame above 19,200 baud: a command and a reading take more than 3.5 ms. The loaded loop tests and the disturbance test can't keep their 1 ms period on that link |
+| F35 | PER | S3 | P2 | Open | Each drive reading is kept as a Python object of about 0.32 kB until the analysis. At the defaults the longest test peaks at 529 MB, but the settings allow a loaded speed loop of 112 minutes, which would need about 4.5 GB. Readings kept in arrays, seven floats in 56 bytes, would need about a sixth; until then, a run at long settings needs a computer with the memory to spare (PER-2) |
+| F36 | GUI | S4 | P2 | Open | Red error text has 5.6:1 contrast on white and 4.9:1 on Windows' light grey, above the 4.5:1 WCAG 2.2 asks of text (1.4.3), but about 3:1 on a dark theme's grey. No one red passes on both, so the window would have to pick it from its palette (GUI-4) |
 
 ## Results by item
 
@@ -157,7 +159,7 @@ Each test's method, read against the sources the audit plan names for it and aga
 | Cradle calibration | EURAMET cg-14 v.01, 4.4.1, 4.4.2 and 4.4.6.7 (checked); Weidinger and Foyer 2019 (exists) | Preloads, rising and falling steps, both directions; W's terms, resolution among them | Temperature drift between calibration and use |
 | Cradle resonance | Bendat and Piersol 2010, Ch. 6 (checked, contents); Welch 1967 (checked) | H1 and coherence from averaged segments; the flat band read off them | The ripple at the lock angle, on the gain (decision 027) |
 | Current step | Torres et al. 2026, 4.2, LR-1 (checked) | Bandwidth as 0.35 / t_r, a first-order rule, stated so; rise time from crossings interpolated between samples; the torque per amp at each level and its ratio to the smallest | The probe's gain and bandwidth (COM-5) |
-| Rig checks | Decision 025 | Each band's reason is in the decision. Unit tests inject five faults, a reversed cradle, a wrong arm, another clock, a reversed encoder and a wrong probe ratio, and each is caught by its check | The other 18 of the 23 checks have no injected fault of their own (TST-4) |
+| Rig checks | Decision 025 | Each band's reason is in the decision. Unit tests inject a fault for each of the 23 checks, and each fault fails its own check and no other (TST-4) | – |
 
 Every row is signed off for what the simulator can show. What is left open is either a finding or waits for the rig.
 
@@ -325,14 +327,14 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 474 in 32 files | Each module alone, with test doubles |
+| Unit | 473 in 32 files | Each module alone, with test doubles |
 | Window | 24 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 10 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table |
-| Architecture | 6 in `test_architecture.py` | The dependency rules (DES-1) |
+| Architecture | 7 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
 | Scripts | 3 in `test_scripts.py` | The scripts run as documented |
 | Software in the loop | 70 in 18 files | Each test's analysis on the simulator against the model |
 
-Counted on 2026-12-09, after PR 15: 587 test functions; with parameters, pytest collects 839 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-09, after PR 16: 587 test functions; with parameters, pytest collects 859 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 22 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI for v0.18.0 is 98% overall (5,038 statements, 750 branches). Three modules are under 95%:
 
@@ -360,9 +362,30 @@ PR 5 also tests the three motor-file errors `motors.py` didn't reach. Two lines 
 
 Each step updates the drives before the shaft, so their coupling lags one step. Against Lecture 20's ω·T of 0.2 to 0.6, every loop here is sampled finely. F11, the hold's phase, is settled: the hold is in the loop. F14, aliasing, stays open.
 
+### SIM-2 to SIM-4: the speed PI, the sensors and independence
+
+**SIM-2.** The simulated drive's speed PI integrates by backward Euler and holds its integral while its output would pass the current the drive can hold. Lecture 20 (slide 28) stops windup the same way in a PI written as increments, by storing the saturated output; the docstring now cites that slide. Every test at its defaults was counted step by step: of 3,534,662 speed-loop steps in the eleven tests that use the loop, motor's or absorber's, none reached the limit. The loop tests' linear analysis holds, and the anti-windup never acts in them.
+
+**SIM-3.** Every sensor is sampled at 1 kHz with no anti-aliasing filter (F14, F25). The noises, each a standard deviation per sample, are assumed, and `MeasurementParams` now says so: none came from the planned parts' data sheets. They set how much the results scatter, which the intervals must cover, not where the results centre. The voltage's 0.05 V is about 15 of the AD3's 3.36 mV steps on its ±25 V range; the thermistor's was already marked assumed (decision 011).
+
+**SIM-4.** No module but the window imports the simulator, and the simulator imports only the device interfaces and the procedure: `test_only_the_window_chooses_the_simulator` and `test_the_simulator_builds_only_on_the_device_contracts` (DES-1). Copper's coefficient is defined twice on purpose, in `winding.py` for the analyses and in `sim.py` for the model, so the two can't agree by construction.
+
 ### PER-1: run time
 
 All 18 tests at their defaults, then the datasheet, took 2 min 4 s on 2026-12-09, against 2 min 2 s at the baseline. On the shared cloud machine, though, the same run's wall time varied by up to 15% within an hour, too much to see a few percent. Valgrind's cachegrind counts the instructions a run executes, which doesn't vary from run to run. The speed loop at its defaults, seed 1, took 60.88 billion instructions on v0.21.0, 62.32 billion on v0.22.0 and 62.81 billion on v0.25.0, about 6.1 billion of each in starting Python and importing. In a shortened speed loop, plain waits in place of the ticker took away 45 of the 75 million instructions that PR 9 added. F33 records the 3.5% and accepts it. Later changes are compared by instruction count.
+
+### PER-2: memory
+
+Peak memory of the process running each test, from `scripts/run_every_test.py` on the cloud machine:
+
+| Run | Drive readings held | Peak memory |
+| --- | --- | --- |
+| Current step, the shortest | – | 144 MB |
+| Thermal | – | 164 MB |
+| Speed loop | 312,565 | 246 MB |
+| Speed loop under load, the longest | 1,245,130 (motor and absorber) | 529 MB |
+
+Each reading held costs about 0.32 kB, since it is a Python object until the analysis. The settings bound the memory: at their longest, 10 trials of 50 frequencies from 0.1 Hz with 20 s holds and a 120 s load, the loaded speed loop would run 112 minutes and need about 4.5 GB (F35).
 
 ### TST-3: mutation spot checks
 
@@ -385,6 +408,45 @@ Twelve deliberate errors, each put alone into a copy of the code, with the modul
 
 The survivor changed the size of Kt's interval but not its value. The only test of the angle terms used a ripple with no sine part, for which the flipped sign leaves every term's size the same. The new test uses both parts at uneven angles, and checks each angle's term against how far Kt moves when that angle moves.
 
+### TST-4: fault injection
+
+`failure-modes.md` gives every safety trip, a NaN reading, a silent drive or hub, and a refused setting a test of its own (SAF-1), and STOP is tested in every test (SAF-6). The rig checks had five kinds of fault for their 23 checks (RES-5). Each check now has a fault of its own, built as a clock, drive or sensor that gets one thing wrong:
+
+| Check | Fault |
+| --- | --- |
+| The clock over a 0.5 s wait | A clock whose waits run 20% long |
+| Each drive's and stream's newest reading against the clock | That device stamped by a clock 0.2 s behind |
+| Each stream's sample rate, and its block's span | Every second sample (500 Hz); half the block asked for |
+| The cradle at rest | A cradle never tared, 0.1 N·m off |
+| The drive's current against its command | A drive holding half the current asked |
+| The cradle's torque per amp | A reversed cradle; the 150 mm arm entered as 50 mm |
+| The absorber's speed against its command | An absorber at 80% of the speed asked |
+| The motor's drive's speed against the absorber's | A drive reading turns a second, not rad/s |
+| The encoder's speed against the absorber's | An encoder counting the other way |
+| The voltage's amplitude against ke times speed | A probe set to 1:1 where it is 10:1 |
+
+Each fault fails its own check and no other, and `test_every_check_has_a_fault_of_its_own` checks that the faults cover every check.
+
+### DES-5: constants and literals
+
+Every module-level constant has a docstring or a comment just above it, and `test_every_constant_says_what_it_is_or_where_it_comes_from` keeps it so; two styles in the window and the run folder's state columns had neither. Bare numbers inside the analyses were read one by one: 196 in 16 modules. Most are plots' sizes and styles, unit conversions (20·log₁₀, 180°, 360°, three-phase power's 1.5) or standard definitions (a rise from 10% to 90%, Student's t at 0.975); the bands are argued in their docstrings or decisions. Three fits' starting points had no reason given: the thermal model's split of its resistance, the shorted drag's 2 ms time constant, and the cradle mode's start and bounds. Each now has a comment.
+
+### DES-7: types
+
+mypy in strict mode passes on the package, the tests and the scripts. The package has no `type: ignore`; the tests have six, each where a test passes a wrong type on purpose or `pytest.approx` stands in for a float.
+
+### RT-9: delay in the loop tests' phase
+
+Done with F11 in PR 8. The 1 ms hold is inside the loop, so the margins include it. A delay outside the loop is taken out before the margins by each loop test's "Delay outside the loop" setting, and decision 012's note gives the margins both ways.
+
+### GUI-4: contrast and keyboard STOP
+
+Esc presses STOP, tested in `test_app.py`. The data's blue has 4.8:1 contrast on white and 3.5:1 on dark grey, above the 3:1 WCAG 2.2 asks of graphics (decision 004), and STOP's white on red has 5.6:1. Red error text passes on a light theme but not on a dark one (F36).
+
+### RIG-6: data volume
+
+Every test at its defaults wrote 420 MB of run folders in all. The loaded speed loop wrote the most, 129 MB for 1.25 million drive readings, about 100 bytes a row; at its longest settings it would write about 1.4 GB. The torque constant wrote 44 MB, the cogging test 21 MB and the thermal test 1.6 MB. The datasheet reads only each run's `run.json` and `summary.json`, so its time doesn't grow with the readings. The AD3's bursts add to the back-EMF's and the current step's folders on the rig; measure them there.
+
 ### RT-7: bus load
 
 `timing.md` counts the frames. The motor's drive at 1 ms fills 36 to 43% of a 1 Mbit/s CAN bus, inside Lecture 21's 50 to 70%; a second ODrive would need its own bus. The absorber is on Modbus RTU, which can't carry a command and a reading every 1 ms: F34.
@@ -392,6 +454,20 @@ The survivor changed the size of Kt's interval but not its value. The only test 
 ### DOC-6: the report's evidence map
 
 Updated to v0.25.0 on 2026-12-09, outside the repository, with the report: for each part, what it can claim, the evidence and where it lives, its figures, and the numbers it quotes with their sources. The numbers come from `scripts/run_every_test.py`, which now runs each test with the BotWheel's motor file and the simulated rig's file, as the window does, so each `run.json` names both (DAT-4). The results are the same as before.
+
+## Left open at v1.0.0
+
+The audit plan's items without a result above, with what is left and when.
+
+| Item | Pri. | Left | When |
+| --- | --- | --- | --- |
+| DES-2 | P1 | `sim.py` (1,472 lines), `loop_response.py` (1,309) and `rig_check.py` (697) are not split. Each has one subject, and a split now would move code the report cites | After the report |
+| RES-4 | P1 | Each decision argues its own departures from its sources, such as decision 012's ±5° sines from 0.5 to 100 Hz and decision 014's load capped at the absorber's 2.39 N·m. The one list is the report's | The report |
+| SIM-5 | P2 | A simulated motor built from any motor file (F10) | Later |
+| RT-6, RT-10 | P1 rig | The clocks' residual offset, and STOP's time from the button to the drives off (`hardware-phase.md`) | January |
+| MOT-4 | P1 | Motor files take a gear ratio of 1 only (F7), so a geared motor such as the RobStride 01 is refused rather than described wrongly | With a geared motor |
+| PER-3 | P1 | The window's work per tick at the end of the longest run | On Windows, before the rig |
+| GUI-2, TST-2, DOC-2 | P0 | The walk-through and screenshots on Windows, and ten passing runs in a row on Ubuntu and Windows | Before v1.0.0 |
 
 ## Log
 
@@ -410,5 +486,6 @@ Updated to v0.25.0 on 2026-12-09, outside the repository, with the report: for e
 - 2026-12-09, PR 13: PER-1, TST-3, RT-7 and DOC-6 done; COM-3 and TST-1 brought up to date; F33 and F34 found, F33 accepted.
 - 2026-12-09, PR 14: DAT-2 and GUI-3 done; F21 fixed. The merge script took an old pull request with the same branch name, #10 of Nov 28, for this one: it skipped PR 14 and tagged #10's commit as v0.26.0. That tag and its release were deleted, and PR 14 merged after PR 15, as v0.28.0.
 - 2026-12-09, PR 15: COM-5, RIG-4 and RIG-5 done; F19 fixed (v0.27.0).
+- 2026-12-09, PR 16: SIM-2 to SIM-4, PER-2, TST-4, DES-5, DES-7, RT-9, GUI-4 and RIG-6 done; F35 and F36 found; the items left open listed (v0.29.0).
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
