@@ -7,6 +7,7 @@ classes, so a procedure runs unchanged on any of them.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import math
 import threading
 from abc import ABC, abstractmethod
 from array import array
@@ -474,6 +475,32 @@ class ShortPhases:
         )
 
 
+DEGREES_PER_TURN = 360.0
+"""One turn of the shaft, in degrees."""
+
+
+def turn_and_angle(angle_deg: float, decimals: int = 2) -> tuple[int, float]:
+    """Split a shaft angle into whole turns and the angle within one.
+
+    A drive counts its position across turns: ODrive's ``pos_estimate``
+    is in turns from where the drive started. A multi-turn encoder gives
+    the same position as a count of revolutions and an angle within one,
+    and the window shows the shaft's angle that way (decision 004).
+    Turns are counted down from zero, so -1° is 359° of turn -1, and an
+    angle that would show as 360 at ``decimals`` places is 0° of the
+    next turn.
+
+    Args:
+        angle_deg: The angle, counted across turns.
+        decimals: The places the angle is shown to.
+    """
+    turn = math.floor(angle_deg / DEGREES_PER_TURN)
+    within = angle_deg - DEGREES_PER_TURN * turn
+    if round(within, decimals) >= DEGREES_PER_TURN:
+        return turn + 1, 0.0
+    return turn, within
+
+
 @dataclass(frozen=True)
 class RelockRotor:
     """Unlock the rotor, turn it to an angle and lock it (decision 027).
@@ -489,11 +516,16 @@ class RelockRotor:
 
     @property
     def instruction(self) -> str:
-        """The step in the operator's words."""
+        """The step in the operator's words.
+
+        The angle is given as the Angle reading shows it: within its
+        turn, with the turn named when it is not the first.
+        """
+        turn, within = turn_and_angle(self.angle_deg)
+        where = f"{within:.2f}°" + (f" (turn {turn})" if turn else "")
         return (
-            f"Unlock the rotor, turn it {self.turn_deg:+.2f}° to"
-            f" {self.angle_deg:.2f}° on the Angle reading, lock it again,"
-            " then press Continue."
+            f"Unlock the rotor, turn it {self.turn_deg:+.2f}° to {where} on"
+            " the Angle reading, lock it again, then press Continue."
         )
 
 

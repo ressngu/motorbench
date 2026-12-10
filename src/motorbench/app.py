@@ -66,6 +66,7 @@ from PySide6.QtWidgets import (
 )
 
 from motorbench.controller import (
+    ANGLE_FIELD,
     DEFAULT_TEST,
     READINGS,
     TEST_GROUPS,
@@ -75,6 +76,7 @@ from motorbench.controller import (
     Finished,
     RunController,
     Stopped,
+    angle_name,
     display_value,
     progress_text,
     reading_for,
@@ -377,10 +379,12 @@ class MainWindow(QMainWindow):
         readings = QGroupBox("Live readings")
         tiles = QGridLayout(readings)
         self.readout_values: dict[str, QLabel] = {}
+        self.readout_names: dict[str, QLabel] = {}
         for column, name in enumerate(READOUT_NAMES):
             value = QLabel(NO_READING)
             value.setStyleSheet(LARGE_TEXT)
-            tiles.addWidget(QLabel(name), 0, column)
+            self.readout_names[name] = QLabel(name)
+            tiles.addWidget(self.readout_names[name], 0, column)
             tiles.addWidget(value, 1, column)
             tiles.setColumnStretch(column, 1)  # equal widths
             self.readout_values[name] = value
@@ -712,6 +716,8 @@ class MainWindow(QMainWindow):
             return False
         for name, text in readout(state).items():
             self.readout_values[name].setText(text)
+        angle = reading_for(ANGLE_FIELD).name
+        self.readout_names[angle].setText(angle_name(state))
         return self._trace.add_preview(
             state.t_s, display_value(state, self._trace_reading)
         )

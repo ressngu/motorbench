@@ -564,6 +564,7 @@ def test_the_kt_test_asks_for_each_new_lock_angle(
         " lock it again, then press Continue.",
     ]
     assert window.readout_values["Angle"].text() == "2.70°"
+    assert window.readout_names["Angle"].text() == "Angle, turn 0"
     assert "over 3 rotor angles" in window.status.text()
     assert window.progress.format() == "33 of 33 trials"
 

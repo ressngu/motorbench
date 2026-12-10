@@ -47,7 +47,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 | Test | The rig's setup, numbered in the order a new rig is commissioned, with a line on how to set the rig up; then that setup's tests, with one line on the chosen test's method and the paper it comes from. "?" opens the guide at the chosen test |
 | Settings | The test's settings, each with its limits beside its name; they scroll if there are more than fit |
 | Run | The simulation speed, Start, Continue, STOP, the last run's folder and the datasheet |
-| Live readings | The motor drive's latest current, speed, bus voltage, temperature and shaft angle; "Signals…" opens the Signals view |
+| Live readings | The motor drive's latest current, speed, bus voltage, temperature and shaft angle. The angle is shown within its turn, 0 to 360°, and the tile's name gives the turn, such as "Angle, turn 52", as a multi-turn encoder reports it. "Signals…" opens the Signals view |
 | Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale. The rig checks and the cradle resonance have no trials, so the box is greyed and says where their result goes |
 | Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, the efficiency map, the cradle resonance and the current-loop step, motor temperature for the thermal, phase and calibration tests, and shaft speed for the others |
 | Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows how far the test is, in trials, minutes or points (a step or a frequency), and the time left |

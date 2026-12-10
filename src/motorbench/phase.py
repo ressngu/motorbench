@@ -269,32 +269,53 @@ def plot_phase(result: PhaseResult, path: Path) -> None:
     measured = np.array([t.resistance_ohm for t in result.trials])
     fig = Figure(figsize=(6.4, 7.2), layout="constrained")
     top, bottom = fig.subplots(2, 1)
-    top.plot(temps, measured, "o", color="C0", label="Measured")
     span = np.linspace(REFERENCE_C, max(temps.max(), REFERENCE_C + 1.0), 50)
+    copper = 1.0 + COPPER_COEFF_PER_K * (span - REFERENCE_C)
+    top.fill_between(
+        span,
+        (result.resistance_ohm - result.resistance_ci95_ohm) * copper,
+        (result.resistance_ohm + result.resistance_ci95_ohm) * copper,
+        color="C1",
+        alpha=0.2,
+        lw=0,
+        label="95% interval",
+    )
     top.plot(
         span,
-        result.resistance_ohm
-        * (1.0 + COPPER_COEFF_PER_K * (span - REFERENCE_C)),
+        result.resistance_ohm * copper,
         color="C1",
         lw=1.2,
         label="Copper's coefficient, from the 25 °C mean",
     )
+    top.plot(temps, measured, "o", color="C0", label="Measured")
     top.set_xlabel("Winding temperature [°C]")
     top.set_ylabel("Phase resistance [Ω]")
     top.set_title(f"R = {resistance_text(result)} Ω at 25 °C (95%)")
     top.legend()
     top.grid(alpha=0.3)
     numbers = np.arange(1, len(result.trials) + 1)
+    mean_mh = result.inductance_h * 1e3
+    half_mh = result.inductance_ci95_h * 1e3
+    bottom.axhspan(
+        mean_mh - half_mh,
+        mean_mh + half_mh,
+        color="C1",
+        alpha=0.2,
+        lw=0,
+        label="95% interval",
+    )
+    bottom.axhline(mean_mh, color="C1", lw=1.2, label="Mean")
     bottom.plot(
         numbers,
         [t.inductance_h * 1e3 for t in result.trials],
         "o",
         color="C0",
+        label="Measured",
     )
-    bottom.axhline(result.inductance_h * 1e3, color="C1", lw=1.2)
     bottom.set_xlabel("Trial")
     bottom.set_ylabel("Phase inductance [mH]")
     bottom.set_xticks(numbers)
     bottom.set_title(f"L = {inductance_text(result)} mH (95%)")
+    bottom.legend()
     bottom.grid(alpha=0.3)
     fig.savefig(path, dpi=150)

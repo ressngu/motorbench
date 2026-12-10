@@ -553,11 +553,7 @@ def without_ripple(
             (w * u, dof) for w, (u, dof) in zip(mean, slope_u, strict=True)
         ]
         return float(mean @ kts), combined_u95(terms), math.nan, math.nan
-    six_e = np.radians([6.0 * f.electrical_deg for f in fits])
-    design = np.column_stack(
-        [np.ones_like(six_e), np.cos(six_e), np.sin(six_e)]
-    )
-    weights = np.linalg.pinv(design)
+    six_e, weights = ripple_weights(fits)
     kt, a, b = (float(x) for x in weights @ kts)
     gradient = 6.0 * (b * np.cos(six_e) - a * np.sin(six_e))  # per radian
     angle_u = np.abs(gradient) * math.radians(angle_u_deg)
@@ -579,6 +575,21 @@ def without_ripple(
         100.0 * amplitude / kt,
         100.0 * u95(amplitude_weights) / kt,
     )
+
+
+def ripple_weights(
+    fits: Sequence[AngleFit],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return six times each electrical angle, and the ripple's weights.
+
+    The weights give Kt, a and b of Kt(e) = Kt + a cos 6e + b sin 6e
+    from the angles' slopes, by least squares (decision 027).
+    """
+    six_e = np.radians([6.0 * f.electrical_deg for f in fits])
+    design = np.column_stack(
+        [np.ones_like(six_e), np.cos(six_e), np.sin(six_e)]
+    )
+    return six_e, np.linalg.pinv(design)
 
 
 def fit_torque_constant(
@@ -657,7 +668,10 @@ def plot_torque_constant(result: TorqueConstantResult, path: Path) -> None:
 
 
 def plot_angles(result: TorqueConstantResult, ax: Axes) -> None:
-    """Plot each lock angle's Kt, with the Kt reported as a band."""
+    """Plot each lock angle's Kt and the ripple fitted through them.
+
+    The Kt reported is drawn as a line, with a band of its 95% interval.
+    """
     kt = result.kt_nm_a
     ax.axhspan(
         kt - result.kt_ci95_nm_a,
@@ -667,6 +681,20 @@ def plot_angles(result: TorqueConstantResult, ax: Axes) -> None:
         label="Kt reported, 95%",
     )
     ax.axhline(kt, color="C1")
+    if len(result.angles) >= 3:
+        _, weights = ripple_weights(result.angles)
+        mean, a, b = weights @ np.array([f.kt_nm_a for f in result.angles])
+        angles = [fit.electrical_deg for fit in result.angles]
+        e = np.linspace(min(angles) - 5.0, max(angles) + 5.0, 200)
+        six_e = np.radians(6.0 * e)
+        ax.plot(
+            e,
+            mean + a * np.cos(six_e) + b * np.sin(six_e),
+            color="C0",
+            lw=1.0,
+            alpha=0.6,
+            label="Fitted ripple, 6th harmonic",
+        )
     ax.errorbar(
         [fit.electrical_deg for fit in result.angles],
         [fit.kt_nm_a for fit in result.angles],

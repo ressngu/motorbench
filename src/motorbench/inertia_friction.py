@@ -457,7 +457,7 @@ def plot_inertia_friction(result: InertiaFrictionResult, path: Path) -> None:
             lw=1.2,
             label=(
                 f"Coulomb {r.coulomb_nm:.4f} N·m,"
-                f" viscous {r.viscous_nm_s_rad:.5f} N·m·s/rad"
+                f"\nviscous {r.viscous_nm_s_rad:.5f} N·m·s/rad"
                 if sign > 0
                 else None
             ),
@@ -466,6 +466,7 @@ def plot_inertia_friction(result: InertiaFrictionResult, path: Path) -> None:
     top.set_xlabel("Speed [rpm]")
     top.set_ylabel("Kt times current [N·m]")
     top.set_title("Friction (Lee et al. 2019 method)")
+    # Narrow, in the quadrant with no points.
     top.legend(loc="upper left")
     top.grid(alpha=0.3)
 

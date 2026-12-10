@@ -17,16 +17,18 @@ import pytest
 
 from motorbench.controller import TEST_GROUPS, TEST_SETUPS
 from motorbench.guide import (
-    FIGURE_WIDTH,
+    FIGURE_SCALE,
     FIGURES_DIR,
     GENERAL_PAGES,
     REPO_URL,
     TEST_PAGE_PARTS,
+    TESTS_WITHOUT_FIGURES,
     GuidePage,
     guide_text,
     load_guide,
     package_dir,
     page_html,
+    png_size,
 )
 
 ROOT = Path(__file__).parents[2]
@@ -73,13 +75,35 @@ def test_each_setup_page_says_how_to_set_the_rig_up() -> None:
         assert heading in TEST_SETUPS
 
 
-def test_each_test_page_shows_its_own_figure() -> None:
+def test_each_test_page_shows_its_own_figure_or_table() -> None:
     pages = load_guide()
     for _, tests in TEST_GROUPS:
         for test in tests:
+            markdown = pages[test.title].markdown
             figure = f"]({FIGURES_DIR}/{test.name}.png)"
-            assert figure in pages[test.title].markdown, test.title
+            if test.name in TESTS_WITHOUT_FIGURES:
+                assert figure not in markdown, test.title
+                assert "| Check |" in markdown, test.title
+                continue
+            assert figure in markdown, test.title
             assert (GUIDE_DIR / FIGURES_DIR / f"{test.name}.png").is_file()
+
+
+def test_every_figure_file_is_shown_on_a_page() -> None:
+    text = guide_text()
+    for path in (GUIDE_DIR / FIGURES_DIR).iterdir():
+        assert f"]({FIGURES_DIR}/{path.name})" in text, path.name
+
+
+def test_figures_share_one_scale() -> None:
+    # Every plot is saved at 150 dpi, so one scale gives every figure
+    # the same text size; the widest still fits the text area.
+    page = load_guide()["Torque constant"]
+    made = page_html(page, package_dir())
+    size = png_size(GUIDE_DIR / FIGURES_DIR / "torque_constant.png")
+    assert size is not None
+    assert f'width="{round(size[0] * FIGURE_SCALE)}"' in made
+    assert round(size[0] * FIGURE_SCALE) <= 720
 
 
 def test_every_link_leads_to_a_document_or_a_listed_source() -> None:
@@ -157,7 +181,7 @@ def test_a_page_becomes_html_with_its_markup(tmp_path: Path) -> None:
     assert '<a href="https://doi.org/10.1/x">Source</a>' in made
     assert "<ol><li>One</li><li>Two</li></ol>" in made
     image = (tmp_path / "guide_figures" / "a.png").as_uri()
-    assert f'<img src="{image}" alt="A plot" width="{FIGURE_WIDTH}">' in made
+    assert f'<img src="{image}" alt="A plot">' in made  # no file, no size
 
 
 def test_every_page_converts_and_its_figures_exist() -> None:
@@ -166,3 +190,35 @@ def test_every_page_converts_and_its_figures_exist() -> None:
         assert "**" not in made, page.title  # every bold converted
         for found in re.finditer(r'<img src="file://[^"]+"', made):
             assert found.group(0).endswith('.png"'), page.title
+
+
+def test_a_caption_is_centred_under_its_figure(tmp_path: Path) -> None:
+    page = GuidePage(
+        "A", "## A\n\n![P](p.png)\n\n*The caption.*\n\n*Not a caption.*\n"
+    )
+    made = page_html(page, tmp_path)
+    assert '<p align="center"><i>The caption.</i></p>' in made
+    assert "<p><i>Not a caption.</i></p>" in made
+
+
+def test_a_table_becomes_html_with_its_header(tmp_path: Path) -> None:
+    page = GuidePage(
+        "A",
+        "## A\n\n| Check | Value |\n| --- | --- |\n| K<sub>t</sub> | 1 |\n",
+    )
+    made = page_html(page, tmp_path)
+    assert "<tr><th>Check</th><th>Value</th></tr>" in made
+    assert "<tr><td>K<sub>t</sub></td><td>1</td></tr>" in made
+    assert "---" not in made
+
+
+def test_the_size_of_a_png_is_read_from_its_header(tmp_path: Path) -> None:
+    path = tmp_path / "a.png"
+    assert png_size(path) is None  # missing
+    path.write_bytes(b"not a png at all, but long enough to read")
+    assert png_size(path) is None
+    header = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR"
+    path.write_bytes(
+        header + (960).to_bytes(4, "big") + (630).to_bytes(4, "big")
+    )
+    assert png_size(path) == (960, 630)

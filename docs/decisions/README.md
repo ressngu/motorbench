@@ -7,7 +7,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [001](001-interfaces.md) | Hardware interfaces for test procedures | 2026-11-26 | 11 |
 | [002](002-language.md) | Programming language for the test software | 2026-11-26 | |
 | [003](003-tooling.md) | Development tooling | 2026-11-26 | |
-| [004](004-gui.md) | Graphical user interface | 2026-11-27 | 8 |
+| [004](004-gui.md) | Graphical user interface | 2026-11-27 | 9 |
 | [005](005-events-and-run-folders.md) | Progress events and run folders | 2026-11-27 | 6 |
 | [006](006-safety-layer.md) | Safety layer and simulated motor temperature | 2026-11-29 | 4 |
 | [007](007-driven-configuration.md) | Driven configuration and back-EMF measurement | 2026-11-30 | 3 |
@@ -37,6 +37,6 @@ Each record gives a design decision: its context, the options weighed with the e
 | [031](031-rig-files.md) | Rig files | 2026-12-08 | 2 |
 | [032](032-interlocks-and-silent-devices.md) | Interlocks and silent devices | 2026-12-08 | |
 | [033](033-setup-choice-guide-and-signals.md) | The setup choice, the guide and the Signals view | 2026-12-10 | 1 |
-| [034](034-guide-format-and-signals-diagram.md) | The guide's form and the Signals diagram | 2026-12-10 | |
+| [034](034-guide-format-and-signals-diagram.md) | The guide's form and the Signals diagram | 2026-12-10 | 1 |
 
 AI usage: drafted with Claude; reviewed and edited by me.

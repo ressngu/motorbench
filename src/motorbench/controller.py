@@ -31,6 +31,7 @@ from motorbench.interfaces import (
     Operator,
     OperatorStep,
     RunStoppedError,
+    turn_and_angle,
 )
 from motorbench.loop_response import (
     LoadedPositionLoopTest,
@@ -426,7 +427,8 @@ READINGS = (
     ),
     Reading("vbus_v", "Bus", "Bus voltage", "V"),
     Reading("temp_c", "Temperature", "Motor temperature", "°C"),
-    # For relocking the rotor at an angle (decision 027).
+    # For relocking the rotor at an angle (decision 027); shown within
+    # its turn, with the turn in its name (decision 004).
     Reading(
         "angle_rad", "Angle", "Shaft angle", "°", 180.0 / math.pi, decimals=2
     ),
@@ -436,6 +438,10 @@ READINGS = (
 Units are converted here, at the boundary: the model stays in SI, and
 people read rpm (Lecture 19, slide 19).
 """
+
+
+ANGLE_FIELD = "angle_rad"
+"""The reading shown within its turn, with the turn in its name."""
 
 
 def reading_for(field: str) -> Reading:
@@ -456,14 +462,27 @@ def display_value(state: DriveState, reading: Reading) -> float:
 
 
 def readout(state: DriveState) -> dict[str, str]:
-    """Format every reading for the window, with its unit."""
-    return {
-        reading.name: with_unit(
-            f"{display_value(state, reading):.{reading.decimals}f}",
-            reading.unit,
+    """Format every reading for the window, with its unit.
+
+    The shaft's angle is given within its turn; ``angle_name`` gives
+    the turn (decision 004).
+    """
+    shown = {}
+    for reading in READINGS:
+        value = display_value(state, reading)
+        if reading.field == ANGLE_FIELD:
+            _, value = turn_and_angle(value, reading.decimals)
+        shown[reading.name] = with_unit(
+            f"{value:.{reading.decimals}f}", reading.unit
         )
-        for reading in READINGS
-    }
+    return shown
+
+
+def angle_name(state: DriveState) -> str:
+    """Return the angle's name over its value, with its turn."""
+    reading = reading_for(ANGLE_FIELD)
+    turn, _ = turn_and_angle(display_value(state, reading), reading.decimals)
+    return f"{reading.name}, turn {turn:,}"
 
 
 def progress_text(

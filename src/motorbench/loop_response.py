@@ -1263,14 +1263,14 @@ def plot_loop(
     nyq.plot([-1.0], [0.0], "x", color="C3", ms=8, label="-1")
     nyq.set_xlim(-3.0, 1.5)
     nyq.set_ylim(-3.0, 1.5)
-    nyq.set_aspect("equal")
+    nyq.set_aspect("equal", adjustable="datalim")
     nyq.grid(alpha=0.3)
     nyq.set_xlabel("Re L")
     nyq.set_ylabel("Im L")
     margin = mean_ci([m.phase_margin_deg for m in result.margins])
     nyq.set_title(
         "Open loop L = T / (1 - T)"
-        + (f": phase margin {margin[0]:.0f}°" if margin else "")
+        + (f": phase margin {margin[0]:.1f}°" if margin else "")
     )
     nyq.legend(loc="lower right")
 

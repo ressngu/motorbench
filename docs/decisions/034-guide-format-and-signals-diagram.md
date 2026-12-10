@@ -48,6 +48,12 @@ Qt's rich text supports a subset of HTML 4 that includes headings, lists, links,
 - **A diagram in place of the table.** The Signals view draws the computer and each board of the rig, joined by the link that reaches it, as `signal_diagram.py` builds it in SVG. Each board lists its devices with the last command, the last reading and the count of each. Two arrows on each link show the direction of the traffic, and an arrow is highlighted for one second after a message passes along it. A board that the test does not use is drawn dashed. A device now names its board in place of its part on the rig.
 - **Results unchanged.** None of this changes a run, its folder or its results.
 
+### Figures at one scale, and the plots checked (added 2026-12-10, review of v0.31.0)
+
+The figures were shown at one width, 640 pixels, so a single-column plot appeared half as large again as the torque constant's two panels, with larger text, and the pages looked uneven. Every plot is saved at 150 dpi with the same fonts, so the guide now shows each figure at 0.45 of its own size: the text is the same size on every page, and the widest figure fits the text area. The italic line under a figure is its caption and is centred with it. The rig checks' plots are lists of text, so the guide gives their checks as tables instead, with the simulated value and the accepted band of each.
+
+Each plot was then checked against its source's way of presenting the result and against its own fit (audit F45 and F46). The plots changed as follows, and no result changed. The torque constant's panel of lock angles shows the sixth harmonic fitted through them (decision 027); the phase test's resistance and inductance show their 95% intervals; the Nyquist plot fills its panel with equal axes, and its title gives the phase margin to the same tenth of a degree as the datasheet; the friction legend no longer covers a point; the cradle resonance names its ±5% band and its coherence limit; the disturbance test marks the lowest stiffness; and the efficiency map is drawn on the grid of speeds and currents measured, where joining scattered points had made long, thin triangles and a false notch near the envelope. The calibration's legend uses the same text size as the others.
+
 ## Consequences
 
 - The guide reads the same in the window and on GitHub, with subscripts, links and a figure on every test's page.

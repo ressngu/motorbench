@@ -6,8 +6,10 @@ The guide shows each test's plot from a simulated run (decision 034).
 Make the runs with ``scripts/run_every_test.py``, at seed 1 and the
 defaults, then run this script on their folder. For each test, the
 newest run's ``plot.png`` is copied unchanged to
-``src/motorbench/guide_figures/<test name>.png``. A test without a run
-is listed, and the script then ends with status 1.
+``src/motorbench/guide_figures/<test name>.png``. The rig checks are
+left out: their plot is a list of checks, which the guide gives as a
+table. A test without a run is listed, and the script then ends with
+status 1.
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -19,6 +21,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from motorbench.controller import TESTS
+from motorbench.guide import TESTS_WITHOUT_FIGURES
 
 FIGURES = Path(__file__).parents[1] / "src" / "motorbench" / "guide_figures"
 """Where the guide's figures are kept."""
@@ -58,6 +61,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.into.mkdir(parents=True, exist_ok=True)
     missing = []
     for test_type in TESTS:
+        if test_type.name in TESTS_WITHOUT_FIGURES:
+            continue
         plot = newest_plot(args.runs, test_type.name)
         if plot is None:
             missing.append(test_type.name)

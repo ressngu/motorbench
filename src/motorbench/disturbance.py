@@ -400,6 +400,20 @@ def plot_disturbance(result: DisturbanceResult, path: Path) -> None:
         lw=1.2,
         capsize=2,
     )
+    mean = magnitude.mean(axis=0)
+    if mean.size:
+        lowest = int(np.argmin(mean))
+        top.plot(
+            f[lowest],
+            mean[lowest],
+            "o",
+            color="C3",
+            ms=8,
+            label=(
+                f"Lowest: {mean[lowest]:.2f} N·m/rad at {f[lowest]:.2f} Hz"
+            ),
+        )
+        top.legend(loc="upper left")
     top.set_xscale("log")
     top.set_yscale("log")
     top.set_xlabel("Frequency [Hz]")

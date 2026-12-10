@@ -547,7 +547,7 @@ def plot_calibration(result: CalibrationResult, path: Path) -> None:
         f"Sensitivity {pos.sensitivity:.4f} (positive),"
         f" {neg.sensitivity:.4f} (negative)"
     )
-    top.legend(fontsize="small")
+    top.legend()
     top.grid(alpha=0.3)
     bottom.set_xlabel("Masses' torque [N·m]")
     bottom.set_ylabel("Expanded uncertainty W, k = 2 [%]")
