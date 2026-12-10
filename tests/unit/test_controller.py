@@ -28,6 +28,7 @@ from motorbench.controller import (
     Message,
     RunController,
     Stopped,
+    angle_name,
     progress_text,
     reading_for,
     readout,
@@ -307,6 +308,26 @@ def test_readout_shows_display_units() -> None:
         "Temperature": "33.5 °C",
         "Angle": "0.00°",  # no space before a degree of angle
     }
+
+
+def test_the_angle_is_shown_within_its_turn_with_the_turn() -> None:
+    def state(angle_deg: float) -> DriveState:
+        return DriveState(
+            t_s=0.0,
+            iq_a=0.0,
+            speed_rad_s=0.0,
+            angle_rad=math.radians(angle_deg),
+            vbus_v=36.0,
+            temp_c=25.0,
+            ibus_a=0.0,
+        )
+
+    assert readout(state(400.0))["Angle"] == "40.00°"
+    assert angle_name(state(400.0)) == "Angle, turn 1"
+    assert readout(state(-1.0))["Angle"] == "359.00°"
+    assert angle_name(state(-1.0)) == "Angle, turn -1"
+    assert angle_name(state(1.33)) == "Angle, turn 0"
+    assert angle_name(state(360.0 * 1523 + 12.5)) == "Angle, turn 1,523"
 
 
 def test_each_test_plots_the_reading_that_moves() -> None:

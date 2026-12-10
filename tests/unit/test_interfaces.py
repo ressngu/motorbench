@@ -14,10 +14,12 @@ from motorbench.interfaces import (
     Clock,
     DriveState,
     MotorDrive,
+    RelockRotor,
     RunStoppedError,
     TorqueSeries,
     VoltageSeries,
     state_values,
+    turn_and_angle,
 )
 
 
@@ -101,3 +103,22 @@ def test_state_values_are_the_fields_in_order() -> None:
     assert STATE_FIELDS == tuple(
         f.name for f in dataclasses.fields(DriveState)
     )
+
+
+def test_an_angle_splits_into_whole_turns_and_the_rest() -> None:
+    assert turn_and_angle(0.0) == (0, 0.0)
+    turn, within = turn_and_angle(725.5)
+    assert turn == 2
+    assert within == pytest.approx(5.5)
+    turn, within = turn_and_angle(-1.0)
+    assert turn == -1
+    assert within == pytest.approx(359.0)
+    # Shown to two places, 359.999° would read 360.00°: the next turn.
+    assert turn_and_angle(359.999) == (1, 0.0)
+
+
+def test_a_relock_names_the_angle_as_the_reading_shows_it() -> None:
+    first = RelockRotor(turn_deg=1.33, angle_deg=1.33)
+    assert "to 1.33° on the Angle reading" in first.instruction
+    later = RelockRotor(turn_deg=1.33, angle_deg=361.33)
+    assert "to 1.33° (turn 1) on the Angle reading" in later.instruction

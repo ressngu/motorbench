@@ -499,8 +499,14 @@ def plot_resonance(result: CradleResonanceResult, path: Path) -> None:
                 f" {r.damping_ratio:.3f}"
             ),
         )
-    for share in (1.0 - FLAT_SHARE, 1.0 + FLAT_SHARE):
-        gain_ax.axhline(20 * math.log10(share), color="0.5", lw=0.8, ls=":")
+    for index, share in enumerate((1.0 - FLAT_SHARE, 1.0 + FLAT_SHARE)):
+        gain_ax.axhline(
+            20 * math.log10(share),
+            color="0.5",
+            lw=0.8,
+            ls=":",
+            label=f"±{100 * FLAT_SHARE:.0f}% band" if index == 0 else None,
+        )
     gain_ax.axvline(
         r.flat_hz,
         color="C3",
@@ -520,8 +526,17 @@ def plot_resonance(result: CradleResonanceResult, path: Path) -> None:
     phase_ax.set_ylabel("Phase [°]")
     phase_ax.grid(alpha=0.3, which="both")
 
-    coherence_ax.semilogx(f, r.coherence, color="C0", lw=1.0)
-    coherence_ax.axhline(MIN_COHERENCE, color="C1", lw=1.0, ls="--")
+    coherence_ax.semilogx(
+        f, r.coherence, color="C0", lw=1.0, label="Coherence"
+    )
+    coherence_ax.axhline(
+        MIN_COHERENCE,
+        color="C1",
+        lw=1.0,
+        ls="--",
+        label=f"Least kept, {MIN_COHERENCE:g}",
+    )
+    coherence_ax.legend(loc="lower left")
     coherence_ax.set_ylim(0.0, 1.05)
     coherence_ax.set_xlabel("Frequency [Hz]")
     coherence_ax.set_ylabel("Coherence")

@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 from matplotlib.figure import Figure
-from matplotlib.tri import Triangulation
+from numpy.typing import NDArray
 
 from motorbench.driven import AbsorberSpeed, rpm
 from motorbench.events import (
@@ -517,6 +517,44 @@ def nominal_point(
     return math.nan, math.nan
 
 
+def map_grid(
+    result: EfficiencyMapResult,
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Return the map's speed, torque and efficiency as a grid.
+
+    Each column is one speed held and each row one current asked for.
+    A point held below its current, where the voltage limit stopped it,
+    takes the envelope's point at its speed, so the grid's top edge
+    follows the envelope and nothing is drawn above it. Contours drawn
+    on this grid follow the measured points, without the long, thin
+    triangles that joining scattered points makes near the envelope.
+
+    Returns:
+        Speed in rpm, torque in N·m and efficiency in percent, each one
+        row per current and one column per speed; a cell with no
+        measured point is NaN in all three.
+    """
+    speeds = sorted({p.command_rad_s for p in result.points})
+    currents = sorted({p.command_a for p in result.points})
+    at = {(p.command_rad_s, p.command_a): p for p in result.points}
+    edge = {p.command_rad_s: p for p in result.envelope}
+    shape = (len(currents), len(speeds))
+    speed_rpm = np.full(shape, math.nan)
+    torque_nm = np.full(shape, math.nan)
+    percent = np.full(shape, math.nan)
+    for col, speed in enumerate(speeds):
+        for row, current in enumerate(currents):
+            point = at.get((speed, current))
+            if point is None or point.saturated:
+                point = edge.get(speed)
+            if point is None or not math.isfinite(point.efficiency):
+                continue
+            speed_rpm[row, col] = point.speed_rad_s / rpm(1.0)
+            torque_nm[row, col] = point.torque_nm
+            percent[row, col] = 100.0 * point.efficiency
+    return speed_rpm, torque_nm, percent
+
+
 def plot_efficiency_map(result: EfficiencyMapResult, path: Path) -> None:
     """Save the efficiency map and the envelope's current."""
     r = result
@@ -532,15 +570,19 @@ def plot_efficiency_map(result: EfficiencyMapResult, path: Path) -> None:
     ]
     x = np.array([p.speed_rad_s / rpm(1.0) for p in shown])
     y = np.array([p.torque_nm for p in shown])
-    z = np.array([100.0 * p.efficiency for p in shown])
-    if len(shown) >= 3 and np.ptp(x) > 0.0 and np.ptp(y) > 0.0:
-        tri = Triangulation(x, y)
-        centre_x = x[tri.triangles].mean(axis=1)
-        centre_y = y[tri.triangles].mean(axis=1)
-        # Nothing was measured above the envelope.
-        tri.set_mask(centre_y > np.interp(centre_x, edge_rpm, edge_nm) + 1e-9)
-        filled = top.tricontourf(
-            tri, z, levels=np.arange(0.0, 101.0, 10.0), cmap="Blues"
+    grid_rpm, grid_nm, grid_percent = map_grid(r)
+    if (
+        min(grid_rpm.shape) >= 2
+        and np.isfinite(grid_rpm).all()
+        and np.ptp(grid_rpm) > 0.0
+        and np.ptp(grid_nm) > 0.0
+    ):
+        filled = top.contourf(
+            grid_rpm,
+            grid_nm,
+            grid_percent,
+            levels=np.arange(0.0, 101.0, 10.0),
+            cmap="Blues",
         )
         fig.colorbar(filled, ax=top, label="Efficiency, motor and drive [%]")
     top.plot(x, y, ".", color="0.35", ms=3)

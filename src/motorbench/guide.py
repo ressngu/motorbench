@@ -11,11 +11,14 @@ by its tests' pages, named by their titles. A test's page has the parts
 in ``TEST_PAGE_PARTS`` as ``### `` headings, in that order.
 
 The window shows a page as HTML made by ``page_html``. It converts only
-the Markdown the guide uses: headings, paragraphs, lists, bold, italics,
-code, links and figures. It keeps the ``<sub>`` and ``<sup>`` tags, so
-that a constant such as K<sub>t</sub> appears with its subscript, and
-escapes every other tag. A link to one of the repository's documents
-opens it on GitHub, and a figure is loaded from the package.
+the Markdown the guide uses: headings, paragraphs, lists, tables, bold,
+italics, code, links and figures. It keeps the ``<sub>`` and ``<sup>``
+tags, so that a constant such as K<sub>t</sub> appears with its
+subscript, and escapes every other tag. A link to one of the
+repository's documents opens it on GitHub. A figure is loaded from the
+package and shown at one scale for all figures, so their text is the
+same size on every page, and the italic line under it is its caption
+(decision 034).
 ``tests/unit/test_guide.py`` checks all of this, and that every source
 and document a page links to exists.
 
@@ -25,6 +28,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import html
 import posixpath
 import re
+import struct
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
@@ -56,8 +60,19 @@ REPO_URL = "https://github.com/ressngu/motorbench"
 GUIDE_DIR = "src/motorbench"
 """The guide's folder in the repository, for its relative links."""
 
-FIGURE_WIDTH = 640
-"""Width of a figure in the guide's window, in pixels."""
+FIGURE_SCALE = 0.45
+"""Size of a figure in the guide's window against its own pixels.
+
+Every plot is saved at 150 dpi with the same fonts, so one scale gives
+every figure the same text size; at 0.45 the widest, the torque
+constant's two panels, fits the window's text area.
+"""
+
+TESTS_WITHOUT_FIGURES = ("rig_check_locked", "rig_check_driven")
+"""Tests whose plot is a list of checks; the guide has it as a table."""
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+"""The first bytes of every PNG file."""
 
 HEADING = re.compile(r"^(#{1,6}) (.+)$")
 """A Markdown heading."""
@@ -67,6 +82,9 @@ LIST_ITEM = re.compile(r"^(?:(?P<bullet>[-*])|\d+\.) (?P<text>.+)$")
 
 FIGURE = re.compile(r"^!\[(?P<alt>[^\]]*)\]\((?P<src>[^)\s]+)\)$")
 """A figure: a Markdown image alone on its line."""
+
+TABLE_RULE = re.compile(r"^\|(?:\s*:?-+:?\s*\|)+$")
+"""The line under a table's header row."""
 
 LINK = re.compile(r"\[(?P<text>[^\]]+)\]\((?P<href>[^)\s]+)\)")
 """An inline link."""
@@ -129,6 +147,56 @@ def load_guide(text: str | None = None) -> dict[str, GuidePage]:
     return pages
 
 
+def png_size(path: Path) -> tuple[int, int] | None:
+    """Return a PNG file's width and height in pixels, or None.
+
+    None if the file is missing or is not a PNG.
+    """
+    try:
+        with path.open("rb") as file:
+            head = file.read(24)
+    except OSError:
+        return None
+    if len(head) < 24 or not head.startswith(PNG_SIGNATURE):
+        return None
+    width, height = struct.unpack(">II", head[16:24])
+    return int(width), int(height)
+
+
+def figure_html(alt: str, path: Path) -> str:
+    """Return a figure centred, at ``FIGURE_SCALE`` of its own size."""
+    size = png_size(path)
+    width = "" if size is None else f' width="{round(size[0] * FIGURE_SCALE)}"'
+    return (
+        f'<p align="center"><img src="{path.as_uri()}"'
+        f' alt="{html.escape(alt)}"{width}></p>'
+    )
+
+
+def table_html(rows: list[str]) -> str:
+    """Return a Markdown table as HTML, its first row as the header."""
+    cells = [
+        [cell.strip() for cell in row.strip().strip("|").split("|")]
+        for row in rows
+        if not TABLE_RULE.match(row.strip())
+    ]
+    head, *body = cells
+    lines = [
+        "<tr>" + "".join(f"<th>{inline_html(c)}</th>" for c in head) + "</tr>"
+    ]
+    for row in body:
+        lines.append(
+            "<tr>"
+            + "".join(f"<td>{inline_html(c)}</td>" for c in row)
+            + "</tr>"
+        )
+    return (
+        '<table border="1" cellspacing="0" cellpadding="4" align="center">'
+        + "".join(lines)
+        + "</table>"
+    )
+
+
 def link_target(href: str) -> str:
     """Return where a link opens.
 
@@ -176,12 +244,19 @@ def page_html(page: GuidePage, base: Path) -> str:
     blocks: list[str] = []
     paragraph: list[str] = []
     items: list[str] = []
+    table: list[str] = []
     list_tag = ""
+    after_figure = False
 
     def end_paragraph() -> None:
+        nonlocal after_figure
         if paragraph:
-            blocks.append(f"<p>{inline_html(' '.join(paragraph))}</p>")
+            text = " ".join(paragraph)
+            caption = after_figure and ITALIC.fullmatch(text) is not None
+            align = ' align="center"' if caption else ""
+            blocks.append(f"<p{align}>{inline_html(text)}</p>")
             paragraph.clear()
+            after_figure = False
 
     def end_list() -> None:
         if items:
@@ -189,27 +264,36 @@ def page_html(page: GuidePage, base: Path) -> str:
             blocks.append(f"<{list_tag}>{listed}</{list_tag}>")
             items.clear()
 
+    def end_table() -> None:
+        if table:
+            blocks.append(table_html(table))
+            table.clear()
+
     for line in page.markdown.splitlines():
         stripped = line.strip()
         heading = HEADING.match(stripped)
         figure = FIGURE.match(stripped)
         item = LIST_ITEM.match(stripped)
+        if stripped.startswith("|"):
+            end_paragraph()
+            end_list()
+            table.append(stripped)
+            continue
+        end_table()
         if not stripped or heading or figure:
             end_paragraph()
             end_list()
         if heading:
+            after_figure = False
             level = len(heading.group(1))
             text = inline_html(heading.group(2))
             blocks.append(f"<h{level}>{text}</h{level}>")
         elif figure:
-            source = (base / figure["src"]).as_uri()
-            alt = html.escape(figure["alt"])
-            blocks.append(
-                f'<p align="center"><img src="{source}" alt="{alt}"'
-                f' width="{FIGURE_WIDTH}"></p>'
-            )
+            blocks.append(figure_html(figure["alt"], base / figure["src"]))
+            after_figure = True
         elif item:
             end_paragraph()
+            after_figure = False
             tag = "ul" if item["bullet"] else "ol"
             if items and tag != list_tag:
                 end_list()
@@ -222,4 +306,5 @@ def page_html(page: GuidePage, base: Path) -> str:
             paragraph.append(stripped)
     end_paragraph()
     end_list()
+    end_table()
     return "\n".join(blocks)

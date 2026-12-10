@@ -72,11 +72,20 @@ The rotor is locked and the absorber is uncoupled. The program sends a tare to t
 
 ### Simulated result
 
-All ten checks pass. The unit tests build one fault for each check, such as a clock whose waits run long or a cradle that was never tared, and each fault fails its own check and no other ([the audit](../../docs/audit.md), TST-4).
+All ten checks pass, with the values below. The unit tests build one fault for each check, such as a clock whose waits run long or a cradle that was never tared, and each fault fails its own check and no other ([the audit](../../docs/audit.md), TST-4).
 
-![Locked rig check, simulated run](guide_figures/rig_check_locked.png)
-
-*The ten checks with their measured values and accepted bands, from the simulated run.*
+| Check | Simulated value | Accepted band |
+| --- | --- | --- |
+| The clock over a 0.5 s wait | 0.5 s | 0.495 to 0.55 s |
+| Drive's reading before the clock's now | 0 s | 0 to 0.05 s |
+| Cradle's sample rate, times in order | 1000 Hz | at least 900 Hz |
+| Cradle's newest sample before the clock's now | 0 s | 0 to 0.05 s |
+| Cradle's block for 1 s | 0.999 s | 0.95 to 1 s |
+| Cradle at rest after taring | 0.0004848 N·m | −0.04755 to 0.04755 N·m |
+| Drive's current at +1 A | 0.9919 A | 0.95 to 1.05 A |
+| Cradle's torque per amp at +1 A | 0.94 N·m/A | 0.6657 to 1.236 N·m/A |
+| Drive's current at −1 A | −1.01 A | −1.05 to −0.95 A |
+| Cradle's torque per amp at −1 A | 0.9228 N·m/A | 0.6657 to 1.236 N·m/A |
 
 ### References
 
@@ -135,7 +144,7 @@ The simulated cradle is rigid by default, so no resonance appears. The response 
 
 ![Cradle resonance, simulated run](guide_figures/cradle_resonance.png)
 
-*Gain and phase of the cradle's response relative to its low-frequency gain, with the coherence below. The simulated cradle is rigid, so the response stays flat across the band.*
+*Gain of the cradle's response relative to its low-frequency gain, with the ±5% band (top), its phase (middle), and the coherence with its least kept value of 0.85 (bottom). The simulated cradle is rigid, so the response stays flat across the band and no mode is fitted.*
 
 ### References
 
@@ -172,7 +181,7 @@ K<sub>t</sub> is 0.95109 ± 0.00080 N·m/A against 0.951 in the simulator, a bia
 
 ![Torque constant, simulated run](guide_figures/torque_constant.png)
 
-*Torque against measured current at the first lock angle with the fitted line (left), and K<sub>t</sub> at the three lock angles with the reported value and its 95% interval (right).*
+*Torque against measured current, averaged over the three lock angles at each current, with the line of the reported K<sub>t</sub> (left). K<sub>t</sub> at each lock angle, the sixth harmonic fitted through the three, and the reported K<sub>t</sub> with its 95% interval (right).*
 
 ### References
 
@@ -202,7 +211,7 @@ R is 0.7984 ± 0.0043 Ω against 0.8 Ω, L is 1.700 ± 0.020 mH against 1.7 mH, 
 
 ![Phase resistance and inductance, simulated run](guide_figures/phase.png)
 
-*Phase resistance against winding temperature with the copper correction to 25 °C (top), and the inductance of each trial with the mean (bottom).*
+*Phase resistance against winding temperature, with copper's coefficient applied to the 25 °C mean and its 95% interval (top), and the inductance of each trial with the mean and its 95% interval (bottom).*
 
 ### References
 
@@ -297,7 +306,7 @@ The bandwidth is 12.7538 ± 0.0002 Hz against 12.7526 Hz for the simulator's loo
 
 ![Speed loop, simulated run](guide_figures/speed_loop.png)
 
-*Closed-loop gain and phase with the −3 dB bandwidth (left), and the open-loop Nyquist plot with its phase margin above the step response of each trial (right).*
+*Closed-loop gain and phase with the −3 dB bandwidth (left), and the open-loop Nyquist plot with its phase margin above the step response of each trial (right). The Nyquist plot's low-frequency end leaves the axes, because the loop's integrator makes the open-loop gain large at low frequency.*
 
 ### References
 
@@ -390,11 +399,23 @@ The absorber is coupled and the motor's drive is off. The program sends enable, 
 
 ### Simulated result
 
-All thirteen checks pass, and each has a fault of its own in the unit tests ([the audit](../../docs/audit.md), TST-4).
+All thirteen checks pass, with the values below, and each has a fault of its own in the unit tests ([the audit](../../docs/audit.md), TST-4).
 
-![Driven rig check, simulated run](guide_figures/rig_check_driven.png)
-
-*The thirteen checks with their measured values and accepted bands, from the simulated run.*
+| Check | Simulated value | Accepted band |
+| --- | --- | --- |
+| The clock over a 0.5 s wait | 0.5 s | 0.495 to 0.55 s |
+| Motor's drive's reading before the clock's now | 0 s | 0 to 0.05 s |
+| Absorber's drive's reading before the clock's now | 0 s | 0 to 0.05 s |
+| Absorber's speed against its command | 3.142 rad/s | 2.985 to 3.299 rad/s |
+| Motor's drive's speed against the absorber's | 3.142 rad/s | 2.985 to 3.299 rad/s |
+| Shaft encoder's speed against the absorber's | 3.142 rad/s | 2.985 to 3.299 rad/s |
+| Shaft encoder's sample rate, times in order | 1000 Hz | at least 900 Hz |
+| Shaft encoder's newest sample before the clock's now | 0 s | 0 to 0.05 s |
+| Shaft encoder's block for 2 s | 1.999 s | 1.9 to 2 s |
+| Voltage's amplitude against k<sub>e</sub> times speed | 3.456 V | 2.414 to 4.483 V |
+| Voltage probe's sample rate, times in order | 1000 Hz | at least 900 Hz |
+| Voltage probe's newest sample before the clock's now | 0 s | 0 to 0.05 s |
+| Voltage probe's block for 2 s | 1.999 s | 1.9 to 2 s |
 
 ### References
 
@@ -579,7 +600,7 @@ The lowest stiffness is 7.1748 ± 0.0029 N·m/rad at 2.64 Hz, and the Vibration 
 
 ![Disturbance rejection, simulated run](guide_figures/disturbance.png)
 
-*Dynamic stiffness, the torque divided by the angle it causes, at each frequency (top), and the angle error during the first sweep (bottom).*
+*Dynamic stiffness, the torque divided by the angle it causes, at each frequency with its lowest value marked (top), and the angle error during the first sweep (bottom).*
 
 ### References
 
@@ -609,7 +630,7 @@ The peak efficiency is 84.7% at 221 rpm and 1.68 N·m on a 36 V bus, and the nom
 
 ![Efficiency map and envelope, simulated run](guide_figures/efficiency_map.png)
 
-*Efficiency of the motor and drive over speed and torque on a 36 V bus, with the envelope at the top current and the nominal point (top), and the current reached at each speed against the continuous current (bottom).*
+*Efficiency of the motor and drive over speed and torque on a 36 V bus, interpolated between the measured points (grey dots), with the envelope at the top current and the nominal point (top), and the current reached at each speed against the continuous current (bottom).*
 
 ### References
 
