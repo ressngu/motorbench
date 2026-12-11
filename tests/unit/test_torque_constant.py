@@ -10,6 +10,7 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
 from motorbench.events import NULL_SINK, DriveStates, ListSink
 from motorbench.interfaces import (
@@ -33,6 +34,7 @@ from motorbench.torque_constant import (
     Trial,
     fit_torque_constant,
     in_window,
+    plot_angles,
     plot_torque_constant,
     without_ripple,
 )
@@ -151,6 +153,15 @@ def test_plot_saves_a_file(tmp_path: Path, angles_deg: list[float]) -> None:
     path = tmp_path / "kt.png"
     plot_torque_constant(fit_torque_constant(rippled_trials(angles_deg)), path)
     assert path.stat().st_size > 0
+
+
+def test_the_angle_panel_draws_only_the_measurements() -> None:
+    # Three terms pass through any three slopes, so a curve through them
+    # would show the model, not a test of it (decision 027, 2026-12-10).
+    result = fit_torque_constant(rippled_trials([0.0, 20.0, 40.0]))
+    ax = Figure().subplots()
+    plot_angles(result, ax)
+    assert max(np.size(line.get_xdata()) for line in ax.get_lines()) <= 3
 
 
 @pytest.mark.parametrize("angles_deg", [[0.0, 20.0, 40.0], [3.0, 21.0, 44.0]])

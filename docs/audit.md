@@ -88,7 +88,9 @@ The run folders and datasheet of this baseline are the reference for every later
 | F43 | GUI | S3 | P0 | Fixed (PR 18): a diagram of the computer, the boards and their links, with each device's last command and reading, arrows highlighted while messages pass and unused boards dashed (decision 034) | The Signals table was seven columns of text that showed neither how the rig is connected nor which devices were active |
 | F44 | GUI | S4 | P0 | Fixed (PR 19): the tile shows the angle within its turn, 0 to 360°, with the turn in its name, as a multi-turn encoder reports it; the relock step names its angle the same way (decision 004) | Found in the review of v0.31.0: the Angle tile counted across turns, so a spinning test drove it into the tens of thousands of degrees |
 | F45 | DOC | S4 | P0 | Fixed (PR 19): every figure at 0.45 of its own size, so text is the same size on every page; captions centred; the rig checks as tables (decision 034) | The guide showed every figure 640 pixels wide, so single-column plots looked larger than the torque constant's, with larger text |
-| F46 | RES, DOC | S3 | P0 | Fixed (PR 19): the fitted ripple drawn through the lock angles; R's and L's 95% intervals; the Nyquist panel filled, its margin to 0.1°; the friction legend clear of the points; the resonance's band and coherence limit named; the lowest stiffness marked; the efficiency map drawn on its measured grid (decision 034) | Each plot checked against its source's presentation and its own fit: the Kt panel had no fitted ripple, R and L showed no interval, the Nyquist panel was smaller than the others, a legend covered a point, and the efficiency map's triangulation made a false notch near the envelope |
+| F46 | RES, DOC | S3 | P0 | Fixed (PR 19): the fitted ripple drawn through the lock angles, later removed (F47); R's and L's 95% intervals; the Nyquist panel filled, its margin to 0.1°; the friction legend clear of the points; the resonance's band and coherence limit named; the lowest stiffness marked; the efficiency map drawn on its measured grid (decision 034) | Each plot checked against its source's presentation and its own fit: the Kt panel had no fitted ripple, R and L showed no interval, the Nyquist panel was smaller than the others, a legend covered a point, and the efficiency map's triangulation made a false notch near the envelope |
+| F47 | RES, DOC | S3 | P0 | Fixed (PR 20): the curve removed; the panel shows each angle's Kt and the Kt reported, each with its interval, and decision 027's note says what three angles can and cannot show | Found in the review of v0.32.0: PR 19 drew Kt₀ + a cos 6θ + b sin 6θ through the three lock angles' Kt. Three terms pass through any three points, so the curve showed the model rather than a test of it, and made the reported Kt, nearly the angles' mean, look like the product of a fit the data could check |
+| F48 | DOC | S4 | P2 | Open: after v1.0.0 | Found in the review of v0.32.0: the decision records predate decision 034's formal register (F41), and 33 of the 34 contain contractions, 172 in all, with an informal tone in places. They are to be reviewed against it. The decisions README says that an accepted record is not rewritten, so the review must first settle whether editorial changes that leave every decision as it stands are allowed |
 
 ## Results by item
 
@@ -337,14 +339,14 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 511 in 35 files | Each module alone, with test doubles |
+| Unit | 512 in 35 files | Each module alone, with test doubles |
 | Window | 29 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 10 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table |
 | Architecture | 7 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
 | Scripts | 4 in `test_scripts.py` | The scripts run as documented |
 | Software in the loop | 70 in 18 files | Each test's analysis on the simulator against the model |
 
-Counted on 2026-12-10, after PR 19: 631 test functions; with parameters, pytest collects 905 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 22 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-10, after PR 20: 632 test functions; with parameters, pytest collects 906 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 22 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI for v0.18.0 is 98% overall (5,038 statements, 750 branches). Three modules are under 95%:
 
@@ -500,5 +502,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-10, PR 17: F37 to F40, found in the walk-through on Windows, fixed: the setup chosen before the test, the guide, the Signals view, and the greyed plot of a test without trials (decision 033; v0.30.0).
 - 2026-12-10, PR 18: F41 to F43, found in the review of v0.30.0, fixed: a formal register throughout the program's text, the guide with subscripts, links and figures, and the Signals view as a diagram of the rig (decision 034; v0.31.0).
 - 2026-12-10, PR 19: F44 to F46, found in the review of v0.31.0, fixed: the shaft's angle shown within its turn, the guide's figures at one scale with the rig checks as tables, and each plot checked against its source and its fit (decisions 004 and 034; v0.32.0).
+- 2026-12-10, PR 20: F47, found in the review of v0.32.0, fixed: the torque constant's panel of lock angles without the curve that three angles cannot test (decision 027; v0.33.0). F48 found and left open until after v1.0.0: the decision records' register.
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

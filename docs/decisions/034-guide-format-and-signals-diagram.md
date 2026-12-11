@@ -54,6 +54,8 @@ The figures were shown at one width, 640 pixels, so a single-column plot appeare
 
 Each plot was then checked against its source's way of presenting the result and against its own fit (audit F45 and F46). The plots changed as follows, and no result changed. The torque constant's panel of lock angles shows the sixth harmonic fitted through them (decision 027); the phase test's resistance and inductance show their 95% intervals; the Nyquist plot fills its panel with equal axes, and its title gives the phase margin to the same tenth of a degree as the datasheet; the friction legend no longer covers a point; the cradle resonance names its ±5% band and its coherence limit; the disturbance test marks the lowest stiffness; and the efficiency map is drawn on the grid of speeds and currents measured, where joining scattered points had made long, thin triangles and a false notch near the envelope. The calibration's legend uses the same text size as the others.
 
+(Added 2026-12-10: the sixth harmonic drawn through the torque constant's three lock angles was removed in v0.33.0. Three terms pass through any three points, so the curve tested nothing, as decision 027's note of this date explains.)
+
 ## Consequences
 
 - The guide reads the same in the window and on GitHub, with subscripts, links and a figure on every test's page.

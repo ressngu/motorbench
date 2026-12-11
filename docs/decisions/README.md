@@ -30,13 +30,13 @@ Each record gives a design decision: its context, the options weighed with the e
 | [024](024-motor-files.md) | Motor files | 2026-12-07 | 1 |
 | [025](025-rig-checks.md) | Rig checks | 2026-12-07 | 2 |
 | [026](026-test-groups-in-the-window.md) | Test groups in the window | 2026-12-07 | 1 |
-| [027](027-torque-constant-across-rotor-angles.md) | Torque constant across rotor angles | 2026-12-07 | 1 |
+| [027](027-torque-constant-across-rotor-angles.md) | Torque constant across rotor angles | 2026-12-07 | 2 |
 | [028](028-bus-voltage-of-the-efficiency-map.md) | Bus voltage of the efficiency map | 2026-12-07 | 1 |
 | [029](029-timing-of-periodic-loops.md) | Timing of periodic loops | 2026-12-08 | 1 |
 | [030](030-motor-values-in-test-settings.md) | Motor values in test settings | 2026-12-08 | |
 | [031](031-rig-files.md) | Rig files | 2026-12-08 | 2 |
 | [032](032-interlocks-and-silent-devices.md) | Interlocks and silent devices | 2026-12-08 | |
 | [033](033-setup-choice-guide-and-signals.md) | The setup choice, the guide and the Signals view | 2026-12-10 | 1 |
-| [034](034-guide-format-and-signals-diagram.md) | The guide's form and the Signals diagram | 2026-12-10 | 1 |
+| [034](034-guide-format-and-signals-diagram.md) | The guide's form and the Signals diagram | 2026-12-10 | 2 |
 
 AI usage: drafted with Claude; reviewed and edited by me.
