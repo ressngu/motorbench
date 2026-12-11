@@ -169,7 +169,7 @@ K<sub>t</sub> sets the current a joint needs for a given torque, and therefore t
 
 ### Procedure
 
-At each of three lock angles, 20° electrical apart, the drive holds currents from −5 A to +5 A in 1 A steps, in random order, five times each. The slope of the cradle's torque against the current is K<sub>t</sub> at that angle, with its 95% interval. Between angles the status bar asks the operator to turn the rotor and lock it again. A constant plus the sixth harmonic of the measured electrical angle is fitted through the three slopes. The constant is K<sub>t</sub>, and the size of the harmonic is the torque ripple. The window plots torque against current as the trials finish. The test takes about 25 minutes in addition to the two relocks.
+At each of three lock angles, 20° electrical apart, the drive holds currents from −5 A to +5 A in 1 A steps, in random order, five times each. The slope of the cradle's torque against the current is K<sub>t</sub> at that angle, with its 95% interval. Between angles the status bar asks the operator to turn the rotor and lock it again. A constant plus the sixth harmonic of the measured electrical angle is solved from the three slopes. The constant is K<sub>t</sub>, and the size of the harmonic is the torque ripple. Because the angles lie a third of the harmonic's period apart, the constant is nearly the mean of the three slopes, and the solution changes their weights only where the measured angles miss that spacing. Three slopes determine the three terms exactly, so they cannot test the sixth harmonic's form, which follows from the back-EMF instead. The window plots torque against current as the trials finish. The test takes about 25 minutes in addition to the two relocks.
 
 ### Rig setup and signals
 
@@ -177,11 +177,11 @@ The rotor is locked and the cradle is calibrated. The program sends a tare to th
 
 ### Simulated result
 
-K<sub>t</sub> is 0.95109 ± 0.00080 N·m/A against 0.951 in the simulator, a bias of +0.010%, and the ripple is 2.021 ± 0.086% against 2%. K<sub>t</sub> from the back-EMF test agrees, with E<sub>n</sub> = 0.14.
+K<sub>t</sub> is 0.95109 ± 0.00080 N·m/A against 0.951 in the simulator, a bias of +0.010%, and the ripple is 2.021 ± 0.086% against 2%. The angles are 20.25° apart, twelve counts of the drive's angle reading, so the weights of the three slopes are 0.328, 0.343 and 0.328, and their plain mean is 0.95095 N·m/A. K<sub>t</sub> from the back-EMF test agrees, with E<sub>n</sub> = 0.14.
 
 ![Torque constant, simulated run](guide_figures/torque_constant.png)
 
-*Torque against measured current, averaged over the three lock angles at each current, with the line of the reported K<sub>t</sub> (left). K<sub>t</sub> at each lock angle, the sixth harmonic fitted through the three, and the reported K<sub>t</sub> with its 95% interval (right).*
+*Torque against measured current, averaged over the three lock angles at each current, with the line of the reported K<sub>t</sub> (left). K<sub>t</sub> at each lock angle with its 95% interval, and the reported K<sub>t</sub> with its interval (right).*
 
 ### References
 
