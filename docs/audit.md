@@ -467,6 +467,10 @@ Every test at its defaults wrote 420 MB of run folders in all. The loaded speed 
 
 Updated to v0.25.0 on 2026-12-09, outside the repository, with the report: for each part, what it can claim, the evidence and where it lives, its figures, and the numbers it quotes with their sources. The numbers come from `scripts/run_every_test.py`, which now runs each test with the BotWheel's motor file and the simulated rig's file, as the window does, so each `run.json` names both (DAT-4). The results are the same as before.
 
+### GUI-2, TST-2 and DOC-2: on Windows
+
+The first walk-through on the Windows computer, on December 9, found F37 to F40, fixed in PR 17, and the reviews that followed found F41 to F43, fixed in PR 18, F44 to F46, fixed in PR 19, and F47, fixed in PR 20. After them, before v1.0.0: CI ran ten times in a row on main, on Ubuntu and Windows, and passed each time (TST-2). The user manual and the guide were walked through against the window, one test from each setup, and matched it (DOC-2). The window's wrapped labels, the form's decimals and a long run's responsiveness were checked then, and the report's screenshots taken (GUI-2).
+
 ## Left open at v1.0.0
 
 The audit plan's items without a result above, with what is left and when.
@@ -479,7 +483,6 @@ The audit plan's items without a result above, with what is left and when.
 | RT-6, RT-10 | P1 rig | The clocks' residual offset, and STOP's time from the button to the drives off (`hardware-phase.md`) | January |
 | MOT-4 | P1 | Motor files take a gear ratio of 1 only (F7), so a geared motor such as the RobStride 01 is refused rather than described wrongly | With a geared motor |
 | PER-3 | P1 | The window's work per tick at the end of the longest run | On Windows, before the rig |
-| GUI-2, TST-2, DOC-2 | P0 | The walk-through and screenshots on Windows, and ten passing runs in a row on Ubuntu and Windows | Before v1.0.0 |
 
 ## Log
 
@@ -503,5 +506,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-10, PR 18: F41 to F43, found in the review of v0.30.0, fixed: a formal register throughout the program's text, the guide with subscripts, links and figures, and the Signals view as a diagram of the rig (decision 034; v0.31.0).
 - 2026-12-10, PR 19: F44 to F46, found in the review of v0.31.0, fixed: the shaft's angle shown within its turn, the guide's figures at one scale with the rig checks as tables, and each plot checked against its source and its fit (decisions 004 and 034; v0.32.0).
 - 2026-12-10, PR 20: F47, found in the review of v0.32.0, fixed: the torque constant's panel of lock angles without the curve that three angles cannot test (decision 027; v0.33.0). F48 found and left open until after v1.0.0: the decision records' register.
+- v1.0.0: GUI-2, TST-2 and DOC-2 done; the exit criteria met: no S1 finding; every S2 finding fixed (10), checked (F11) or documented with its plan and date (F32, F34); the tests passing on Ubuntu and Windows ten times in a row; every citation checked or found as cited; the documents walked through against the window on Windows; the report's numbers traced to run folders.
 
 AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.

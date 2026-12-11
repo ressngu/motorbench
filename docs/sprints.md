@@ -11,7 +11,7 @@ The plan of November 11, 2026 ("Motor Test Bench: Rig Elements and MECH 410G Pla
 | 2, back-EMF and cogging | Nov 21–27 | Cogging, friction and back-EMF harmonics in the model; FFT helpers; the back-EMF and cogging tests | Both tests pass their checks | Back-EMF Nov 30 (#18–#21, v0.2.0); cogging and the shaft encoder Dec 1 (#22) | 4 days late |
 | 3, frequency response | Nov 28–Dec 4 | Electrical model; frequency-response estimate with Bode, Nyquist and margins; the frequency-response test; datasheet; nightly workflow | v0.3.0 (milestone 2) | Datasheet Dec 2 (#23); speed and position loop tests with Bode, Nyquist and margins Dec 4 (#27, v0.5.0); electrical model Dec 4 (#33) | On time. The plan's rule, all four procedures by Dec 4, held. No nightly workflow: CI runs every test on both systems in each pull request |
 | 4, documents | Dec 5–11 | Hardware classes with mocked connections; README, user manual, class diagram, review notes | v1.0.0-rc1 | User manual, class diagrams and documentation tests Dec 3 (#25) | Documents 8 days early. The hardware adapters moved to January, with the rig. The audit (#46 on) takes the place of review notes |
-| Final | Dec 12–20 | Report; fixes only | v1.0.0 Dec 20 | Report from Dec 9 | – |
+| Final | Dec 12–20 | Report; fixes only | v1.0.0 Dec 20 | v1.0.0 after the audit's fixes and the walk-through's; the report from Dec 9 | v1.0.0 before the final week, not at its end |
 
 ## Beyond the plan
 
@@ -24,6 +24,7 @@ The plan's scope was four test procedures. Once those were in, the rest of the r
 | Dec 6–7 | #36–#40 | Calibrated cradle readings, efficiency map, shorted-phase drag, cradle resonance, current-loop step |
 | Dec 7 | #41–#45 | Form precision, speed, motor files, shared modules, rig checks |
 | Dec 7 | #46–#52 | The audit before v1.0.0 (`docs/audit.md`): its records, settings declared once, Kt at three rotor angles, and each result's conditions named on the datasheet |
+| Dec 8–10 | #53–#65 | The audit's fixes: results' accuracy, timing, motor values, rig files, interlocks, run folders, which way positive turns and a fault for every rig check; then the walk-through's: the setup chosen first, the guide and the Signals view, their formal text, figures, links and diagram, and the plots checked against their sources |
 
 ## What changed and why
 
