@@ -5,7 +5,8 @@ links between documents are checked against the code, so a change that
 makes a document wrong fails in its own pull request. The source is
 read with ``ast``, so nothing here imports Qt.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
+reviewed and edited by me.
 """
 
 import ast
@@ -23,8 +24,12 @@ from motorbench.safety import BOTWHEEL_LIMITS
 ROOT = Path(__file__).parents[2]
 SOURCE = ROOT / "src" / "motorbench"
 ARCHITECTURE = ROOT / "docs" / "architecture.md"
+AUDIT = ROOT / "docs" / "audit.md"
+GUIDE = SOURCE / "guide.md"
 MANUAL = ROOT / "docs" / "user-manual.md"
 DOCUMENTS = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
+OFF_SCOPE_TERM = re.compile(r"\bstart[u]ps?\b", re.IGNORECASE)
+"""Off-scope venture wording excluded by AGENTS.md Rule 7 (F92)."""
 
 INTERFACES = (
     "MotorDrive",
@@ -279,3 +284,48 @@ def test_the_failure_modes_name_tests_that_exist() -> None:
     }
     assert named
     assert named <= defined, f"no such test: {sorted(named - defined)}"
+
+
+def tracked_markdown_documents() -> list[Path]:
+    """Return every tracked Markdown document in the repository."""
+    docs = [*DOCUMENTS, GUIDE, ROOT / "AGENTS.md"]
+    agents_dir = ROOT / ".agents"
+    if agents_dir.exists():
+        docs.extend(
+            sorted(
+                path
+                for path in agents_dir.rglob("*.md")
+                if "private" not in path.relative_to(agents_dir).parts
+            )
+        )
+    return [path for path in docs if path.exists()]
+
+
+def test_the_audit_com2_d1_distinguishes_built_lr1_from_deferred_lr2() -> None:
+    # Audit finding F92 and decision 023: LR-1 (current step) is built,
+    # while LR-2 (1 to 1500 Hz sweep) waits for hardware.
+    text = AUDIT.read_text(encoding="utf-8")
+    match = re.search(r"^\| D1,.*\|$", text, re.M)
+    assert match is not None, "D1 row missing from COM-2 in docs/audit.md"
+    row = match.group(0)
+    assert "LR-1" in row
+    assert "LR-2" in row
+    assert re.search(r"LR-2[^|]*waits for hardware", row)
+
+
+def test_markdown_documents_keep_course_project_scope() -> None:
+    # Audit finding F92 and AGENTS.md Rule 7: repository documents stay
+    # scoped to the course project and continued development after
+    # graduation.
+    hits = [
+        f"{path.relative_to(ROOT)}:{number}"
+        for path in tracked_markdown_documents()
+        for number, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        )
+        if OFF_SCOPE_TERM.search(line)
+    ]
+    assert not hits, f"off-scope wording in: {hits}"
+    audit_text = AUDIT.read_text(encoding="utf-8")
+    doc3 = audit_text.split("### DOC-3 and DOC-5:")[1].split("\n### ")[0]
+    assert "continued development after graduation" in doc3
