@@ -18,7 +18,7 @@ The testing protocol is especially motivated by the following papers:
 
 ## Status
 
-Version 1.0.0 runs sixteen tests on a simulated ODrive BotWheel:
+Version 1.1.0 runs sixteen tests on a simulated ODrive BotWheel:
 
 - The torque constant (locked rotor, at three rotor angles so that its torque ripple does not bias it; [decision 027](docs/decisions/027-torque-constant-across-rotor-angles.md)).
 - The phase resistance and inductance (the drive's own calibration, with the motor constant Km on the datasheet; [decision 017](docs/decisions/017-phase-resistance-and-inductance.md)).
