@@ -3,12 +3,16 @@
 The analysis is checked against points made from known values; the
 protocol, on a short run of the simulator.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
 from dataclasses import replace
+from pathlib import Path
+from typing import Any
 
+import matplotlib.figure as mpl_figure
 import numpy as np
 import pytest
 
@@ -19,7 +23,10 @@ from motorbench.efficiency_map import (
     EfficiencyMapTest,
     MapPoint,
     analyze_map,
+    map_grid,
     measure_point,
+    nominal_point,
+    plot_efficiency_map,
 )
 from motorbench.events import (
     DriveStates,
@@ -29,6 +36,7 @@ from motorbench.events import (
     TrialRow,
 )
 from motorbench.interfaces import DriveState, TorqueSeries
+from motorbench.motors import BOTWHEEL as BOTWHEEL_MOTOR
 from motorbench.procedure import Configuration
 from motorbench.sim import SimBench
 
@@ -88,22 +96,25 @@ def test_a_point_is_output_over_input() -> None:
 
 
 def test_the_nominal_speed_is_where_the_envelope_crosses_continuous() -> None:
-    # At 160 rpm the drive reaches the top 6 A; at 200 rpm only 4 A, so
-    # 5 A is halfway, at 180 rpm, with 0.9 N*m per amp.
+    # At 160 rpm the drive reaches the top 6 A (unsaturated); at 200
+    # and 220 rpm the voltage limit holds it to 4 and 3 A, crossing 5 A
+    # at 180 rpm with 0.9 N*m per amp (decision 020, 2026-12-12).
     points = (
         point(160.0, 3.0, 3.0),
         point(160.0, 6.0, 6.0),
         point(200.0, 3.0, 3.0),
         point(200.0, 6.0, 4.0),
+        point(220.0, 3.0, 3.0),
+        point(220.0, 6.0, 3.0),
     )
     result = analyze_map(EfficiencyMapRun(points, 5.0))
-    assert [p.iq_a for p in result.envelope] == [6.0, 4.0]
+    assert [p.iq_a for p in result.envelope] == [6.0, 4.0, 3.0]
     assert result.nominal_speed_rad_s == pytest.approx(rpm(180.0))
     assert result.nominal_torque_nm == pytest.approx(4.5)
     assert result.peak == points[1]  # 5.4 N*m at 160 rpm: the most out
     summary = EfficiencyMapTest().summary(result)
     assert summary["nominal_speed_rpm"] == pytest.approx(180.0)
-    assert summary["envelope_points"] == 1
+    assert summary["envelope_points"] == 2
 
 
 def test_a_map_that_never_reaches_continuous_has_no_nominal_point() -> None:
@@ -122,10 +133,10 @@ def test_a_map_that_never_reaches_continuous_has_no_nominal_point() -> None:
 
 def test_the_map_names_the_bus_it_holds_for() -> None:
     # Decision 028: the voltage is part of the result. The bus sagged
-    # from 36.2 to 35.8 V over these points.
+    # from 36.2 to 35.8 V over these two voltage-saturated points.
     points = (
-        point(160.0, 6.0, 6.0, 36.2),
-        point(200.0, 6.0, 4.0, 35.8),
+        point(160.0, 7.0, 6.0, 36.2),
+        point(200.0, 7.0, 4.0, 35.8),
     )
     test = EfficiencyMapTest()
     result = analyze_map(EfficiencyMapRun(points, 5.0))
@@ -215,3 +226,163 @@ def test_it_needs_the_loaded_configuration() -> None:
     assert EfficiencyMapTest.configuration is Configuration.LOADED
     with pytest.raises(ValueError, match="needs the rig loaded"):
         EfficiencyMapTest().check_rig(SimBench().rig())
+
+
+def test_nominal_speed_ignores_unsaturated_noise_at_equal_top() -> None:
+    # Audit F69 (decision 020, 2026-12-12): when top_current_a equals
+    # continuous_current_a, tiny noise around 5 A on unsaturated points
+    # must not trigger a false low-speed crossing.
+    noisy_unsat = (
+        point(40.0, 5.0, 5.002),
+        point(60.0, 5.0, 4.999),
+        point(160.0, 5.0, 5.001),
+        point(180.0, 5.0, 4.85),  # saturated (< 0.98 * 5 = 4.9)
+        point(200.0, 5.0, 3.35),  # saturated
+    )
+    speed, torque = nominal_point(noisy_unsat, 5.0)
+    assert speed / rpm(1.0) == pytest.approx(178.0, abs=0.1)
+    assert torque == pytest.approx(0.9 * 5.0, abs=1e-6)
+
+    # End-to-end on the simulator at top_current_a == continuous.
+    settings = EfficiencyMapSettings(
+        low_speed_rpm=40.0,
+        high_speed_rpm=220.0,
+        speed_step_rpm=20.0,
+        current_step_a=5.0,
+        top_current_a=5.0,
+        continuous_current_a=5.0,
+        settle_s=0.1,
+        record_s=0.2,
+        rest_s=0.0,
+    )
+    bench = SimBench(configuration=Configuration.LOADED, seed=1)
+    result = EfficiencyMapTest(settings).run(bench.rig())
+    assert result.nominal_speed_rad_s / rpm(1.0) == pytest.approx(
+        180.0, abs=5.0
+    )
+
+
+def test_nominal_speed_has_no_command_clamping_bias_on_coarse_speed_grid() -> (
+    None
+):
+    # Audit F69 (decision 020, 2026-12-12): an unsaturated
+    # command-clamped point at 140 rpm (6 A) must not pull the nominal
+    # crossing below the saturated line through 180-220 rpm.
+    envelope = (
+        point(140.0, 6.0, 6.0),  # unsaturated
+        point(200.0, 6.0, 3.5),  # saturated
+        # slope -1.5 A / 20 rpm -> 5 A at 180 rpm
+        point(220.0, 6.0, 2.0),
+    )
+    speed, torque = nominal_point(envelope, 5.0)
+    assert speed / rpm(1.0) == pytest.approx(180.0, rel=1e-6)
+    assert torque == pytest.approx(4.5, rel=1e-6)
+
+
+def test_nominal_speed_is_nan_when_extrapolation_is_invalid() -> None:
+    # Audit F69 safeguard: backward extrapolation requires a strictly
+    # falling saturated tail whose extrapolated speed lies between the
+    # last unsaturated speed (if any) and sat[0].speed_rad_s.
+    rising_tail = (
+        point(160.0, 6.0, 6.0),
+        point(180.0, 6.0, 4.0),
+        point(200.0, 6.0, 4.2),
+    )
+    speed, torque = nominal_point(rising_tail, 5.0)
+    assert math.isnan(speed)
+    assert math.isnan(torque)
+
+    past_unsat = (
+        point(160.0, 6.0, 6.0),
+        point(180.0, 6.0, 3.0),
+        point(200.0, 6.0, 2.0),  # extrapolates to 140 rpm < 160 rpm
+    )
+    speed, torque = nominal_point(past_unsat, 5.0)
+    assert math.isnan(speed)
+    assert math.isnan(torque)
+
+
+def test_nominal_torque_interpolates_linearly_without_low_current_pole() -> (
+    None
+):
+    # Audit F69: linear torque interpolation removes the 1 / b.iq_a pole
+    # near zero current (which biased torque by -48% here).
+    a = MapPoint(
+        rpm(160.0), 6.0, rpm(160.0), 5.5, 5.1, 100.0, 85.0, 30.0, 36.0
+    )
+    b = MapPoint(
+        rpm(240.0), 6.0, rpm(240.0), 0.02, -0.08, 10.0, -2.0, 30.0, 36.0
+    )
+    _, torque = nominal_point((a, b), 5.0)
+    share = (5.5 - 5.0) / (5.5 - 0.02)
+    assert torque == pytest.approx(5.1 + share * (-0.08 - 5.1), rel=1e-6)
+
+
+def test_plot_efficiency_map_keeps_contours_with_nan_efficiency_column(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Audit F69: a high-speed column with input_w < MIN_INPUT_W (NaN
+    # efficiency) must keep finite speed/torque values in map_grid()
+    # so contourf still draws all valid cells.
+    braking = MapPoint(
+        rpm(260.0), 6.0, rpm(260.0), 0.1, -0.1, -20.0, -2.7, 30.0, 36.0
+    )
+    braking_low = MapPoint(
+        rpm(260.0), 3.0, rpm(260.0), 0.1, -0.1, -20.0, -2.7, 30.0, 36.0
+    )
+    points = (
+        point(160.0, 3.0, 3.0),
+        point(160.0, 6.0, 6.0),
+        point(200.0, 3.0, 3.0),
+        point(200.0, 6.0, 4.0),
+        point(220.0, 3.0, 2.5),
+        point(220.0, 6.0, 2.5),
+        braking_low,
+        braking,
+    )
+    result = analyze_map(EfficiencyMapRun(points, 5.0))
+    grid_rpm, grid_nm, grid_pct = map_grid(result)
+    assert np.isfinite(grid_rpm).all()
+    assert np.isfinite(grid_nm).all()
+    assert np.isnan(grid_pct[:, -1]).all()
+    assert np.isfinite(grid_pct[:, :-1]).all()
+
+    contour_calls = 0
+
+    class RecordingFigure(mpl_figure.Figure):
+        def subplots(self, *args: Any, **kwargs: Any) -> Any:
+            axes = super().subplots(*args, **kwargs)
+            top = axes[0]
+            real_contourf = top.contourf
+
+            def spy_contourf(*cargs: Any, **ckwargs: Any) -> Any:
+                nonlocal contour_calls
+                contour_calls += 1
+                return real_contourf(*cargs, **ckwargs)
+
+            top.contourf = spy_contourf
+            return axes
+
+    monkeypatch.setattr("motorbench.efficiency_map.Figure", RecordingFigure)
+    path = tmp_path / "map.png"
+    plot_efficiency_map(result, path)
+    assert contour_calls == 1
+    assert path.stat().st_size > 0
+
+
+def test_for_motor_scales_top_current_and_caps_at_peak_current() -> None:
+    # Audit F69: for_motor() scales top_current_a to 1.2x continuous
+    # current, capped by peak_current_a, keeping top == continuous.
+    six_amp = replace(
+        BOTWHEEL_MOTOR.values, continuous_current_a=6.0, peak_current_a=15.0
+    )
+    settings = EfficiencyMapTest.for_motor(six_amp)
+    assert settings.continuous_current_a == 6.0
+    assert settings.top_current_a == pytest.approx(7.2)
+
+    capped = replace(
+        BOTWHEEL_MOTOR.values, continuous_current_a=6.0, peak_current_a=6.0
+    )
+    capped_settings = EfficiencyMapTest.for_motor(capped)
+    assert capped_settings.top_current_a == 6.0
+    assert capped_settings.continuous_current_a == 6.0

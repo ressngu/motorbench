@@ -185,6 +185,7 @@ def test_published_values_are_converted_to_motorbenchs_conventions(
         continuous_current_a=8.0,
         peak_current_a=20.0,
         max_temp_c=90.0,
+        min_bus_v=44.0,
     )
 
 

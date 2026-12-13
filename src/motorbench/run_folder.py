@@ -344,7 +344,16 @@ class Run[DataT, ResultT]:
             if absorber_limits is None:
                 absorber_limits = rig_file.absorber_limits
         self.limits = limits.strictest(procedure.safety_limits(limits))
-        procedure.check_limits(self.limits)
+        motor_values = (
+            None
+            if motor is None
+            else replace(
+                motor.values,
+                min_bus_v=self.limits.min_bus_v,
+                continuous_current_a=self.limits.continuous_current_a,
+            )
+        )
+        procedure.check_limits(self.limits, motor_values)
         timeout_s = (
             math.inf if rig_file is None else rig_file.reading_timeout_s
         )
@@ -371,7 +380,7 @@ class Run[DataT, ResultT]:
                     " them in the rig file's [absorber.limits] table."
                 )
             self.absorber_limits = absorber_limits.strictest(
-                procedure.absorber_safety_limits(absorber_limits)
+                procedure.absorber_safety_limits(absorber_limits, motor_values)
             )
             absorber = SafeDrive(
                 rig.absorber,

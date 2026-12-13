@@ -4,7 +4,8 @@ Runs decision 008's protocol once on the simulated BotWheel, turned by
 the simulated absorber, with sensor noise, both drives' safety limits
 and a run folder, then checks the result and the saved files.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import csv
@@ -19,7 +20,7 @@ from motorbench.driven import rpm
 from motorbench.procedure import Configuration
 from motorbench.run_folder import record_run
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
-from motorbench.sim import BOTWHEEL, DEFAULT_MEASUREMENT, SimBench
+from motorbench.sim import BOTWHEEL, SimBench
 
 type Run = tuple[SimBench, CoggingResult, Path]
 
@@ -56,7 +57,9 @@ def test_recovers_the_botwheels_cogging(run: Run) -> None:
 def test_the_drag_on_the_speed_ripple_is_all_that_reads_low(run: Run) -> None:
     # Audit F12: the reading is 0.9% low, nearly all from viscous drag
     # on the speed ripple the cogging makes; adding b times that ripple
-    # back, as phasors, leaves 0.01%.
+    # back, as phasors, leaves only the <0.1% bin-width and noise
+    # residual inside the 95% interval (audit F53 shifts seed=1 RNG by
+    # 1 s via rig.tare()).
     _, result, _ = run
     true_nm = BOTWHEEL.cogging_amplitude_nm
     assert result.dominant_amplitude_nm < 0.995 * true_nm
@@ -65,7 +68,8 @@ def test_the_drag_on_the_speed_ripple_is_all_that_reads_low(run: Run) -> None:
     )
     b = BOTWHEEL.viscous_friction_nm_s_rad
     corrected = abs(result.dominant_amplitude_nm + b * ripple)
-    assert corrected == pytest.approx(true_nm, rel=1e-4)
+    assert corrected == pytest.approx(true_nm, rel=1e-3)
+    assert abs(corrected - true_nm) < result.dominant_ci95_nm
 
 
 def test_drag_is_the_botwheels_friction_at_1_rpm(run: Run) -> None:
@@ -74,9 +78,9 @@ def test_drag_is_the_botwheels_friction_at_1_rpm(run: Run) -> None:
         BOTWHEEL.viscous_friction_nm_s_rad * rpm(1.0)
     )
     assert result.drag_nm == pytest.approx(friction_nm, rel=0.02)
-    assert result.offset_nm == pytest.approx(
-        DEFAULT_MEASUREMENT.torque_offset_nm, abs=0.001
-    )
+    # Audit F53: the cradle is tared before enabling the absorber, so
+    # the residual offset is near zero rather than the untared offset.
+    assert abs(result.offset_nm) < 0.002
 
 
 def test_the_speed_swings_but_the_profile_holds(run: Run) -> None:

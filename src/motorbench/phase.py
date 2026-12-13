@@ -9,7 +9,8 @@ temperature is read straight after, and the resistance is corrected to
 inductance in Table I; every reading of the drive is sent out, so the
 run folder keeps them (decision 005).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 from collections.abc import Mapping
@@ -51,7 +52,7 @@ class PhaseSettings:
         2.5,
         label="Calibration current",
         unit="A",
-        low=0.5,
+        low=0.1,
         high=50.0,
         motor=FromMotor("continuous_current_a", scale=0.5),
     )
@@ -269,7 +270,9 @@ def plot_phase(result: PhaseResult, path: Path) -> None:
     measured = np.array([t.resistance_ohm for t in result.trials])
     fig = Figure(figsize=(6.4, 7.2), layout="constrained")
     top, bottom = fig.subplots(2, 1)
-    span = np.linspace(REFERENCE_C, max(temps.max(), REFERENCE_C + 1.0), 50)
+    low_c = min(float(temps.min()), REFERENCE_C)
+    high_c = max(float(temps.max()), low_c + 1.0, REFERENCE_C)
+    span = np.linspace(low_c, high_c, 50)
     copper = 1.0 + COPPER_COEFF_PER_K * (span - REFERENCE_C)
     top.fill_between(
         span,

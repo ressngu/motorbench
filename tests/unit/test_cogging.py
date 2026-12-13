@@ -3,7 +3,8 @@
 The passes are made up from a known cogging waveform, so each check
 compares the analysis with the answer it should find.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -30,6 +31,7 @@ from motorbench.cogging import (
     plot_cogging,
     speed_profile,
 )
+from motorbench.cradle import CalibratedTorqueSensor, CradleCalibration
 from motorbench.driven import rpm
 from motorbench.events import NULL_SINK
 from motorbench.interfaces import (
@@ -43,7 +45,7 @@ from motorbench.interfaces import (
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration, Rig
 from motorbench.safety import ABSORBER_LIMITS
-from motorbench.sim import SimBench, SimClock
+from motorbench.sim import DEFAULT_MEASUREMENT, SimBench, SimClock
 
 ORDER = 270  # the BotWheel's expected cogging order (decision 008)
 AMPLITUDE_NM = 0.025
@@ -427,3 +429,70 @@ def test_a_slipping_coupling_stops_the_test() -> None:
         CoggingTest(settings).run(rig)
     assert bench.absorber_drive is not None
     assert not bench.absorber_drive.enabled  # run() turned it off
+
+
+def test_cogging_tares_the_cradle_before_enabling_the_absorber() -> None:
+    # Audit F53 (decision 019): CoggingTest must tare the cradle before
+    # enabling the absorber so readings obey the tared contract.
+    bench = SimBench(configuration=Configuration.DRIVEN, seed=1)
+    rig = bench.rig()
+    order: list[str] = []
+    real_tare = rig.torque.tare
+    absorber = bench.absorber_drive
+    assert absorber is not None
+    real_enable = absorber.enable
+
+    def spy_tare() -> None:
+        order.append("tare")
+        real_tare()
+
+    def spy_enable() -> None:
+        order.append("enable")
+        real_enable()
+
+    rig.torque.tare = spy_tare  # type: ignore[method-assign]
+    absorber.enable = spy_enable  # type: ignore[method-assign]
+    settings = CoggingSettings(speed_rpm=5.0, trials=2, settle_s=0.5)
+    CoggingTest(settings).execute(rig, NULL_SINK)
+    assert order == ["tare", "enable"]
+
+
+def test_cogging_with_asymmetric_cradle_calibration_matches_zero_offset() -> (
+    None
+):
+    # Audit F53 (decision 019): with S+ != S- and a 0.50 N·m raw cradle
+    # offset, taring removes the asymmetric-sensitivity bias.
+    cal = CradleCalibration(
+        run="cal",
+        sensitivity_pos=1.02,
+        sensitivity_neg=0.98,
+        uncertainty_pct=0.1,
+        low_nm=1.0,
+        high_nm=7.0,
+    )
+    settings = CoggingSettings(speed_rpm=2.0, trials=2, settle_s=0.5)
+
+    def run_with_offset(offset_nm: float) -> CoggingResult:
+        measurement = replace(
+            DEFAULT_MEASUREMENT,
+            torque_offset_nm=offset_nm,
+            torque_noise_nm=0.0,
+        )
+        bench = SimBench(
+            configuration=Configuration.DRIVEN,
+            measurement=measurement,
+            seed=1,
+        )
+        rig = bench.rig()
+        calibrated = replace(
+            rig, torque=CalibratedTorqueSensor(rig.torque, cal)
+        )
+        return CoggingTest(settings).run(calibrated)
+
+    reference = run_with_offset(0.0)
+    with_offset = run_with_offset(0.50)
+    assert with_offset.dominant_amplitude_nm == pytest.approx(
+        reference.dominant_amplitude_nm, rel=5e-3
+    )
+    assert with_offset.drag_nm == pytest.approx(reference.drag_nm, rel=5e-3)
+    assert abs(with_offset.offset_nm) < 0.002

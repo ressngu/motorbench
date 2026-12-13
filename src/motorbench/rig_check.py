@@ -42,6 +42,7 @@ from motorbench.interfaces import (
     TorqueSeries,
     VoltageSeries,
 )
+from motorbench.motors import MotorValues
 from motorbench.params import (
     FromMotor,
     check_params,
@@ -624,7 +625,9 @@ class DrivenRigCheck(
         """Return the settings of decision 025's checks."""
         return DEFAULT_DRIVEN
 
-    def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
+    def absorber_safety_limits(
+        self, limits: SafetyLimits, motor: MotorValues | None = None
+    ) -> SafetyLimits:
         """Cap the shaft's speed: the motor's drive is off."""
         return replace(
             limits,

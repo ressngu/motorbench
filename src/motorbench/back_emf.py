@@ -13,7 +13,8 @@ shares none of its sensors.
 As in the torque-constant test, the trials run in a random order and
 the fit comes with a 95% confidence interval.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -36,9 +37,11 @@ from motorbench.events import (
 )
 from motorbench.interfaces import DriveState, VoltageSeries
 from motorbench.intervals import t95
+from motorbench.motors import MotorValues
 from motorbench.params import (
     FromMotor,
     check_params,
+    for_motor,
     param,
 )
 from motorbench.procedure import (
@@ -58,6 +61,30 @@ At 23 rad/s the BotWheel's back-EMF peak is 25 V, below the lowest bus
 voltage the safety layer allows (32 V), so the open phases never push
 current through the drive's diodes.
 """
+
+BACK_EMF_BUS_SHARE = 0.8
+"""Share of the minimum bus voltage allowed for line-to-line peak
+back-EMF (matches the BotWheel's 25.25 / 32 V margin; audit F55).
+"""
+
+BACK_EMF_SPEED_HEADROOM = 1.1
+"""Headroom factor between the motor-scaled top test speed and the
+back-EMF speed cap, matching the BotWheel's 200 rpm vs 23 rad/s cap
+(audit F55).
+"""
+
+
+def back_emf_speed_cap(
+    motor: MotorValues, min_bus_v: float | None = None
+) -> float:
+    """Return speed where peak line-to-line back-EMF hits 80% of bus.
+
+    Bounds the open-circuit voltage below the minimum bus voltage so
+    body diodes never conduct while the motor drive is off (audit F55).
+    """
+    bus_v = motor.min_bus_v if min_bus_v is None else min_bus_v
+    return BACK_EMF_BUS_SHARE * bus_v / motor.ke_v_s_rad
+
 
 MAX_HARMONIC = 40
 """Highest harmonic counted in the THD, if the sample rate allows.
@@ -242,6 +269,57 @@ class BackEmfTest(
         """Return the settings of decision 007's protocol."""
         return DEFAULT_SETTINGS
 
+    @classmethod
+    def for_motor(
+        cls, motor: MotorValues | None, min_bus_v: float | None = None
+    ) -> BackEmfSettings:
+        """Return the protocol for a motor (decision 030; audit F55).
+
+        Scales the eight test speeds down when ``0.8 * min_bus_v / ke``
+        is below the default 200 rpm top speed so the open-circuit
+        back-EMF never reaches the minimum bus voltage.
+        """
+        if motor is None:
+            return DEFAULT_SETTINGS
+        settings = for_motor(DEFAULT_SETTINGS, motor)
+        cap_rad_s = min(SPEED_CAP_RAD_S, back_emf_speed_cap(motor, min_bus_v))
+        if max(settings.speeds_rad_s) <= cap_rad_s:
+            return settings
+        top_rad_s = cap_rad_s / BACK_EMF_SPEED_HEADROOM
+        min_period_rad_s = (
+            1.05 * 2.0 * math.pi / (settings.pole_pairs * settings.record_s)
+        )
+        low_rad_s = max(top_rad_s / 8.0, min_period_rad_s)
+        if low_rad_s < top_rad_s:
+            speeds = tuple(
+                low_rad_s + (top_rad_s - low_rad_s) * k / 7.0 for k in range(8)
+            )
+        else:
+            speeds = tuple(top_rad_s * k / 8.0 for k in range(1, 9))
+        return replace(settings, speeds_rad_s=speeds)
+
+    def check_limits(
+        self, limits: SafetyLimits, motor: MotorValues | None = None
+    ) -> None:
+        """Refuse speeds above motor speed or back-EMF bus bounds."""
+        super().check_limits(limits, motor)
+        max_speed = max(self.settings.speeds_rad_s)
+        if max_speed > limits.max_speed_rad_s:
+            raise ValueError(
+                f"Back-EMF top speed ({max_speed / rpm(1.0):.0f} rpm) must be"
+                f" at most {limits.max_speed_rad_s / rpm(1.0):.0f} rpm, the"
+                " motor's speed limit."
+            )
+        if motor is not None:
+            cap_rad_s = back_emf_speed_cap(motor, limits.min_bus_v)
+            if max_speed > cap_rad_s:
+                raise ValueError(
+                    f"Back-EMF top speed ({max_speed / rpm(1.0):.0f} rpm)"
+                    f" must be at most {cap_rad_s / rpm(1.0):.0f} rpm so the"
+                    " line-to-line back-EMF stays within 80% of the"
+                    f" {limits.min_bus_v:g} V minimum bus voltage."
+                )
+
     def plan(self) -> list[float]:
         """Return every trial's speed, in a seeded random order."""
         s = self.settings
@@ -250,13 +328,20 @@ class BackEmfTest(
         order = rng.permutation(np.repeat(speeds, s.trials))
         return [float(v) for v in order]
 
-    def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
+    def absorber_safety_limits(
+        self, limits: SafetyLimits, motor: MotorValues | None = None
+    ) -> SafetyLimits:
         """Cap the shaft's speed (decision 007).
 
         The motor's drive stays off, so its readings aren't checked:
-        the absorber's guard the shaft.
+        the absorber's guard the shaft. Never raises a slower
+        absorber's own limit, and tightens to the motor's back-EMF
+        voltage bound when motor values are given (audit F55).
         """
-        return replace(limits, max_speed_rad_s=SPEED_CAP_RAD_S)
+        cap_rad_s = min(limits.max_speed_rad_s, SPEED_CAP_RAD_S)
+        if motor is not None:
+            cap_rad_s = min(cap_rad_s, back_emf_speed_cap(motor))
+        return replace(limits, max_speed_rad_s=cap_rad_s)
 
     def execute(self, rig: Rig, events: EventSink) -> list[Trial]:
         """Run every trial, then ramp back to a stop.

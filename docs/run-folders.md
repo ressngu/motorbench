@@ -76,7 +76,8 @@ Each test lists the keys of its `summary.json` and the columns of its `trials.cs
 
 ### `shorted_drag`
 
-- Always: `damping_nm_s_rad`, `damping_ci95_nm_s_rad`, `km_nm_sqrt_w`, `km_ci95_nm_sqrt_w`, `time_constant_ms`, `time_constant_ci95_ms`, `fit_r2`, `largest_drag_nm`, `largest_drag_speed_rpm`, `peak_drag_nm`, `peak_drag_speed_rpm`, `temp_range_c`
+- Always: `damping_nm_s_rad`, `damping_ci95_nm_s_rad`, `km_nm_sqrt_w`, `km_ci95_nm_sqrt_w`, `fit_r2`, `largest_drag_nm`, `largest_drag_speed_rpm`, `temp_range_c`
+- When the drag curvature resolves a positive electrical time constant L/R (audit F54): `time_constant_ms`, `time_constant_ci95_ms`, `peak_drag_nm`, `peak_drag_speed_rpm`
 - `trials.csv`: `shorted` (1 or 0), `command_rad_s`, `speed_rad_s`, `torque_nm`, `temp_c`
 
 ### `thermal`

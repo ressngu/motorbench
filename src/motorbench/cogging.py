@@ -18,7 +18,8 @@ be the least common multiple of the slots and poles (Zhu & Howe,
 before the peak-to-peak value is taken, IEEE Std 1812's measure of
 cogging.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -41,6 +42,7 @@ from motorbench.events import (
 )
 from motorbench.interfaces import AngleSeries, ShaftEncoder, TorqueSeries
 from motorbench.intervals import mean_ci
+from motorbench.motors import MotorValues
 from motorbench.params import (
     check_params,
     param,
@@ -258,13 +260,19 @@ class CoggingTest(
         """Return the settings of decision 008's protocol."""
         return DEFAULT_SETTINGS
 
-    def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
+    def absorber_safety_limits(
+        self, limits: SafetyLimits, motor: MotorValues | None = None
+    ) -> SafetyLimits:
         """Cap the shaft's speed near the test's.
 
         The motor's drive stays off, so its readings aren't checked:
-        the absorber's guard the shaft (decision 007).
+        the absorber's guard the shaft (decision 007). Never raises a
+        slower absorber's own speed limit (audit F55).
         """
-        return replace(limits, max_speed_rad_s=SPEED_CAP_RAD_S)
+        return replace(
+            limits,
+            max_speed_rad_s=min(limits.max_speed_rad_s, SPEED_CAP_RAD_S),
+        )
 
     def settings_dict(self) -> dict[str, object]:
         """Return the settings and what follows from them."""
@@ -277,13 +285,17 @@ class CoggingTest(
     def execute(self, rig: Rig, events: EventSink) -> list[Pass]:
         """Run every pass, then ramp back to a stop.
 
-        The motor's drive is never enabled. Both drives are read every
-        ``state_period_s`` throughout, so the safety layer always has
-        fresh readings, and every reading is sent out (decision 005).
+        The cradle is tared with both drives off before enabling the
+        absorber so calibrated readings obey the tared contract
+        (decision 019; audit F53). The motor's drive is never enabled.
+        Both drives are read every ``state_period_s`` throughout, so
+        the safety layer always has fresh readings, and every reading
+        is sent out (decision 005).
         """
         if rig.absorber is None or rig.encoder is None:
             raise ValueError("Cogging needs the absorber and the encoder.")
         s = self.settings
+        rig.tare()
         absorber = AbsorberSpeed(rig.absorber, rig, s.state_period_s, events)
         absorber.drive.enable()
         passes: list[Pass] = []

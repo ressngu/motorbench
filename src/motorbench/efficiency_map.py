@@ -12,13 +12,14 @@ envelope. The nominal speed is where that limit cuts the continuous
 current: the rated working point, in maxon's terms. Every reading is
 sent out as events, so the run folder keeps them (decision 005).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import itertools
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
 import numpy as np
@@ -34,9 +35,12 @@ from motorbench.events import (
     TrialRow,
 )
 from motorbench.interfaces import DriveState, TorqueSeries
+from motorbench.motors import MotorValues
 from motorbench.params import (
     FromMotor,
+    Param,
     check_params,
+    for_motor,
     param,
 )
 from motorbench.procedure import (
@@ -316,6 +320,32 @@ class EfficiencyMapTest(
         """Return the settings of decision 020's protocol."""
         return DEFAULT_SETTINGS
 
+    @classmethod
+    def for_motor(cls, motor: MotorValues | None) -> EfficiencyMapSettings:
+        """Return the protocol for a motor (decision 030; audit F69).
+
+        Sets the continuous current from the motor file and scales the
+        top current to 1.2 times the continuous current, capped by the
+        motor's peak current and the parameter's upper limit, while
+        keeping ``top_current_a >= continuous_current_a`` valid.
+        """
+        if motor is None:
+            return DEFAULT_SETTINGS
+        settings = for_motor(DEFAULT_SETTINGS, motor)
+        top_field = next(
+            f
+            for f in fields(EfficiencyMapSettings)
+            if f.name == "top_current_a"
+        )
+        top_param: Param = top_field.metadata["param"]
+        scaled = min(
+            1.2 * motor.continuous_current_a,
+            motor.peak_current_a,
+            top_param.high,
+        )
+        top_a = max(top_param.low, round(scaled, top_param.decimals))
+        return replace(settings, top_current_a=top_a)
+
     def execute(self, rig: Rig, events: EventSink) -> EfficiencyMapRun:
         """Hold each speed, and ramp the current to each level there.
 
@@ -469,10 +499,11 @@ def analyze_map(run: EfficiencyMapRun) -> EfficiencyMapResult:
     """Find the envelope, the nominal point and the peak efficiency.
 
     At each speed the envelope is the point at the top current. The
-    nominal speed is where the envelope's current falls through the
-    continuous current, between two speeds, by linear interpolation;
-    the torque there is the continuous current times the torque per
-    amp, interpolated the same way.
+    nominal speed is where the voltage-saturated envelope's current
+    falls to the continuous current, by linear interpolation along the
+    saturated tail (or bounded backward extrapolation from its first
+    two saturated points), with the nominal torque interpolated
+    linearly (decision 020, note of 2026-12-12; audit F69).
     """
     envelope: dict[float, MapPoint] = {}
     for point in run.points:
@@ -500,20 +531,49 @@ def analyze_map(run: EfficiencyMapRun) -> EfficiencyMapResult:
 def nominal_point(
     envelope: Sequence[MapPoint], continuous_a: float
 ) -> tuple[float, float]:
-    """Return where the envelope's current falls to the continuous one.
+    """Return where the voltage-saturated envelope reaches continuous_a.
+
+    Uses at least two voltage-saturated points (``p.saturated``)
+    so unsaturated command-clamped points neither trigger false noise
+    crossings when ``top_current_a == continuous_current_a`` nor pull
+    the crossing low on coarse speed grids (decision 020, note of
+    2026-12-12; audit F69). When bracketed by two saturated points,
+    interpolates speed and torque linearly. When the first saturated
+    point already lies below ``continuous_a``, extrapolates backward
+    from the first two saturated points only if current decreases with
+    speed and the extrapolated speed lies between the last unsaturated
+    speed (if any) and the first saturated speed.
 
     Returns:
         The speed and the torque there, or NaN for both if the
-        envelope's current doesn't fall through it.
+        voltage-saturated envelope does not define the crossing.
     """
-    for a, b in itertools.pairwise(envelope):
-        if a.iq_a >= continuous_a > b.iq_a:
+    saturated = [p for p in envelope if p.saturated]
+    if len(saturated) < 2:
+        return math.nan, math.nan
+    for a, b in itertools.pairwise(saturated):
+        if a.iq_a >= continuous_a >= b.iq_a and a.iq_a > b.iq_a:
             share = (a.iq_a - continuous_a) / (a.iq_a - b.iq_a)
-            per_amp_a = a.torque_nm / a.iq_a
-            per_amp_b = b.torque_nm / b.iq_a if b.iq_a > 0.0 else per_amp_a
             speed = a.speed_rad_s + share * (b.speed_rad_s - a.speed_rad_s)
-            per_amp = per_amp_a + share * (per_amp_b - per_amp_a)
-            return speed, per_amp * continuous_a
+            torque = a.torque_nm + share * (b.torque_nm - a.torque_nm)
+            return speed, torque
+    first, second = saturated[0], saturated[1]
+    if first.iq_a < continuous_a and first.iq_a > second.iq_a:
+        share = (first.iq_a - continuous_a) / (first.iq_a - second.iq_a)
+        speed = first.speed_rad_s + share * (
+            second.speed_rad_s - first.speed_rad_s
+        )
+        before = [
+            p
+            for p in envelope
+            if not p.saturated and p.speed_rad_s < first.speed_rad_s
+        ]
+        low_speed = before[-1].speed_rad_s if before else 0.0
+        if low_speed <= speed <= first.speed_rad_s and speed > 0.0:
+            torque = first.torque_nm + share * (
+                second.torque_nm - first.torque_nm
+            )
+            return speed, torque
     return math.nan, math.nan
 
 
@@ -532,7 +592,9 @@ def map_grid(
     Returns:
         Speed in rpm, torque in N·m and efficiency in percent, each one
         row per current and one column per speed; a cell with no
-        measured point is NaN in all three.
+        measured point is NaN in all three, and a measured point with
+        non-finite efficiency keeps its finite speed and torque with
+        NaN percent (audit F69).
     """
     speeds = sorted({p.command_rad_s for p in result.points})
     currents = sorted({p.command_a for p in result.points})
@@ -547,11 +609,12 @@ def map_grid(
             point = at.get((speed, current))
             if point is None or point.saturated:
                 point = edge.get(speed)
-            if point is None or not math.isfinite(point.efficiency):
+            if point is None:
                 continue
             speed_rpm[row, col] = point.speed_rad_s / rpm(1.0)
             torque_nm[row, col] = point.torque_nm
-            percent[row, col] = 100.0 * point.efficiency
+            if math.isfinite(point.efficiency):
+                percent[row, col] = 100.0 * point.efficiency
     return speed_rpm, torque_nm, percent
 
 
@@ -574,6 +637,8 @@ def plot_efficiency_map(result: EfficiencyMapResult, path: Path) -> None:
     if (
         min(grid_rpm.shape) >= 2
         and np.isfinite(grid_rpm).all()
+        and np.isfinite(grid_nm).all()
+        and np.isfinite(grid_percent).any()
         and np.ptp(grid_rpm) > 0.0
         and np.ptp(grid_nm) > 0.0
     ):

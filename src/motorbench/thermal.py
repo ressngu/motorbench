@@ -10,7 +10,8 @@ winding at its rated temperature in 25 °C air (decision 011). Every
 reading is sent out as events, so the run folder keeps them
 (decision 005).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import itertools
@@ -18,6 +19,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -219,25 +221,37 @@ class ThermalModel:
     ) -> NDArray[np.float64]:
         """Return the winding temperature at each time.
 
-        The motor starts at air temperature at t = 0. Each step is a
+        The motor starts at air temperature at t = 0 (and any sample
+        before the first step returns ``air_c``). Each step is a
         (start time, current) pair, in order, starting at 0 s; within a
-        step the model is linear, so it is solved exactly.
+        step the model is linear and is solved in eigen-coordinates
+        using ``phi1(z) = expm1(z) / z`` so ``det(A) == 0`` at the
+        thermal runaway threshold has no singularity (audit F70).
         """
-        out = np.empty_like(t_s)
-        x = np.array([self.air_c, self.air_c])
+        out = np.full_like(t_s, self.air_c, dtype=float)
+        x = np.array([self.air_c, self.air_c], dtype=float)
         ends = [start for start, _ in steps[1:]] + [math.inf]
         for (start_s, current_a), end_s in zip(steps, ends, strict=True):
-            # x(t) = x_ss + V exp(L t) V^-1 (x0 - x_ss); L: real rates
+            # In eigen-coordinates x = V y, each mode obeys
+            # dy_k/dt = lambda_k y_k + c_k, with exact solution
+            # y_k(dt) = y0_k + dt * phi1(lambda_k * dt) * slope_k.
             a, b = self.system(current_a)
             rates, vectors = (part.real for part in np.linalg.eig(a))
-            steady = np.linalg.solve(a, -b)
-            weights = np.linalg.solve(vectors, x - steady)
+            y0 = np.linalg.solve(vectors, x)
+            forcing = np.linalg.solve(vectors, b)
+            slope = rates * y0 + forcing
             inside = (t_s >= start_s) & (t_s < end_s)
-            decay = np.exp(np.outer(t_s[inside] - start_s, rates))
-            out[inside] = steady[0] + (decay * weights) @ vectors[0]
-            if math.isfinite(end_s):
-                end_decay = np.exp(rates * (end_s - start_s))
-                x = steady + vectors @ (end_decay * weights)
+            with np.errstate(over="ignore", invalid="ignore"):
+                if inside.any():
+                    dt = t_s[inside] - start_s
+                    z = np.outer(dt, rates)
+                    phi = _phi1(z)
+                    y = y0 + (dt[:, None] * phi) * slope
+                    out[inside] = y @ vectors[0]
+                if math.isfinite(end_s):
+                    step_dt = end_s - start_s
+                    phi_end = _phi1(rates * step_dt)
+                    x = vectors @ (y0 + step_dt * phi_end * slope)
         return out
 
     def continuous_current_a(self, rated_c: float) -> float:
@@ -507,6 +521,45 @@ class ThermalTest(TestWithSettings[HeatRun, ThermalResult, ThermalSettings]):
 NAMES = ("c_w_j_k", "c_h_j_k", "r_wh_k_w", "r_ha_k_w")
 """The fitted parameters that must be positive, fitted as logarithms."""
 
+FIT_LOWER = np.array(
+    [
+        math.log(1e-2),
+        math.log(1e-2),
+        math.log(1e-3),
+        math.log(1e-3),
+        -50.0,
+    ]
+)
+"""Lower physical bounds for bounded TRF fallback in ``fit_thermal()``
+(C_w, C_h >= 1e-2 J/K; R_wh, R_ha >= 1e-3 K/W; air_c >= -50 °C;
+audit F70).
+"""
+
+FIT_UPPER = np.array(
+    [
+        math.log(1e6),
+        math.log(1e6),
+        math.log(1e4),
+        math.log(1e4),
+        100.0,
+    ]
+)
+"""Upper physical bounds for bounded TRF fallback in ``fit_thermal()``
+(C_w, C_h <= 1e6 J/K; R_wh, R_ha <= 1e4 K/W; air_c <= 100 °C;
+audit F70).
+"""
+
+
+def _phi1(z: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Return ``(exp(z) - 1) / z`` accurately near ``z = 0``."""
+    small = np.abs(z) <= 1e-8
+    safe_z = np.where(small, 1.0, z)
+    series = 1.0 + z * (0.5 + z / 6.0)
+    with np.errstate(over="ignore", invalid="ignore"):
+        ratio = np.expm1(safe_z) / safe_z
+    out: NDArray[np.float64] = np.where(small, series, ratio)
+    return out
+
 
 def current_steps(run: HeatRun) -> list[tuple[float, float]]:
     """Return the baseline, heating and cooling as current steps.
@@ -547,7 +600,13 @@ def fit_thermal(
     slow_s = max(run.heat_off_s - run.heat_on_s, 60.0) / 2.0
 
     def model_of(theta: NDArray[np.float64]) -> ThermalModel:
-        c_w, c_h, r_wh, r_ha = np.exp(theta[:4])
+        with np.errstate(over="ignore", under="ignore"):
+            c_w, c_h, r_wh, r_ha = np.exp(theta[:4])
+        if not all(
+            math.isfinite(float(v)) and float(v) > 0.0
+            for v in (c_w, c_h, r_wh, r_ha)
+        ):
+            raise ValueError("Thermal parameters overflowed physical bounds.")
         return ThermalModel(
             float(c_w),
             float(c_h),
@@ -560,7 +619,7 @@ def fit_thermal(
     def residuals(theta: NDArray[np.float64]) -> NDArray[np.float64]:
         return model_of(theta).winding_c(run.t_s, steps) - run.temp_c
 
-    best = None
+    best: Any = None
     for fast_s in (20.0, 60.0, 200.0):
         # Starting points only: a fifth of the resistance from winding
         # to housing, the rest to the air. The fit moves from them.
@@ -574,8 +633,38 @@ def fit_thermal(
                 air_c,
             ]
         )
-        fit = optimize.least_squares(residuals, guess, method="lm")
-        if fit.success and (best is None or fit.cost < best.cost):
+        fit: Any = None
+        try:
+            fit = optimize.least_squares(residuals, guess, method="lm")
+        except (
+            ZeroDivisionError,
+            FloatingPointError,
+            np.linalg.LinAlgError,
+            ValueError,
+        ):
+            fit = None
+        if fit is None or not fit.success:
+            clipped = np.clip(guess, FIT_LOWER + 1e-6, FIT_UPPER - 1e-6)
+            try:
+                fit = optimize.least_squares(
+                    residuals,
+                    clipped,
+                    method="trf",
+                    bounds=(FIT_LOWER, FIT_UPPER),
+                )
+            except (
+                ZeroDivisionError,
+                FloatingPointError,
+                np.linalg.LinAlgError,
+                ValueError,
+            ):
+                fit = None
+        if (
+            fit is not None
+            and fit.success
+            and math.isfinite(fit.cost)
+            and (best is None or fit.cost < best.cost)
+        ):
             best = fit
     if best is None:
         raise RuntimeError(

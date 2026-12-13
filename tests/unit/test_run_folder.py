@@ -48,6 +48,7 @@ from motorbench.interfaces import (
 )
 from motorbench.loop_response import LoadedSpeedLoopTest, SpeedLoopTest
 from motorbench.motors import BOTWHEEL as BOTWHEEL_FILE
+from motorbench.motors import MotorValues
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.rigs import SIMULATED_RIG, RigFile
@@ -65,6 +66,10 @@ from motorbench.run_folder import (
     with_measured_kt,
 )
 from motorbench.safety import BOTWHEEL_LIMITS, SafetyLimits, SafetyStopError
+from motorbench.shorted_drag import (
+    SPEED_CAP_RAD_S as SHORTED_SPEED_CAP_RAD_S,
+)
+from motorbench.shorted_drag import ShortedDragSettings, ShortedDragTest
 from motorbench.sim import BOTWHEEL, SimBench, SimClock
 from motorbench.torque_constant import (
     TorqueConstantSettings,
@@ -393,7 +398,9 @@ class SpinsAtSpeed(TestProcedure[float, float]):
     method = "Absorber at 10 rad/s"
     configuration = Configuration.DRIVEN
 
-    def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
+    def absorber_safety_limits(
+        self, limits: SafetyLimits, motor: MotorValues | None = None
+    ) -> SafetyLimits:
         return replace(limits, max_speed_rad_s=23.0)
 
     def settings_dict(self) -> dict[str, object]:
@@ -963,3 +970,27 @@ def test_latest_calibration_uses_rig_quantization_step_not_fluctuation(
     hw_cal = latest_calibration(tmp_path, rig_info, quantized_cradle)
     assert hw_cal is not None
     assert hw_cal.resolution_nm == pytest.approx(0.002)
+
+
+def test_run_propagates_tightened_continuous_current_to_absorber_cap(
+    tmp_path: Path,
+) -> None:
+    # Audit F55: Run.__init__() passes active continuous_current_a into
+    # motor_values so ShortedDragTest.absorber_safety_limits() matches
+    # check_limits().
+    bench = SimBench(seed=1, configuration=Configuration.DRIVEN)
+    tight = replace(BOTWHEEL_LIMITS, continuous_current_a=2.0)
+    settings = ShortedDragSettings(
+        low_speed_rpm=5.0, high_speed_rpm=15.0, speed_step_rpm=5.0
+    )
+    run = Run(
+        ShortedDragTest(settings),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=tight,
+        absorber_limits=ABSORBER_LIMITS,
+        motor=BOTWHEEL_FILE,
+    )
+    assert run.absorber_limits is not None
+    assert run.absorber_limits.max_speed_rad_s < SHORTED_SPEED_CAP_RAD_S

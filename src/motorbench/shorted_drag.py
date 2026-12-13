@@ -40,9 +40,11 @@ from motorbench.events import (
 )
 from motorbench.interfaces import DriveState, ShortPhases, TorqueSeries
 from motorbench.intervals import t95
+from motorbench.motors import MotorValues
 from motorbench.params import (
     FromMotor,
     check_params,
+    for_motor,
     param,
 )
 from motorbench.procedure import (
@@ -67,6 +69,34 @@ which the winding carries indefinitely. The motor's drive is off, and
 its current flows in the short, not the drive, so the safety layer
 can't see it; capping the speed caps it (decision 021).
 """
+
+ABSORBER_SPEED_MARGIN = SPEED_CAP_RAD_S / rpm(60.0)
+"""Headroom factor on the absorber's speed cap above the motor's shorted
+current speed bound (about 1.114, matching the BotWheel's 7.0 rad/s cap
+above 60 rpm so ramp overshoot stays below the safety trip; audit F55).
+"""
+
+
+def shorted_drag_speed_cap(
+    motor: MotorValues, continuous_current_a: float | None = None
+) -> float:
+    """Return the conservative R-only speed cap for shorted phases.
+
+    Ignores phase inductance (strictly conservative, Lee et al. 2023,
+    App. D Eqs. 103 and 105; audit F55): peak shorted phase current is
+    bounded by ``(ke_ll / sqrt(3)) * w / R <= I_cont``.
+    """
+    current_a = (
+        motor.continuous_current_a
+        if continuous_current_a is None
+        else continuous_current_a
+    )
+    return (
+        math.sqrt(3.0)
+        * current_a
+        * motor.phase_resistance_ohm
+        / motor.ke_v_s_rad
+    )
 
 
 @dataclass(frozen=True)
@@ -122,6 +152,8 @@ class ShortedDragSettings:
         check_params(self)
         if self.high_speed_rpm < self.low_speed_rpm:
             raise ValueError("The highest speed must not be below the lowest.")
+        if len(self.speeds_rad_s()) < 3:
+            raise ValueError("Choose at least three different speeds.")
 
     def speeds_rad_s(self) -> list[float]:
         """Return the speeds, lowest first; each is held both ways."""
@@ -216,22 +248,39 @@ class ShortedDragResult:
     @property
     def km_nm_sqrt_w(self) -> float:
         """The motor constant: the square root of the damping."""
+        if not (
+            math.isfinite(self.damping_nm_s_rad)
+            and self.damping_nm_s_rad > 0.0
+        ):
+            return math.nan
         return math.sqrt(self.damping_nm_s_rad)
 
     @property
     def km_ci95_nm_sqrt_w(self) -> float:
         """Its 95% half-width: half the damping's, relative."""
+        if not (
+            math.isfinite(self.damping_nm_s_rad)
+            and self.damping_nm_s_rad > 0.0
+            and math.isfinite(self.damping_ci95_nm_s_rad)
+        ):
+            return math.nan
         relative = self.damping_ci95_nm_s_rad / self.damping_nm_s_rad
         return 0.5 * relative * self.km_nm_sqrt_w
 
     @property
     def peak_speed_rad_s(self) -> float:
         """Where the model's drag peaks, at 25 °C: w_e = R/L."""
+        if not (
+            math.isfinite(self.time_constant_s) and self.time_constant_s > 0.0
+        ):
+            return math.nan
         return 1.0 / (self.pole_pairs * self.time_constant_s)
 
     @property
     def peak_drag_nm(self) -> float:
         """The model's peak drag at 25 °C, extrapolated."""
+        if not math.isfinite(self.peak_speed_rad_s):
+            return math.nan
         return 0.5 * self.damping_nm_s_rad * self.peak_speed_rad_s
 
 
@@ -284,13 +333,75 @@ class ShortedDragTest(
         """Return the settings of decision 021's protocol."""
         return DEFAULT_SETTINGS
 
-    def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
+    @classmethod
+    def for_motor(cls, motor: MotorValues | None) -> ShortedDragSettings:
+        """Return the protocol for a motor (decision 030; audit F55).
+
+        Scales the speed range down when the conservative R-only
+        shorted-current bound ``sqrt(3) * I_cont * R / ke_ll`` is below
+        the default 60 rpm top speed.
+        """
+        if motor is None:
+            return DEFAULT_SETTINGS
+        settings = for_motor(DEFAULT_SETTINGS, motor)
+        cap_rpm = shorted_drag_speed_cap(motor) / rpm(1.0)
+        if cap_rpm >= settings.high_speed_rpm:
+            return settings
+        high_rpm = math.floor(cap_rpm * 100.0) / 100.0
+        low_rpm = max(1.0, math.floor((high_rpm / 12.0) * 100.0) / 100.0)
+        span = high_rpm - low_rpm
+        step_rpm = max(
+            1.0,
+            math.floor(min(span / 2.0, high_rpm / 12.0) * 100.0) / 100.0,
+        )
+        return replace(
+            settings,
+            low_speed_rpm=low_rpm,
+            high_speed_rpm=high_rpm,
+            speed_step_rpm=step_rpm,
+        )
+
+    def check_limits(
+        self, limits: SafetyLimits, motor: MotorValues | None = None
+    ) -> None:
+        """Refuse speeds above motor speed or shorted-current bounds."""
+        super().check_limits(limits, motor)
+        max_speed = max(self.settings.speeds_rad_s())
+        if max_speed > limits.max_speed_rad_s:
+            raise ValueError(
+                f"Shorted-drag top speed ({max_speed / rpm(1.0):.1f} rpm)"
+                f" must be at most {limits.max_speed_rad_s / rpm(1.0):.1f}"
+                " rpm, the motor's speed limit."
+            )
+        if motor is not None:
+            cap_rad_s = shorted_drag_speed_cap(
+                motor, limits.continuous_current_a
+            )
+            if max_speed > cap_rad_s:
+                raise ValueError(
+                    f"Shorted-drag top speed ({max_speed / rpm(1.0):.1f} rpm)"
+                    f" must be at most {cap_rad_s / rpm(1.0):.1f} rpm so the"
+                    " shorted phase current stays within the motor's"
+                    f" {limits.continuous_current_a:g} A continuous limit."
+                )
+
+    def absorber_safety_limits(
+        self, limits: SafetyLimits, motor: MotorValues | None = None
+    ) -> SafetyLimits:
         """Cap the shaft's speed, which caps the shorted current.
 
         The motor's drive stays off, so its readings aren't checked:
-        the absorber's guard the shaft (decision 007).
+        the absorber's guard the shaft (decision 007). Never raises a
+        slower absorber's own limit, and tightens to the motor's
+        shorted-current bound when motor values are given (audit F55).
         """
-        return replace(limits, max_speed_rad_s=SPEED_CAP_RAD_S)
+        cap_rad_s = min(limits.max_speed_rad_s, SPEED_CAP_RAD_S)
+        if motor is not None:
+            cap_rad_s = min(
+                cap_rad_s,
+                ABSORBER_SPEED_MARGIN * shorted_drag_speed_cap(motor),
+            )
+        return replace(limits, max_speed_rad_s=cap_rad_s)
 
     def execute(self, rig: Rig, events: EventSink) -> ShortedDragRun:
         """Hold each speed both ways, phases open, then shorted.
@@ -348,30 +459,42 @@ class ShortedDragTest(
         return analyze_drag(data)
 
     def summary(self, result: ShortedDragResult) -> dict[str, float]:
-        """Return the damping, Km, L/R, the fit and the largest drag."""
+        """Return the damping, Km, L/R, the fit and the largest drag.
+
+        Omits L/R and extrapolated peak keys when the drag curvature
+        does not resolve a positive time constant (audit F54).
+        """
         r = result
         largest = int(np.argmax(r.drag_nm))
-        return {
+        has_tau = math.isfinite(r.time_constant_s) and math.isfinite(
+            r.time_constant_ci95_s
+        )
+        summary: dict[str, float] = {
             "damping_nm_s_rad": r.damping_nm_s_rad,
             "damping_ci95_nm_s_rad": r.damping_ci95_nm_s_rad,
             "km_nm_sqrt_w": r.km_nm_sqrt_w,
             "km_ci95_nm_sqrt_w": r.km_ci95_nm_sqrt_w,
-            "time_constant_ms": 1e3 * r.time_constant_s,
-            "time_constant_ci95_ms": 1e3 * r.time_constant_ci95_s,
-            "fit_r2": r.fit_r2,
-            "largest_drag_nm": float(r.drag_nm[largest]),
-            "largest_drag_speed_rpm": float(r.speed_rad_s[largest]) / rpm(1.0),
-            "peak_drag_nm": r.peak_drag_nm,
-            "peak_drag_speed_rpm": r.peak_speed_rad_s / rpm(1.0),
-            "temp_range_c": float(r.temp_c.max() - r.temp_c.min()),
         }
+        if has_tau:
+            summary["time_constant_ms"] = 1e3 * r.time_constant_s
+            summary["time_constant_ci95_ms"] = 1e3 * r.time_constant_ci95_s
+        summary["fit_r2"] = r.fit_r2
+        summary["largest_drag_nm"] = float(r.drag_nm[largest])
+        summary["largest_drag_speed_rpm"] = float(r.speed_rad_s[largest]) / (
+            rpm(1.0)
+        )
+        if has_tau:
+            summary["peak_drag_nm"] = r.peak_drag_nm
+            summary["peak_drag_speed_rpm"] = r.peak_speed_rad_s / rpm(1.0)
+        summary["temp_range_c"] = float(r.temp_c.max() - r.temp_c.min())
+        return summary
 
     @classmethod
     def datasheet_rows(
         cls, summary: Mapping[str, float]
     ) -> list[DatasheetRow]:
         """Return the shorted damping and L/R; Km goes with Kt's."""
-        return [
+        rows = [
             DatasheetRow(
                 "shorted_damping_nm_s_rad",
                 "Drag per speed with the phases shorted (low speed, 25 °C)",
@@ -380,26 +503,38 @@ class ShortedDragTest(
                 summary["damping_ci95_nm_s_rad"],
                 from_cradle=True,
             ),
-            DatasheetRow(
-                "electrical_time_constant_ms",
-                "Electrical time constant L/R (from the shorted drag, 25 °C)",
-                summary["time_constant_ms"],
-                "ms",
-                summary["time_constant_ci95_ms"],
-            ),
         ]
+        tau_ms = summary.get("time_constant_ms", math.nan)
+        tau_ci = summary.get("time_constant_ci95_ms", math.nan)
+        if math.isfinite(tau_ms):
+            rows.append(
+                DatasheetRow(
+                    "electrical_time_constant_ms",
+                    "Electrical time constant L/R (from the shorted drag,"
+                    " 25 °C)",
+                    tau_ms,
+                    "ms",
+                    tau_ci if math.isfinite(tau_ci) else None,
+                )
+            )
+        return rows
 
     def headline(self, result: ShortedDragResult) -> str:
         """Return the damping, Km and L/R."""
         r = result
         damping = with_interval(r.damping_nm_s_rad, r.damping_ci95_nm_s_rad)
-        tau = with_interval(
-            1e3 * r.time_constant_s, 1e3 * r.time_constant_ci95_s
-        )
-        return (
+        base = (
             f"Shorted damping {damping} N·m·s/rad, so Km"
-            f" {r.km_nm_sqrt_w:.4f} N·m/√W; L/R {tau} ms (25 °C, 95%)"
+            f" {r.km_nm_sqrt_w:.4f} N·m/√W"
         )
+        if math.isfinite(r.time_constant_s) and math.isfinite(
+            r.time_constant_ci95_s
+        ):
+            tau = with_interval(
+                1e3 * r.time_constant_s, 1e3 * r.time_constant_ci95_s
+            )
+            return f"{base}; L/R {tau} ms (25 °C, 95%)"
+        return f"{base}; L/R not resolved (25 °C, 95%)"
 
     def plot(self, result: ShortedDragResult, path: Path) -> None:
         """Save the shorted drag with its fit, and the open drag."""
@@ -438,8 +573,22 @@ def analyze_drag(run: ShortedDragRun) -> ShortedDragResult:
         open_drag.append(opened)
         temp.append(0.5 * (s_fwd.temp_c + s_rev.temp_c))
     w, d, t = np.array(speed), np.array(drag), np.array(temp)
+    if w.size < 3:
+        raise ValueError("Choose at least three different speeds.")
     ratio = 1.0 + COPPER_COEFF_PER_K * (t - REFERENCE_C)
     p = run.pole_pairs
+    spread = d - d.mean()
+    total_ss = float(spread @ spread)
+
+    # Reparameterize in tau_sq = tau^2 first so the Jacobian stays
+    # non-singular at tau = 0 (audit F54). When tau_sq <= 0 or the
+    # covariance is non-finite, fall back to a 1-parameter linear fit.
+    def model_tau_sq(
+        _: object, damping: float, tau_sq: float
+    ) -> NDArray[np.float64]:
+        denom = ratio * ratio + (p * w) ** 2 * tau_sq
+        result: NDArray[np.float64] = damping * w * ratio / denom
+        return result
 
     def model(_: object, damping: float, tau: float) -> NDArray[np.float64]:
         return drag_model(w, ratio, damping, tau, p)
@@ -447,23 +596,83 @@ def analyze_drag(run: ShortedDragRun) -> ShortedDragResult:
     # Starting points only: the damping of a line through the drag
     # against speed, as at low speed, and a time constant of 2 ms, the
     # BotWheel's L/R in round numbers. The fit moves from both.
-    guess = (float(np.sum(d * w * ratio) / np.sum((w * ratio) ** 2)), 2e-3)
-    params, cov = optimize.curve_fit(model, w, d, p0=guess)
-    damping, tau = float(params[0]), abs(float(params[1]))
-    residual = d - drag_model(w, ratio, damping, tau, p)
-    spread = d - d.mean()
-    t_95 = t95(w.size - 2)
-    sd = np.sqrt(np.diag(cov))
+    damping_guess = float(np.sum(d * w * ratio) / np.sum((w * ratio) ** 2))
+    tau_sq_ok = False
+    tau_sq_val = math.nan
+    damping_sq = math.nan
+    cov_sq: NDArray[np.float64] | None = None
+    try:
+        params_sq, cov_sq = optimize.curve_fit(
+            model_tau_sq, w, d, p0=(damping_guess, 2e-3**2)
+        )
+        damping_sq = float(params_sq[0])
+        tau_sq_val = float(params_sq[1])
+        tau_sq_ok = (
+            damping_sq > 0.0
+            and tau_sq_val > 0.0
+            and bool(np.isfinite(cov_sq).all())
+            and float(cov_sq[0, 0]) >= 0.0
+            and float(cov_sq[1, 1]) >= 0.0
+        )
+    except RuntimeError, ValueError:
+        tau_sq_ok = False
+
+    if tau_sq_ok:
+        fitted = False
+        try:
+            params, cov = optimize.curve_fit(
+                model, w, d, p0=(damping_guess, 2e-3)
+            )
+            damping, tau = float(params[0]), abs(float(params[1]))
+            if (
+                damping > 0.0
+                and tau > 0.0
+                and np.isfinite(cov).all()
+                and float(cov[0, 0]) >= 0.0
+                and float(cov[1, 1]) >= 0.0
+            ):
+                t_95 = t95(w.size - 2)
+                sd = np.sqrt(np.diag(cov))
+                damping_ci95 = t_95 * float(sd[0])
+                tau_ci95 = t_95 * float(sd[1])
+                residual = d - drag_model(w, ratio, damping, tau, p)
+                fitted = True
+        except RuntimeError, ValueError:
+            fitted = False
+        if not fitted:
+            assert cov_sq is not None
+            damping = damping_sq
+            tau = math.sqrt(tau_sq_val)
+            t_95 = t95(w.size - 2)
+            damping_ci95 = t_95 * math.sqrt(float(cov_sq[0, 0]))
+            tau_ci95 = t_95 * math.sqrt(float(cov_sq[1, 1])) / (2.0 * tau)
+            residual = d - drag_model(w, ratio, damping, tau, p)
+    else:
+        # 1-parameter linear fallback: drag = damping * w / ratio.
+        x = w / ratio
+        damping = float((x @ d) / (x @ x))
+        residual = d - damping * x
+        dof = w.size - 1
+        variance = float(residual @ residual) / dof
+        damping_ci95 = t95(dof) * math.sqrt(variance / float(x @ x))
+        tau = math.nan
+        tau_ci95 = math.nan
+
+    fit_r2 = (
+        1.0 - float(residual @ residual) / total_ss
+        if total_ss > 0.0
+        else math.nan
+    )
     return ShortedDragResult(
         speed_rad_s=w,
         drag_nm=d,
         open_drag_nm=np.array(open_drag),
         temp_c=t,
         damping_nm_s_rad=damping,
-        damping_ci95_nm_s_rad=t_95 * float(sd[0]),
+        damping_ci95_nm_s_rad=damping_ci95,
         time_constant_s=tau,
-        time_constant_ci95_s=t_95 * float(sd[1]),
-        fit_r2=1.0 - float(residual @ residual) / float(spread @ spread),
+        time_constant_ci95_s=tau_ci95,
+        fit_r2=fit_r2,
         pole_pairs=p,
     )
 
@@ -476,22 +685,23 @@ def plot_drag(result: ShortedDragResult, path: Path) -> None:
     speed_rpm = r.speed_rad_s / rpm(1.0)
     line = np.linspace(0.0, float(r.speed_rad_s.max()), 100)
     top.plot(speed_rpm, r.drag_nm, "o", color="C0", ms=5, label="Measured")
-    top.plot(
-        line / rpm(1.0),
-        drag_model(
-            line,
-            np.ones_like(line),
-            r.damping_nm_s_rad,
-            r.time_constant_s,
-            r.pole_pairs,
-        ),
-        color="C1",
-        lw=1.2,
-        label=(
-            f"Fit at 25 °C: {r.damping_nm_s_rad:.4f} N·m·s/rad,"
-            f" L/R {1e3 * r.time_constant_s:.2f} ms"
-        ),
-    )
+    if math.isfinite(r.time_constant_s):
+        top.plot(
+            line / rpm(1.0),
+            drag_model(
+                line,
+                np.ones_like(line),
+                r.damping_nm_s_rad,
+                r.time_constant_s,
+                r.pole_pairs,
+            ),
+            color="C1",
+            lw=1.2,
+            label=(
+                f"Fit at 25 °C: {r.damping_nm_s_rad:.4f} N·m·s/rad,"
+                f" L/R {1e3 * r.time_constant_s:.2f} ms"
+            ),
+        )
     top.plot(
         line / rpm(1.0),
         r.damping_nm_s_rad * line,

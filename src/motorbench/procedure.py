@@ -256,11 +256,18 @@ class TestProcedure[DataT, ResultT](ABC):
     is what a locked test commands.
     """
 
-    def check_limits(self, limits: SafetyLimits) -> None:
+    def check_limits(
+        self, limits: SafetyLimits, motor: MotorValues | None = None
+    ) -> None:
         """Refuse settings the motor's limits don't allow.
 
         A hook with a default, for a test without settings: nothing to
         check.
+
+        Args:
+            limits: The motor's active safety limits.
+            motor: The motor's values, when known, for motor-specific
+                speed bounds (audit F55).
         """
         return
 
@@ -425,7 +432,9 @@ class TestProcedure[DataT, ResultT](ABC):
             )
         return limits
 
-    def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
+    def absorber_safety_limits(
+        self, limits: SafetyLimits, motor: MotorValues | None = None
+    ) -> SafetyLimits:
         """Return this test's absorber limits: its own, or stricter.
 
         A hook with a default, like ``safety_limits()``. A test that
@@ -436,6 +445,9 @@ class TestProcedure[DataT, ResultT](ABC):
 
         Args:
             limits: The absorber's limits.
+            motor: The motor's values, when known, so driven tests can
+                cap the absorber speed for non-BotWheel motors
+                (audit F55).
         """
         return limits
 
@@ -543,7 +555,9 @@ class TestWithSettings[DataT, ResultT, SettingsT: DataclassInstance](
         """Return the settings, for the run's record."""
         return asdict(self.settings)
 
-    def check_limits(self, limits: SafetyLimits) -> None:
+    def check_limits(
+        self, limits: SafetyLimits, motor: MotorValues | None = None
+    ) -> None:
         """Refuse settings above the motor's limits (decision 030).
 
         Raises:

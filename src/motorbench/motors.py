@@ -180,6 +180,8 @@ class MotorValues:
         continuous_current_a: The continuous current limit.
         peak_current_a: The peak current limit.
         max_temp_c: The winding's temperature limit.
+        min_bus_v: The lowest allowed bus voltage, used to cap
+            open-circuit back-EMF speed (audit F55).
     """
 
     pole_pairs: int
@@ -191,6 +193,7 @@ class MotorValues:
     continuous_current_a: float
     peak_current_a: float
     max_temp_c: float
+    min_bus_v: float = 32.0
 
 
 @dataclass(frozen=True)
@@ -434,6 +437,7 @@ def _values(
         continuous_current_a=limits.continuous_current_a,
         peak_current_a=limits.peak_current_a,
         max_temp_c=limits.max_temp_c,
+        min_bus_v=limits.min_bus_v,
     )
 
 

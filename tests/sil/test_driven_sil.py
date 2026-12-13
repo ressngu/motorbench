@@ -3,7 +3,8 @@
 A short run spins the simulated BotWheel with the absorber, through
 the safety layer and a run folder, as the back-EMF test will.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import csv
@@ -17,6 +18,7 @@ import pytest
 
 from motorbench.events import EventSink, VoltageSamples
 from motorbench.interfaces import VoltageSeries
+from motorbench.motors import MotorValues
 from motorbench.procedure import Configuration, Rig, TestProcedure
 from motorbench.run_folder import record_run
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS, SafetyLimits
@@ -35,7 +37,9 @@ class SpinAndListen(TestProcedure[VoltageSeries, float]):
     configuration = Configuration.DRIVEN
     needs_voltage = True
 
-    def absorber_safety_limits(self, limits: SafetyLimits) -> SafetyLimits:
+    def absorber_safety_limits(
+        self, limits: SafetyLimits, motor: MotorValues | None = None
+    ) -> SafetyLimits:
         return replace(limits, max_speed_rad_s=23.0)  # decision 007
 
     def settings_dict(self) -> dict[str, object]:
