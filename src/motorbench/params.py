@@ -7,9 +7,11 @@ Lecture 19, slides 17 and 20). A setting that belongs to the motor,
 such as its pole pairs, also names the motor value its default comes
 from, with ``FromMotor`` (decision 030).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any
@@ -98,11 +100,30 @@ def from_motor[T](default: T, motor: FromMotor, *, label: str) -> T:
     return field(default=default, metadata={"motor": motor, "label": label})
 
 
+def floor_decimals(value: float, decimals: int) -> float:
+    """Round ``value`` downward toward zero at ``decimals`` places.
+
+    Used for safety-bounded motor defaults so widget rounding never
+    pushes a default above ``SafetyLimits`` (audit F83). A small
+    relative tolerance preserves exact decimal values represented
+    slightly below in binary floating point.
+    """
+    scale = 10.0**decimals
+    scaled = value * scale
+    tol = 1e-12 * max(1.0, abs(scaled))
+    floored = (
+        math.floor(scaled + tol) if scaled >= 0.0 else math.ceil(scaled - tol)
+    )
+    return round(floored / scale, decimals)
+
+
 def for_motor[S: DataclassInstance](settings: S, motor: MotorValues) -> S:
     """Return ``settings`` with each motor's value taken from ``motor``.
 
     A parameter's value is rounded to its box's decimals, as the
-    window would; a whole number stays whole.
+    window would; values sourced from ``MOTOR_LIMITS`` are floored
+    toward zero so defaults never exceed ``SafetyLimits`` (audit F83).
+    A whole number stays whole.
 
     Raises:
         ValueError: If a value falls outside its parameter's limits:
@@ -114,10 +135,18 @@ def for_motor[S: DataclassInstance](settings: S, motor: MotorValues) -> S:
         if source is None:
             continue
         value = source.value(motor)
+        bounded = source.name in MOTOR_LIMITS
         if isinstance(f.default, int):
-            changes[f.name] = round(value)
+            changes[f.name] = (
+                int(floor_decimals(value, 0)) if bounded else round(value)
+            )
         elif "param" in f.metadata:
-            changes[f.name] = round(value, f.metadata["param"].decimals)
+            decimals = f.metadata["param"].decimals
+            changes[f.name] = (
+                floor_decimals(value, decimals)
+                if bounded
+                else round(value, decimals)
+            )
         else:
             changes[f.name] = value
     return replace(settings, **changes)

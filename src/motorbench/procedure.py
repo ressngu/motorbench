@@ -17,6 +17,7 @@ AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
 and edited by me.
 """
 
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
@@ -110,6 +111,12 @@ class Rig:
         cradle_resolution_nm: The cradle indicator's digital
             quantization step in N·m from the rig file, 0.0 when
             unquantized (audit F65).
+        absorber_kt_nm_a: The absorber's torque constant for peak phase
+            current from the rig file, or None to use the default
+            simulated absorber's value (audit F85).
+        absorber_max_load_nm: The absorber's rated continuous load
+            torque from the rig file, or None to use the default
+            simulated absorber's value (audit F85).
     """
 
     drive: MotorDrive
@@ -123,13 +130,16 @@ class Rig:
     current_probe: CurrentProbe | None = None
     interlocks: Interlocks | None = None
     cradle_resolution_nm: float = 0.0
+    absorber_kt_nm_a: float | None = None
+    absorber_max_load_nm: float | None = None
 
     def __post_init__(self) -> None:
         """Check that the absorber matches the configuration.
 
         Raises:
             ValueError: If a driven or loaded rig has no absorber, or
-                another configuration has one.
+                another configuration has one, or absorber parameters
+                are not positive finite numbers.
         """
         coupled = self.configuration in COUPLED
         if coupled and self.absorber is None:
@@ -138,6 +148,20 @@ class Rig:
             raise ValueError(
                 "Only a driven or loaded rig has the absorber coupled;"
                 f" this one is {self.configuration}."
+            )
+        if self.absorber_kt_nm_a is not None and not (
+            math.isfinite(self.absorber_kt_nm_a)
+            and self.absorber_kt_nm_a > 0.0
+        ):
+            raise ValueError(
+                "The absorber's torque constant must be positive and finite."
+            )
+        if self.absorber_max_load_nm is not None and not (
+            math.isfinite(self.absorber_max_load_nm)
+            and self.absorber_max_load_nm > 0.0
+        ):
+            raise ValueError(
+                "The absorber's maximum load must be positive and finite."
             )
 
     def tare(self) -> None:

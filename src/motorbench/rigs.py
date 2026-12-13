@@ -83,6 +83,10 @@ class RigFile:
         max_bus_v: Its highest.
         absorber: The absorber's name, or None without one.
         absorber_limits: What the safety layer holds the absorber to.
+        absorber_kt_nm_a: The absorber's torque constant for peak phase
+            current, in N·m/A, or None without an absorber (audit F85).
+        absorber_max_load_nm: The absorber's rated continuous load
+            torque, in N·m, or None without an absorber (audit F85).
         interlocks: Whether the bench has the hub's E-stop, guard and
             shaft-lock switches, which every run must then read
             (decision 032).
@@ -105,6 +109,8 @@ class RigFile:
     reading_timeout_s: float = 0.1
     positive: str | None = None
     sha256: str = ""
+    absorber_kt_nm_a: float | None = None
+    absorber_max_load_nm: float | None = None
 
     def motor_limits(self, limits: SafetyLimits) -> SafetyLimits:
         """Return a motor's limits within this rig's bus window.
@@ -218,10 +224,25 @@ def _rig_from(data: dict[str, Any]) -> RigFile:
     )
     if timeout_s <= 0.0:
         raise RigFileError("'reading_timeout_s' must be above zero")
-    absorber, limits = None, None
+    absorber: str | None = None
+    limits: SafetyLimits | None = None
+    absorber_kt: float | None = None
+    absorber_max_load: float | None = None
     if "absorber" in data:
-        table = _table(data, "absorber", ("name", "limits"))
+        table = _table(
+            data,
+            "absorber",
+            ("name", "kt_nm_a", "max_load_nm", "limits"),
+        )
         absorber = text(table, "name")
+        absorber_kt = float(number(table["kt_nm_a"], "'kt_nm_a'"))
+        if not (math.isfinite(absorber_kt) and absorber_kt > 0.0):
+            raise RigFileError("'kt_nm_a' must be finite and above zero")
+        absorber_max_load = float(
+            number(table["max_load_nm"], "'max_load_nm'")
+        )
+        if not (math.isfinite(absorber_max_load) and absorber_max_load > 0.0):
+            raise RigFileError("'max_load_nm' must be finite and above zero")
         if not isinstance(table["limits"], dict):
             raise RigFileError("[absorber.limits] must be a table")
         limits = limits_from(table["limits"], "[absorber.limits]")
@@ -235,6 +256,8 @@ def _rig_from(data: dict[str, Any]) -> RigFile:
         interlocks=safety["interlocks"],
         reading_timeout_s=timeout_s,
         positive=positive,
+        absorber_kt_nm_a=absorber_kt,
+        absorber_max_load_nm=absorber_max_load,
     )
 
 

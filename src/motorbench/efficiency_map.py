@@ -40,6 +40,7 @@ from motorbench.params import (
     FromMotor,
     Param,
     check_params,
+    floor_decimals,
     for_motor,
     param,
 )
@@ -120,8 +121,8 @@ class EfficiencyMapSettings:
         5.0,
         label="Continuous current",
         unit="A",
-        low=0.5,
-        high=50.0,
+        low=0.1,
+        high=200.0,
         motor=FromMotor("continuous_current_a"),
     )
     settle_s: float = param(
@@ -343,7 +344,7 @@ class EfficiencyMapTest(
             motor.peak_current_a,
             top_param.high,
         )
-        top_a = max(top_param.low, round(scaled, top_param.decimals))
+        top_a = max(top_param.low, floor_decimals(scaled, top_param.decimals))
         return replace(settings, top_current_a=top_a)
 
     def execute(self, rig: Rig, events: EventSink) -> EfficiencyMapRun:

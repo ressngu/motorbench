@@ -530,9 +530,14 @@ def test_loaded_settings_follow_decision_14() -> None:
         "trials",
         "outside_delay_ms",
     ]
-    # No more than the absorber's rated torque.
+    # Broad form sanity cap, plus the absorber's rated torque in
+    # check_rig() (audit F85).
     with pytest.raises(ValueError, match="Load torque"):
-        LoadedSpeedLoopSettings(load_nm=3.0)
+        LoadedSpeedLoopSettings(load_nm=51.0)
+    with pytest.raises(ValueError, match=r"2\.39 N·m"):
+        LoadedSpeedLoopTest(LoadedSpeedLoopSettings(load_nm=3.0)).check_rig(
+            SimBench(configuration=Configuration.LOADED).rig()
+        )
     with pytest.raises(ValueError, match="20 rad/s"):
         LoadedPositionLoopSettings(amplitude_deg=10.0)
 

@@ -9,12 +9,15 @@ and edited by me.
 
 import json
 import math
+import queue
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from motorbench.back_emf import BackEmfSettings, BackEmfTest
@@ -29,6 +32,7 @@ from motorbench.controller import (
     Message,
     RunController,
     Stopped,
+    _PromptingOperator,
     angle_name,
     progress_text,
     reading_for,
@@ -41,7 +45,21 @@ from motorbench.driven import rpm
 from motorbench.efficiency_map import EfficiencyMapTest
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.inertia_friction import InertiaFrictionTest
-from motorbench.interfaces import DriveState, HangMasses
+from motorbench.interfaces import (
+    DriveState,
+    HangMasses,
+    InterlockState,
+    MotorDrive,
+    Operator,
+    OperatorStep,
+    PhaseMeasurement,
+    RelockRotor,
+    RunStoppedError,
+    ShortPhases,
+    TorqueSensor,
+    TorqueSeries,
+    turn_and_angle,
+)
 from motorbench.loop_response import (
     LoadedPositionLoopTest,
     LoadedSpeedLoopTest,
@@ -60,6 +78,7 @@ from motorbench.torque_constant import (
     TorqueConstantTest,
     Trial,
 )
+from motorbench.wall_clock import WallClock
 
 QUICK = TorqueConstantSettings(
     levels_a=(-1.0, 0.0, 1.0),
@@ -516,3 +535,283 @@ def test_the_cogging_test_runs_on_a_driven_bench(tmp_path: Path) -> None:
     assert isinstance(end, Finished)
     assert end.headline.startswith("Cogging = ")
     assert outcome(end.folder) == "completed"
+
+
+@pytest.mark.parametrize(
+    ("angle_rad", "expected"),
+    [(math.nan, "NaN"), (math.inf, "inf"), (-math.inf, "-inf")],
+)
+def test_readout_and_angle_name_handle_non_finite_angles(
+    angle_rad: float, expected: str
+) -> None:
+    # Audit F82: NaN or ±inf angle readings must not raise in
+    # readout() or angle_name(), and turn_and_angle() raises ValueError.
+    state = DriveState(0.0, 0.0, 0.0, angle_rad, 36.0, 25.0, 0.0)
+    assert readout(state)["Angle"] == expected
+    assert angle_name(state) == "Angle"
+    with pytest.raises(ValueError, match="finite"):
+        turn_and_angle(math.degrees(angle_rad))
+
+
+def test_headline_error_emits_stopped_instead_of_dying_silently(
+    controller: RunController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Audit F84: an exception in headline() or passed() must emit
+    # Stopped rather than leaving the window stuck on "Running".
+    def boom(self: object, result: object) -> str:
+        raise ValueError("headline boom")
+
+    monkeypatch.setattr(LockedRigCheck, "headline", boom)
+    controller.start(LockedRigCheck(), SimBench())
+    _, end = wait_for_end(controller)
+    assert isinstance(end, Stopped)
+    assert "headline boom" in end.reason
+
+
+def test_prompting_operator_honors_stop_even_when_continue_fires() -> None:
+    # Audit F84: _PromptingOperator must check stopped both before and
+    # after waiting so a STOP/Continue race never runs the bench step.
+    ran: list[OperatorStep] = []
+
+    class RecordingOp(Operator):
+        def carry_out(self, step: OperatorStep) -> None:
+            ran.append(step)
+
+    messages: queue.SimpleQueue[Message] = queue.SimpleQueue()
+    stopped = True
+    op = _PromptingOperator(RecordingOp(), messages, lambda: stopped)
+    with pytest.raises(RunStoppedError):
+        op.carry_out(ShortPhases(shorted=True))
+    assert ran == []
+    assert messages.empty()
+
+    # Stop arrives after AskOperator is queued, and answer() fires too.
+    stopped = False
+    op2 = _PromptingOperator(RecordingOp(), messages, lambda: stopped)
+
+    def stop_and_answer() -> None:
+        nonlocal stopped
+        time.sleep(0.005)
+        stopped = True
+        op2.answer()
+
+    t = threading.Thread(target=stop_and_answer)
+    t.start()
+    with pytest.raises(RunStoppedError):
+        op2.carry_out(ShortPhases(shorted=True))
+    t.join()
+    assert ran == []
+
+
+def test_start_isolates_new_run_queue_from_unread_prior_messages(
+    controller: RunController,
+) -> None:
+    # Audit F84: starting Run 2 before draining Run 1's unread messages
+    # must not leak Run 1's Finished into Run 2's poll().
+    controller.start(LockedRigCheck(), SimBench())
+    deadline_s = time.monotonic() + 10.0
+    while controller.running:
+        assert time.monotonic() < deadline_s
+        time.sleep(0.01)
+    # Do not poll() Run 1's messages before starting Run 2.
+    controller.start(TorqueConstantTest(QUICK), SimBench())
+    deadline_s = time.monotonic() + 10.0
+    while controller.running:
+        assert time.monotonic() < deadline_s
+        time.sleep(0.01)
+    messages = controller.poll()
+    finished = [m for m in messages if isinstance(m, Finished)]
+    assert len(finished) == 1
+    assert finished[0].headline.startswith("Kt = ")
+
+
+def test_relock_polls_live_angle_on_hardware_bench_and_not_simulator(
+    tmp_path: Path,
+) -> None:
+    # Audit F27: while waiting on Continue during RelockRotor, a
+    # non-simulator bench polls SafeDrive.read_state() at ~10 Hz so
+    # latest_reading().angle_rad updates live, while SimBench(speed=1.0)
+    # makes zero extra read_state() calls.
+    class MovingAngleDrive(MotorDrive):
+        def __init__(self, clock: WallClock) -> None:
+            self._clock = clock
+            self.angle_rad = 0.0
+            self.enabled = False
+            self.iq_a = 0.0
+
+        def enable(self) -> None:
+            self.enabled = True
+
+        def disable(self) -> None:
+            self.enabled = False
+            self.iq_a = 0.0
+
+        def set_current(self, iq_a: float) -> None:
+            self.iq_a = iq_a
+
+        def set_velocity(self, speed_rad_s: float) -> None:
+            pass
+
+        def set_position(self, angle_rad: float) -> None:
+            pass
+
+        def read_state(self) -> DriveState:
+            return DriveState(
+                self._clock.now_s(),
+                self.iq_a,
+                0.0,
+                self.angle_rad,
+                36.0,
+                25.0,
+                0.0,
+            )
+
+        def measure_phase(self, current_a: float) -> PhaseMeasurement:
+            return PhaseMeasurement(0.8, 1.7e-3)
+
+    class StaticTorque(TorqueSensor):
+        def __init__(self, clock: WallClock) -> None:
+            self._clock = clock
+
+        def tare(self) -> None:
+            pass
+
+        def read_block(self, duration_s: float) -> TorqueSeries:
+            now = self._clock.now_s()
+            t = np.linspace(max(0.0, now - duration_s), now, 10)
+            return TorqueSeries(t, np.zeros_like(t))
+
+    class StubInterlocks:
+        def read(self) -> InterlockState:
+            return InterlockState(True, True, True)
+
+    class NoopOp(Operator):
+        def carry_out(self, step: OperatorStep) -> None:
+            pass
+
+    class StubRigBench:
+        def __init__(self) -> None:
+            self.clock = WallClock()
+            self.drive = MovingAngleDrive(self.clock)
+            self.closed = False
+
+        def rig(self) -> Rig:
+            return Rig(
+                drive=self.drive,
+                torque=StaticTorque(self.clock),
+                clock=self.clock,
+                configuration=Configuration.LOCKED,
+                operator=NoopOp(),
+            )
+
+        def describe(self) -> dict[str, object]:
+            return {"type": "rig", "motor": "test"}
+
+        def close(self) -> None:
+            self.closed = True
+
+    fast_relock = replace(
+        QUICK,
+        levels_a=(-1.0, 0.0, 1.0),
+        settle_s=0.0,
+        record_s=0.25,
+        drop_s=0.0,
+        lock_angles=2,
+    )
+    ctrl = RunController(tmp_path / "hw", BOTWHEEL_LIMITS)
+    bench = StubRigBench()
+    # TorqueConstantTest calls rig.tare() (1.0 s), so allow enough
+    # time for the first lock angle to finish.
+    ctrl.start(TorqueConstantTest(fast_relock), bench)
+    deadline_s = time.monotonic() + 10.0
+    relock_step: RelockRotor | None = None
+    while relock_step is None:
+        assert time.monotonic() < deadline_s
+        for msg in ctrl.poll():
+            if isinstance(msg, AskOperator) and isinstance(
+                msg.step, RelockRotor
+            ):
+                relock_step = msg.step
+                break
+        time.sleep(0.01)
+    target_rad = math.radians(relock_step.angle_deg)
+    bench.drive.angle_rad = target_rad
+    # Without pressing Continue, latest_reading().angle_rad must update.
+    deadline_s = time.monotonic() + 2.0
+    while True:
+        latest = ctrl.latest_reading()
+        if latest is not None and math.isclose(
+            latest.angle_rad, target_rad, abs_tol=1e-6
+        ):
+            break
+        assert time.monotonic() < deadline_s, (
+            f"latest_reading stayed at {latest}"
+        )
+        time.sleep(0.01)
+    ctrl.stop()
+    wait_for_end(ctrl)
+    assert ctrl.close()
+
+    # Companion check: on SimBench(speed=1.0), zero extra read_state()
+    # calls occur during the RelockRotor wait.
+    sim_ctrl = RunController(tmp_path / "sim", BOTWHEEL_LIMITS)
+    sim_bench = SimBench(speed=1.0)
+    calls = 0
+    orig_read = sim_bench.drive.read_state
+
+    def counting_read() -> DriveState:
+        nonlocal calls
+        calls += 1
+        return orig_read()
+
+    sim_bench.drive.read_state = counting_read  # type: ignore[method-assign]
+    sim_ctrl.start(TorqueConstantTest(fast_relock), sim_bench)
+    deadline_s = time.monotonic() + 10.0
+    while True:
+        if any(isinstance(m, AskOperator) for m in sim_ctrl.poll()):
+            break
+        assert time.monotonic() < deadline_s
+        time.sleep(0.01)
+    before = calls
+    time.sleep(0.25)
+    assert calls == before
+    sim_ctrl.stop()
+    wait_for_end(sim_ctrl)
+    assert sim_ctrl.close()
+
+
+def test_controller_closes_bench_on_finish_safety_stop_and_check_rig_error(
+    tmp_path: Path,
+) -> None:
+    # Audit F85: Bench.close() runs on completion, SafetyStopError,
+    # and check_rig() refusal in RunController.start().
+    class ClosingBench(SimBench):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
+            self.closed = 0
+
+        def close(self) -> None:
+            self.closed += 1
+            super().close()
+
+    ctrl = RunController(tmp_path, BOTWHEEL_LIMITS)
+    # 1. Normal completion.
+    ok_bench = ClosingBench()
+    ctrl.start(LockedRigCheck(), ok_bench)
+    _, end = wait_for_end(ctrl)
+    assert isinstance(end, Finished)
+    assert ok_bench.closed == 1
+
+    # 2. SafetyStopError.
+    unsafe_bench = ClosingBench(lock_holds=False)
+    ctrl.start(TorqueConstantTest(QUICK), unsafe_bench)
+    _, end = wait_for_end(ctrl)
+    assert isinstance(end, Stopped)
+    assert unsafe_bench.closed == 1
+
+    # 3. check_rig() failure inside start().
+    wrong_bench = ClosingBench(configuration=Configuration.LOCKED)
+    with pytest.raises(ValueError, match="needs the rig driven"):
+        ctrl.start(BackEmfTest(QUICK_BACK_EMF), wrong_bench)
+    assert wrong_bench.closed == 1
+    assert ctrl.close()

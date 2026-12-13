@@ -22,6 +22,7 @@ and edited by me.
 """
 
 import argparse
+import math
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -96,7 +97,7 @@ from motorbench.interfaces import DriveState
 from motorbench.motors import BOTWHEEL, MotorFile, MotorValues, load_motor
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration, TestProcedure
-from motorbench.rigs import SIMULATED_RIG, load_rig
+from motorbench.rigs import SIMULATED_RIG, RigFile, load_rig
 from motorbench.run_folder import with_measured_kt
 from motorbench.signal_diagram import (
     ActivityTracker,
@@ -183,6 +184,11 @@ Given the simulation speed and the configuration the test needs
 (decision 007).
 """
 
+type RigBenchFactory = Callable[
+    [RigFile, MotorFile], tuple[BenchFactory, Mapping[str, object]]
+]
+"""Builds a bench factory and rig metadata for a rig file (F85)."""
+
 
 class TracePoints:
     """The time plot's points: the run's record, then a preview.
@@ -217,10 +223,12 @@ class TracePoints:
         self._preview = [p for p in self._preview if p[0] > last_s]
 
     def add_preview(self, t_s: float, value: float) -> bool:
-        """Add the latest reading if it's newer than every point.
+        """Add the latest reading if finite and newer than every point.
 
         Returns whether it was added.
         """
+        if not (math.isfinite(t_s) and math.isfinite(value)):
+            return False
         if self._preview:
             last_s = self._preview[-1][0]
         elif self._recorded:
@@ -267,6 +275,8 @@ class MainWindow(QMainWindow):
         controller: RunController,
         make_bench: BenchFactory,
         motor: MotorFile = BOTWHEEL,
+        *,
+        rig_info: Mapping[str, object] | None = None,
     ) -> None:
         """Build the window.
 
@@ -277,11 +287,25 @@ class MainWindow(QMainWindow):
             motor: The motor file: its published values go on the
                 datasheet (decision 009), and the tests' settings start
                 from its values (decision 030).
+            rig_info: Static rig description (including ``"type"`` and
+                ``"motor"``) used for measured-Kt lookups and simulator
+                detection without constructing a live bench on every
+                test selection (audit F85).
         """
         super().__init__()
         self.controller = controller
         self._make_bench = make_bench
         self._motor = motor
+        if rig_info is None:
+            probe = make_bench(None, DEFAULT_TEST.configuration)
+            try:
+                self._rig_info: dict[str, object] = dict(probe.describe())
+            finally:
+                probe.close()
+        else:
+            self._rig_info = dict(rig_info)
+        self._is_simulator = self._rig_info.get("type") == "simulator"
+        self._active_run = False
         self._folder: Path | None = None
         self._started_s = 0.0
         self.live_points: tuple[list[float], list[float]] = ([], [])
@@ -366,8 +390,12 @@ class MainWindow(QMainWindow):
         self.folder_button.clicked.connect(self._open_folder)
         self.datasheet_button = QPushButton("Make datasheet")
         self.datasheet_button.clicked.connect(self._make_datasheet)
+        self.speed_label = QLabel("Simulation speed")
         run_form = QFormLayout()
-        run_form.addRow("Simulation speed", self.speed_box)
+        run_form.addRow(self.speed_label, self.speed_box)
+        if not self._is_simulator:
+            self.speed_label.hide()
+            self.speed_box.hide()
         run_form.addRow(self.start_button)
         run_form.addRow(self.continue_button)
         run_form.addRow(self.stop_button)
@@ -556,10 +584,15 @@ class MainWindow(QMainWindow):
         """Rebuild the form and the plots for the chosen test."""
         test_type = self.chosen_test()
         self.method_label.setText(test_type.method)
+        try:
+            rows = test_type.params(self.motor_values(test_type))
+        except ValueError as error:
+            self._show_status(str(error), error=True)
+            rows = test_type.params()
         while self.form.rowCount():
             self.form.removeRow(0)  # deletes its widgets (slide 27)
         self.param_boxes = {}
-        for row in test_type.params(self.motor_values(test_type)):
+        for row in rows:
             box = make_box(row)
             label = QLabel(row_label(row))
             label.setWordWrap(True)  # a long label takes two lines
@@ -587,17 +620,23 @@ class MainWindow(QMainWindow):
 
         The motor file's values, with Kt from the latest torque-constant
         run on this bench and motor when there is one (decision 030). If
-        a saved Kt falls outside the test form's bounds, the motor
-        file's published value stands (audit F79).
+        reading past runs fails (such as a newer run format) or a saved
+        Kt falls outside the test form's bounds, the motor file's
+        published value stands and the status bar reports the reason
+        (audit F79, F83 and F85).
         """
-        rig_info = self._make_bench(None, test_type.configuration).describe()
-        values = with_measured_kt(
-            self._motor.values, self.controller.root, rig_info
-        )
+        try:
+            values = with_measured_kt(
+                self._motor.values, self.controller.root, self._rig_info
+            )
+        except ValueError as error:
+            self._show_status(str(error), error=True)
+            return self._motor.values
         if values != self._motor.values:
             try:
                 test_type.params(values)
-            except ValueError:
+            except ValueError as error:
+                self._show_status(str(error), error=True)
                 return self._motor.values
         return values
 
@@ -613,13 +652,18 @@ class MainWindow(QMainWindow):
             # Lecture 19, slide 20: the model decides, the GUI explains.
             self._show_status(str(error), error=True)
             return
-        _, speed = SPEEDS[self.speed_box.currentIndex()]
+        speed = (
+            SPEEDS[self.speed_box.currentIndex()][1]
+            if self._is_simulator
+            else None
+        )
         bench = self._make_bench(speed, test_type.configuration)
         try:
             self.controller.start(procedure, bench)
         except ValueError as error:  # the rig isn't set up for it
             self._show_status(str(error), error=True)
             return
+        self._active_run = True
         self._clear_plots()
         self._folder = None
         self._asking = False
@@ -662,38 +706,42 @@ class MainWindow(QMainWindow):
 
     def _tick(self) -> None:
         """Every 50 ms: draw what happened, then show the readings."""
-        recorded = False
-        for message in self.controller.poll():
-            match message:
-                case DriveStates(states) if states:
-                    self._add_record(states)
-                    recorded = True
-                case TrialRow(values):
-                    self._add_point(values)
-                case Progress(done, total, _, unit):
-                    elapsed_s = time.monotonic() - self._started_s
-                    self.progress.setRange(0, total)
-                    self.progress.setValue(done)
-                    self.progress.setFormat(
-                        progress_text(done, total, elapsed_s, unit)
-                    )
-                case AskOperator(step):
-                    self._asking = True
-                    self._show_status(step.instruction)
-                case Finished(headline, folder, passed):
-                    self._asking = False
-                    self._show_status(headline, error=not passed)
-                    self._folder = folder
-                case Stopped(reason, folder):
-                    self._asking = False
-                    self._show_status(f"Stopped: {reason}", error=True)
-                    self._folder = folder
-        previewed = self._show_reading()
-        if recorded or previewed:
-            self._draw_trace()  # once a tick, however many blocks came
-        if self.signals_window.isVisible():
-            self.signals_window.show_log(self.controller.signals)
-        self._update_controls()
+        try:
+            recorded = False
+            for message in self.controller.poll():
+                match message:
+                    case DriveStates(states) if states:
+                        self._add_record(states)
+                        recorded = True
+                    case TrialRow(values):
+                        self._add_point(values)
+                    case Progress(done, total, _, unit):
+                        elapsed_s = time.monotonic() - self._started_s
+                        self.progress.setRange(0, total)
+                        self.progress.setValue(done)
+                        self.progress.setFormat(
+                            progress_text(done, total, elapsed_s, unit)
+                        )
+                    case AskOperator(step):
+                        self._asking = True
+                        self._show_status(step.instruction)
+                    case Finished(headline, folder, passed):
+                        self._asking = False
+                        self._active_run = False
+                        self._show_status(headline, error=not passed)
+                        self._folder = folder
+                    case Stopped(reason, folder):
+                        self._asking = False
+                        self._active_run = False
+                        self._show_status(f"Stopped: {reason}", error=True)
+                        self._folder = folder
+            previewed = self._show_reading()
+            if recorded or previewed:
+                self._draw_trace()  # once a tick, however many blocks came
+            if self.signals_window.isVisible():
+                self.signals_window.show_log(self.controller.signals)
+        finally:
+            self._update_controls()
 
     def _add_point(self, values: dict[str, float]) -> None:
         """Add a finished trial to the live plot."""
@@ -724,8 +772,10 @@ class MainWindow(QMainWindow):
         """Show the latest reading, and add it to the plot's preview.
 
         A test sends its record out in blocks, such as one per trial,
-        so the latest reading shows what happens in between. Returns
-        whether the preview gained a reading for the tick to draw.
+        so the latest reading shows what happens in between. Preview
+        points are added only while a run is active and the reading is
+        finite (audit F82 and F84). Returns whether the preview gained
+        a reading for the tick to draw.
         """
         state = self.controller.latest_reading()
         if state is None:
@@ -734,17 +784,20 @@ class MainWindow(QMainWindow):
             self.readout_values[name].setText(text)
         angle = reading_for(ANGLE_FIELD).name
         self.readout_names[angle].setText(angle_name(state))
-        return self._trace.add_preview(
-            state.t_s, display_value(state, self._trace_reading)
-        )
+        if not self._active_run:
+            return False
+        value = display_value(state, self._trace_reading)
+        if not (math.isfinite(state.t_s) and math.isfinite(value)):
+            return False
+        return self._trace.add_preview(state.t_s, value)
 
     def _draw_trace(self) -> None:
         """Draw the record, then the preview after it."""
         self.trace_item.setData(*self._trace.arrays())
 
     def _update_controls(self) -> None:
-        """Allow changes only while no test is running."""
-        idle = not self.controller.running
+        """Allow changes only while no test is running or draining."""
+        idle = not (self._active_run or self.controller.running)
         self.start_button.setEnabled(idle)
         self.continue_button.setEnabled(self._asking and not idle)
         self.setup_box.setEnabled(idle)
@@ -1019,12 +1072,18 @@ def simulated_motor(path: Path | None) -> MotorFile:
     return motor
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Open the window on the simulated bench.
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    bench_factory: RigBenchFactory | None = None,
+) -> int:
+    """Open the window on the simulated bench or a configured rig bench.
 
     ``--motor`` gives a motor file for the published values and the
     limits (decision 024), and ``--rig`` a rig file for the bench's
-    setup (decision 031). Options this doesn't know go to Qt.
+    setup (decision 031). When ``bench_factory`` is supplied for a
+    non-simulator bench, any valid motor file is accepted (audit F85).
+    Options this does not know go to Qt.
     """
     parser = argparse.ArgumentParser(
         prog="motorbench", description="Open the motorbench window."
@@ -1039,21 +1098,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args, qt_args = parser.parse_known_args(argv)
     try:
-        motor = simulated_motor(args.motor)
         rig_file = SIMULATED_RIG if args.rig is None else load_rig(args.rig)
+        make_bench: BenchFactory
+        if bench_factory is None:
+            motor = simulated_motor(args.motor)
+
+            def sim_bench(
+                speed: float | None, configuration: Configuration
+            ) -> Bench:
+                return SimBench(configuration=configuration, speed=speed)
+
+            make_bench = sim_bench
+            rig_info: Mapping[str, object] = SimBench().describe()
+        else:
+            motor = BOTWHEEL if args.motor is None else load_motor(args.motor)
+            make_bench, rig_info = bench_factory(rig_file, motor)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
-    app = QApplication([sys.argv[0], *qt_args])
+    existing = QApplication.instance()
+    qt_app = (
+        existing
+        if isinstance(existing, QApplication)
+        else QApplication([sys.argv[0], *qt_args])
+    )
     controller = RunController(
         Path("runs"), motor.limits, motor=motor, rig_file=rig_file
     )
-    window = MainWindow(
-        controller,
-        lambda speed, configuration: SimBench(
-            configuration=configuration, speed=speed
-        ),
-        motor,
-    )
+    window = MainWindow(controller, make_bench, motor, rig_info=rig_info)
     window.show()
-    return app.exec()
+    return qt_app.exec()

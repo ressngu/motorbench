@@ -7,9 +7,22 @@ and edited by me.
 import hashlib
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from motorbench.disturbance import (
+    DisturbanceSettings,
+    DisturbanceTest,
+)
+from motorbench.driven import ABSORBER_KT_NM_A, MAX_LOAD_NM
+from motorbench.loop_response import (
+    LoadedPositionLoopSettings,
+    LoadedPositionLoopTest,
+    LoadedSpeedLoopSettings,
+    LoadedSpeedLoopTest,
+)
+from motorbench.procedure import Configuration, TestProcedure
 from motorbench.rigs import (
     SIMULATED_FILE,
     SIMULATED_RIG,
@@ -17,7 +30,9 @@ from motorbench.rigs import (
     RigFileError,
     load_rig,
 )
+from motorbench.run_folder import Run, record_run
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
+from motorbench.sim import ABSORBER, SimBench
 
 TEXT = SIMULATED_FILE.read_text(encoding="utf-8")
 
@@ -159,3 +174,166 @@ def test_a_rig_file_accepts_optional_cradle_resolution_and_refuses_bad_values(
     for bad in (-0.001, float("nan"), float("inf")):
         with pytest.raises(ValueError, match="quantization"):
             replace(SIMULATED_RIG.cradle, resolution_nm=bad)
+
+
+def test_a_rig_file_parses_absorber_kt_and_max_load(tmp_path: Path) -> None:
+    # Audit F85: [absorber] carries kt_nm_a and max_load_nm so loaded
+    # tests work for Module B and other absorbers without hardcoding.
+    assert SIMULATED_RIG.absorber_kt_nm_a == pytest.approx(ABSORBER_KT_NM_A)
+    assert SIMULATED_RIG.absorber_max_load_nm == pytest.approx(MAX_LOAD_NM)
+    module_b = TEXT.replace("kt_nm_a = 0.0912", "kt_nm_a = 0.3648").replace(
+        "max_load_nm = 2.39", "max_load_nm = 9.56"
+    )
+    rig = load_rig(write(tmp_path, module_b))
+    assert rig.absorber_kt_nm_a == pytest.approx(0.3648)
+    assert rig.absorber_max_load_nm == pytest.approx(9.56)
+    for bad_text in (
+        TEXT.replace("kt_nm_a = 0.0912\n", ""),
+        TEXT.replace("max_load_nm = 2.39\n", ""),
+        TEXT.replace("kt_nm_a = 0.0912", "kt_nm_a = 0.0"),
+        TEXT.replace("max_load_nm = 2.39", "max_load_nm = -1.0"),
+    ):
+        with pytest.raises(RigFileError):
+            load_rig(write(tmp_path, bad_text))
+
+
+def test_loaded_tests_use_rig_absorber_kt_and_enforce_max_load(
+    tmp_path: Path,
+) -> None:
+    # Audit F85: DisturbanceTest and Loaded*LoopTest must scale current
+    # and dynamic stiffness by the rig file's absorber kt_nm_a rather
+    # than hardcoded 0.0912, and refuse loads above max_load_nm.
+    kt_b = 4.0 * ABSORBER_KT_NM_A
+    module_b_rig = replace(
+        SIMULATED_RIG, absorber_kt_nm_a=kt_b, absorber_max_load_nm=9.56
+    )
+    module_b_absorber = replace(ABSORBER, kt_nm_a=kt_b)
+
+    bench_a = SimBench(seed=1, configuration=Configuration.LOADED)
+    bench_b = SimBench(
+        seed=1,
+        configuration=Configuration.LOADED,
+        absorber=module_b_absorber,
+    )
+    dist = DisturbanceTest(
+        DisturbanceSettings(
+            amplitude_nm=0.5, low_hz=10.0, high_hz=20.0, points=5, trials=2
+        )
+    )
+    res_a, _ = record_run(
+        dist,
+        bench_a.rig(),
+        tmp_path / "a",
+        rig_info=bench_a.describe(),
+        limits=BOTWHEEL_LIMITS,
+        rig_file=SIMULATED_RIG,
+    )
+    res_b, _ = record_run(
+        dist,
+        bench_b.rig(),
+        tmp_path / "b",
+        rig_info=bench_b.describe(),
+        limits=BOTWHEEL_LIMITS,
+        rig_file=module_b_rig,
+    )
+    # Stiffness must agree within 1%, not differ by 4x.
+    assert dist.summary(res_b)["min_stiffness_nm_rad"] == pytest.approx(
+        dist.summary(res_a)["min_stiffness_nm_rad"], rel=0.05
+    )
+
+    # Loaded speed loop commands 4x less absorber current on Module B.
+    bench_sl = SimBench(
+        seed=1,
+        configuration=Configuration.LOADED,
+        absorber=module_b_absorber,
+    )
+    sl_settings = LoadedSpeedLoopSettings(
+        hold_s=1.0,
+        load_nm=2.0,
+        load_hold_s=5.0,
+        low_hz=10.0,
+        high_hz=20.0,
+        points=5,
+        trials=2,
+    )
+    _, sl_path = record_run(
+        LoadedSpeedLoopTest(sl_settings),
+        bench_sl.rig(),
+        tmp_path / "sl",
+        rig_info=bench_sl.describe(),
+        limits=BOTWHEEL_LIMITS,
+        rig_file=module_b_rig,
+    )
+    assert (sl_path / "summary.json").is_file()
+    # Peak commanded absorber current is ~2.0 / kt_b (~5.5 A), not 22 A.
+    rows = (sl_path / "absorber_states.csv").read_text(encoding="utf-8")
+    currents = [
+        abs(float(line.split(",")[1]))
+        for line in rows.splitlines()[1:]
+        if line
+    ]
+    assert max(currents) == pytest.approx(2.0 / kt_b, rel=0.1)
+
+    # Module B (max_load_nm = 9.56) accepts BotWheel's 4.76 N·m nominal
+    # load and 3.0 N·m disturbance, and refuses loads above 9.56 N·m;
+    # SIMULATED_RIG (2.39 N·m) refuses 3.0 N·m before creating a folder.
+    mod_b_ok: tuple[TestProcedure[Any, Any], ...] = (
+        DisturbanceTest(DisturbanceSettings(amplitude_nm=3.0)),
+        LoadedSpeedLoopTest(LoadedSpeedLoopSettings(load_nm=4.76)),
+        LoadedPositionLoopTest(LoadedPositionLoopSettings(load_nm=4.76)),
+    )
+    for proc in mod_b_ok:
+        Run(
+            proc,
+            SimBench(configuration=Configuration.LOADED).rig(),
+            tmp_path / "mod_b_ok",
+            rig_info={},
+            limits=BOTWHEEL_LIMITS,
+            rig_file=module_b_rig,
+        )
+        with pytest.raises(ValueError, match=r"2\.39 N·m"):
+            Run(
+                proc,
+                SimBench(configuration=Configuration.LOADED).rig(),
+                tmp_path / "sim_refused",
+                rig_info={},
+                limits=BOTWHEEL_LIMITS,
+                rig_file=SIMULATED_RIG,
+            )
+    assert not (tmp_path / "sim_refused").exists()
+
+    mod_b_over: tuple[TestProcedure[Any, Any], ...] = (
+        DisturbanceTest(DisturbanceSettings(amplitude_nm=10.0)),
+        LoadedSpeedLoopTest(LoadedSpeedLoopSettings(load_nm=10.0)),
+        LoadedPositionLoopTest(LoadedPositionLoopSettings(load_nm=10.0)),
+    )
+    for proc in mod_b_over:
+        with pytest.raises(ValueError, match=r"9\.56 N·m"):
+            Run(
+                proc,
+                SimBench(configuration=Configuration.LOADED).rig(),
+                tmp_path / "mod_b_refused",
+                rig_info={},
+                limits=BOTWHEEL_LIMITS,
+                rig_file=module_b_rig,
+            )
+    assert not (tmp_path / "mod_b_refused").exists()
+
+    # A rig with a smaller max_load_nm refuses higher loads upfront.
+    small_absorber = replace(SIMULATED_RIG, absorber_max_load_nm=1.0)
+    procs: tuple[TestProcedure[Any, Any], ...] = (
+        DisturbanceTest(DisturbanceSettings(amplitude_nm=1.5)),
+        LoadedSpeedLoopTest(LoadedSpeedLoopSettings(load_nm=1.5)),
+        LoadedPositionLoopTest(LoadedPositionLoopSettings(load_nm=1.5)),
+    )
+    for proc in procs:
+        with pytest.raises(ValueError, match="1 N·m"):
+            Run(
+                proc,
+                SimBench(configuration=Configuration.LOADED).rig(),
+                tmp_path / "refused",
+                rig_info={},
+                limits=BOTWHEEL_LIMITS,
+                rig_file=small_absorber,
+            )
+    assert not (tmp_path / "refused").exists()

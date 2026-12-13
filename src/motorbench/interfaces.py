@@ -174,7 +174,13 @@ class MotorDrive(ABC):
 
     @abstractmethod
     def enable(self) -> None:
-        """Energize the motor so it follows commands."""
+        """Energize the motor so it follows commands.
+
+        On ODrive S1 CANSimple, an adapter must select the controller
+        mode via ``Set_Controller_Mode`` and clear any stale setpoint
+        before entering closed-loop control so the rotor does not jump
+        on enable (audit F85).
+        """
 
     @abstractmethod
     def disable(self) -> None:
@@ -188,7 +194,15 @@ class MotorDrive(ABC):
 
     @abstractmethod
     def set_current(self, iq_a: float) -> None:
-        """Command a q-axis current (torque control)."""
+        """Command a q-axis current (torque control).
+
+        ODrive S1 CANSimple has no ``Set_Input_Current`` command; it
+        takes ``Set_Input_Torque`` (``0x00E``) in N·m and divides by
+        ``<axis>.config.motor.torque_constant`` internally. The adapter
+        must scale ``iq_a`` by the drive's configured torque constant
+        (or configure ``torque_constant = 1.0``) and set torque-control
+        mode before commanding (audit F85).
+        """
 
     @abstractmethod
     def set_velocity(self, speed_rad_s: float) -> None:
@@ -200,20 +214,33 @@ class MotorDrive(ABC):
 
     @abstractmethod
     def read_state(self) -> DriveState:
-        """Return a snapshot of the drive's measurements."""
+        """Return a snapshot of the drive's measurements.
+
+        On ODrive S1 CANSimple, ``DriveState`` combines 1 ms cyclic
+        frames (``Get_Encoder_Estimates`` ``0x009`` and ``Get_Iq``
+        ``0x014``) with 10 ms cyclic frames (``Get_Bus_Voltage_Current``
+        ``0x017`` and ``Get_Temperature`` ``0x015``). The adapter must
+        stamp ``DriveState.t_s`` from the 1 ms stream so periodic loops
+        see distinct 1 ms timestamps, while enforcing internal staleness
+        timeouts on the 10 ms bus and temperature streams so silent or
+        unconfigured frames cannot go unnoticed (audit F85).
+        """
 
     @abstractmethod
     def measure_phase(self, current_a: float) -> PhaseMeasurement:
         """Measure the motor's phases with the drive's own calibration.
 
         Call with the drive disabled; it is disabled again after.
-        Blocks until the measurement ends. On the ODrive, the axis's
-        MOTOR_CALIBRATION state with ``calibration_current`` set to
-        ``current_a``; the results are ``phase_resistance`` and
-        ``phase_inductance`` (decision 017). ``SafeDrive`` releases its
-        lock while this call blocks, so another thread may call
-        ``disable()`` concurrently on STOP; an adapter must serialize
-        bus access safely and leave the drive disabled (audit F77).
+        Blocks until the measurement ends. On the ODrive S1 over
+        CANSimple, the adapter writes ``calibration_current`` and reads
+        ``phase_resistance`` and ``phase_inductance`` through ``RxSdo``
+        (``0x004``) and ``TxSdo`` (``0x005``) using the firmware's
+        ``flat_endpoints.json`` endpoint IDs around the axis's
+        ``MOTOR_CALIBRATION`` state (decision 017; audit F85).
+        ``SafeDrive`` releases its lock while this call blocks, so
+        another thread may call ``disable()`` concurrently on STOP; an
+        adapter must serialize bus access safely and leave the drive
+        disabled (audit F77).
         """
 
 
@@ -236,7 +263,10 @@ class CurrentProbe(ABC):
     """A fast probe on one of the motor's phase leads (decision 023).
 
     On the rig, the ACS724 current sensor read by the Analog Discovery
-    3, far faster than the drive reports its current over CAN.
+    3, far faster than the drive reports its current over CAN. Because
+    the AD3 hardware FIFO holds 32,768 samples per channel, an adapter
+    supporting continuous captures must stream via ``acqmodeRecord``
+    over USB into a host ring buffer (audit F85).
     """
 
     @abstractmethod
@@ -251,7 +281,12 @@ class VoltageSensor(ABC):
     """A voltage sensor that buffers timestamped samples.
 
     On the rig, the Analog Discovery 3 measuring the motor's
-    line-to-line voltage through a probe (decision 007).
+    line-to-line voltage through a probe (decision 007). Because
+    ``BackEmfSettings.record_s`` allows up to 30 s (120,000 samples at
+    4 kHz, 300,000 at 10 kHz), far above the AD3's 32,768-sample
+    hardware FIFO, the AD3 adapter must stream continuously in
+    ``acqmodeRecord`` over USB into a host ring buffer and slice the
+    last ``duration_s`` on ``read_block()`` (audit F85).
     """
 
     @abstractmethod
@@ -500,7 +535,12 @@ def turn_and_angle(angle_deg: float, decimals: int = 2) -> tuple[int, float]:
     Args:
         angle_deg: The angle, counted across turns.
         decimals: The places the angle is shown to.
+
+    Raises:
+        ValueError: If ``angle_deg`` is not finite (audit F82).
     """
+    if not math.isfinite(angle_deg):
+        raise ValueError(f"Angle must be finite, not {angle_deg}.")
     turn = math.floor(angle_deg / DEGREES_PER_TURN)
     within = angle_deg - DEGREES_PER_TURN * turn
     if round(within, decimals) >= DEGREES_PER_TURN:

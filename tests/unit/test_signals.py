@@ -42,6 +42,8 @@ def test_every_device_is_a_device_field_of_the_rig() -> None:
         "clock",
         "configuration",
         "cradle_resolution_nm",
+        "absorber_kt_nm_a",
+        "absorber_max_load_nm",
     }
     assert [d.key for d in DEVICES] == [
         "drive",

@@ -147,7 +147,10 @@ DEFAULT_TEST: type[TestProcedure[Any, Any]] = TorqueConstantTest
 class Bench(Protocol):
     """Where a run's devices come from: the simulator now, a rig later.
 
-    ``SimBench`` already has both methods.
+    ``SimBench`` implements all three methods. On a physical rig,
+    ``close()`` releases exclusive hardware handles (such as CAN,
+    serial and USB devices) and stops background reader threads
+    (audit F85).
     """
 
     def rig(self) -> Rig:
@@ -156,6 +159,10 @@ class Bench(Protocol):
 
     def describe(self) -> dict[str, object]:
         """Return how to rebuild them, for ``run.json``."""
+        ...
+
+    def close(self) -> None:
+        """Release any device handles owned by this bench."""
         ...
 
 
@@ -205,47 +212,83 @@ class _PromptingOperator(Operator):
     """Asks through the window, then has the step done (decision 018).
 
     The worker puts the step in the window's queue and waits for
-    Continue, checking for STOP as it waits. Then the bench's own
-    operator carries the step out: on the simulator, the simulated
-    operator hangs the masses; on the rig, the person already has.
+    Continue, checking for STOP as it waits. On a non-simulator bench,
+    it also polls ``SafeDrive.read_state()`` at about 10 Hz so the live
+    Angle tile follows manual rotor relocks (audit F27). Then the
+    bench's own operator carries the step out: on the simulator, the
+    simulated operator hangs the masses; on the rig, the person already
+    has.
     """
 
     POLL_S = 0.05
     """How often the waiting worker checks for STOP."""
+
+    READ_EVERY = 2
+    """Poll the drive every second tick (~10 Hz) on hardware (F27)."""
 
     def __init__(
         self,
         bench_operator: Operator,
         messages: queue.SimpleQueue[Message],
         stopped: Callable[[], bool],
+        poll_reading: Callable[[], object] | None = None,
     ) -> None:
         """Stand between the test and the bench's operator.
 
         Args:
-            bench_operator: Carries out each step once it's confirmed.
+            bench_operator: Carries out each step once it is confirmed.
             messages: The window's queue.
             stopped: Whether the run has been stopped.
+            poll_reading: Optional callback polling
+                ``SafeDrive.read_state`` while waiting on non-simulator
+                benches (audit F27).
         """
         self._bench_operator = bench_operator
         self._messages = messages
         self._stopped = stopped
+        self._poll_reading = poll_reading
         self._done = threading.Event()
+
+    def set_reader(self, poll_reading: Callable[[], object] | None) -> None:
+        """Attach the live-reading callback once ``Run`` builds it."""
+        self._poll_reading = poll_reading
 
     def carry_out(self, step: OperatorStep) -> None:
         """Ask the window, wait for Continue, then do the step.
 
+        Checks ``stopped`` both before queuing the prompt and after
+        waiting so STOP never races with Continue (audit F84).
+
         Raises:
-            RunStoppedError: If the run is stopped while waiting.
+            RunStoppedError: If the run is stopped before or while
+                waiting.
         """
+        if self._stopped():
+            raise RunStoppedError
         self._done.clear()
         self._messages.put(AskOperator(step))
+        ticks = 0
         while not self._done.wait(self.POLL_S):
             if self._stopped():
                 raise RunStoppedError
+            ticks += 1
+            if self._poll_reading is not None and ticks % self.READ_EVERY == 0:
+                try:
+                    self._poll_reading()
+                except Exception:
+                    if self._stopped():
+                        raise RunStoppedError from None
+                    raise
+        if self._stopped():
+            raise RunStoppedError
         self._bench_operator.carry_out(step)
 
     def answer(self) -> None:
         """The operator pressed Continue."""
+        self._done.set()
+
+    def wake(self) -> None:
+        """Wake a waiting operator prompt on STOP (audit F84)."""
         self._done.set()
 
 
@@ -319,39 +362,58 @@ class RunController:
         """
         if self.running:
             raise RuntimeError("a test is already running")
-        rig = bench.rig()
-        self._operator = None
-        if rig.operator is not None:
-            self._operator = _PromptingOperator(
-                rig.operator, self._messages, self._stopped
+        try:
+            rig = bench.rig()
+            rig_info = bench.describe()
+            messages: queue.SimpleQueue[Message] = queue.SimpleQueue()
+            operator: _PromptingOperator | None = None
+            if rig.operator is not None:
+                operator = _PromptingOperator(
+                    rig.operator, messages, self._stopped
+                )
+                rig = replace(rig, operator=operator)
+            # Traced below the safety layer, so the log holds what
+            # reaches each device (decision 033).
+            signals = SignalLog(str(rig_info.get("type", "")))
+            run = Run(
+                procedure,
+                signals.traced(rig),
+                self._root,
+                rig_info=rig_info,
+                limits=self._limits,
+                absorber_limits=self._absorber_limits,
+                sinks=(_QueueSink(messages),),
+                motor=self._motor,
+                rig_file=self._rig_file,
             )
-            rig = replace(rig, operator=self._operator)
-        # Traced below the safety layer the run adds, so the log holds
-        # what reaches each device (decision 033).
-        rig_info = bench.describe()
-        signals = SignalLog(str(rig_info.get("type", "")))
-        run = Run(
-            procedure,
-            signals.traced(rig),
-            self._root,
-            rig_info=rig_info,
-            limits=self._limits,
-            absorber_limits=self._absorber_limits,
-            sinks=(_QueueSink(self._messages),),
-            motor=self._motor,
-            rig_file=self._rig_file,
-        )
+        except BaseException:
+            try:
+                bench.close()
+            except Exception:
+                pass
+            raise
+        if operator is not None and rig_info.get("type") != "simulator":
+            operator.set_reader(run.drive.read_state)
+        self._messages = messages
+        self._operator = operator
         self._run = run
         self._signals = signals
         self._thread = threading.Thread(
-            target=self._work, args=(run,), name="test worker", daemon=True
+            target=self._work,
+            args=(run, messages, bench),
+            name="test worker",
+            daemon=True,
         )
         self._thread.start()
 
     def stop(self, reason: str = "STOP pressed") -> None:
         """Stop the test at once: the drive first, then the worker."""
-        if self._run is not None:
-            self._run.stop(reason)
+        try:
+            if self._run is not None:
+                self._run.stop(reason)
+        finally:
+            if self._operator is not None:
+                self._operator.wake()
 
     def continue_step(self) -> None:
         """Tell the test the operator has done the step it asked for."""
@@ -395,17 +457,29 @@ class RunController:
                 self._thread.join(timeout_s)
         return not self.running
 
-    def _work(self, run: Run[Any, Any]) -> None:
+    def _work(
+        self,
+        run: Run[Any, Any],
+        messages: queue.SimpleQueue[Message],
+        bench: Bench,
+    ) -> None:
         """Run the test in the worker thread, then say how it ended."""
+        terminal: Finished | Stopped | None = None
         try:
             result, folder = run.execute()
-        except Exception as error:
-            reason = run.drive.stop_reason or f"error: {error!r}"
-            self._messages.put(Stopped(reason, run.folder))
-        else:
             headline = run.procedure.headline(result)
             passed = run.procedure.passed(result)
-            self._messages.put(Finished(headline, folder, passed))
+            terminal = Finished(headline, folder, passed)
+        except Exception as error:
+            reason = run.drive.stop_reason or f"error: {error!r}"
+            terminal = Stopped(reason, run.folder)
+        finally:
+            try:
+                bench.close()
+            except Exception:
+                pass
+            if terminal is not None:
+                messages.put(terminal)
 
 
 @dataclass(frozen=True)
@@ -470,15 +544,26 @@ def display_value(state: DriveState, reading: Reading) -> float:
     return float(getattr(state, reading.field)) * reading.scale
 
 
+def _non_finite_text(value: float) -> str:
+    """Format a non-finite reading plainly for the tiles (audit F82)."""
+    if math.isnan(value):
+        return "NaN"
+    return "inf" if value > 0.0 else "-inf"
+
+
 def readout(state: DriveState) -> dict[str, str]:
     """Format every reading for the window, with its unit.
 
     The shaft's angle is given within its turn; ``angle_name`` gives
-    the turn (decision 004).
+    the turn (decision 004). Non-finite values display plainly without
+    calling ``turn_and_angle()`` (audit F82).
     """
     shown = {}
     for reading in READINGS:
         value = display_value(state, reading)
+        if not math.isfinite(value):
+            shown[reading.name] = _non_finite_text(value)
+            continue
         if reading.field == ANGLE_FIELD:
             _, value = turn_and_angle(value, reading.decimals)
         shown[reading.name] = with_unit(
@@ -488,9 +573,16 @@ def readout(state: DriveState) -> dict[str, str]:
 
 
 def angle_name(state: DriveState) -> str:
-    """Return the angle's name over its value, with its turn."""
+    """Return the angle's name over its value, with its turn.
+
+    Returns the plain tile name without a turn number when the angle is
+    not finite (audit F82).
+    """
     reading = reading_for(ANGLE_FIELD)
-    turn, _ = turn_and_angle(display_value(state, reading), reading.decimals)
+    value = display_value(state, reading)
+    if not math.isfinite(value):
+        return reading.name
+    turn, _ = turn_and_angle(value, reading.decimals)
     return f"{reading.name}, turn {turn:,}"
 
 

@@ -1,6 +1,7 @@
 # Rig file (decision 031): the simulated bench, set up as the rig plan
 # sets up the BotWheel's rig.
-# AI usage: drafted with Claude; reviewed and edited by me.
+# AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
+# reviewed and edited by me.
 
 name = "Simulated bench"
 
@@ -39,6 +40,11 @@ reading_timeout_s = 0.1
 
 [absorber]
 name = "StepperOnline DSY80-750L2B2M17S, module A (simulated)"
+# Torque constant for peak phase current (0.129 N·m/A rms) and rated
+# continuous load torque, from the datasheet (decisions 007 and 014;
+# audit F85). Check kt_nm_a against the cradle on the rig.
+kt_nm_a = 0.0912
+max_load_nm = 2.39
 
 # What the safety layer holds the absorber to (decision 007).
 [absorber.limits]

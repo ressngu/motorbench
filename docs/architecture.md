@@ -84,6 +84,7 @@ classDiagram
     class SimBench {
         +rig() Rig
         +describe() dict
+        +close()
     }
     class SimMotorDrive
     class SimTorqueSensor
@@ -376,6 +377,7 @@ classDiagram
         <<interface>>
         +rig() Rig
         +describe() dict
+        +close()
     }
     class Run {
         +procedure : TestProcedure
@@ -558,4 +560,4 @@ No shared module imports a test's module, except `controller.py`, which lists th
 
 ---
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.

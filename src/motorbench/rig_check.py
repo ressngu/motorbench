@@ -303,7 +303,7 @@ class LockedCheckSettings:
         0.951,
         label="Expected torque constant",
         unit="N·m/A",
-        low=0.01,
+        low=0.001,
         high=10.0,
         decimals=4,
         motor=FromMotor("kt_nm_a"),
