@@ -455,3 +455,19 @@ def test_the_audit_counts_the_references_rows() -> None:
         )
     audit = (ROOT / "docs" / "audit.md").read_text(encoding="utf-8")
     assert f"It now holds {rows} rows outside the course lectures" in audit
+
+
+def test_the_audit_counts_the_failure_modes() -> None:
+    # Audit F96: SAF-1 still counted 24 failure modes after PR 22 had
+    # added two rows to failure-modes.md (F75 and F81).
+    text = (ROOT / "docs" / "failure-modes.md").read_text(encoding="utf-8")
+    covered = text.split("\n## Not covered yet")[0]
+    rows = sum(
+        1
+        for line in covered.splitlines()
+        if line.startswith("| ")
+        and not line.startswith(("| Failure", "| ---"))
+    )
+    audit = (ROOT / "docs" / "audit.md").read_text(encoding="utf-8")
+    saf1 = audit.split("### SAF-1")[1].split("\n### ")[0]
+    assert f"making {rows}." in saf1

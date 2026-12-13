@@ -35,7 +35,7 @@ What can go wrong during a run, how motorbench notices, what it does, and the te
 
 | Failure | Plan | Finding |
 | --- | --- | --- |
-| A switch opened during a run, such as the guard | The hub drops the drives' enables itself; software checks only at the start | SAF-3, rig |
+| A switch opened during a run, such as the guard | The hub drops the drives' enables itself; software checks the switches at a test's start and again after an operator step during a run (audit F81) | SAF-3, rig |
 | The PC stops entirely | The hub's heartbeat drops the drives' enables after 100 ms; ODrive's own watchdog | RT-10, rig |
 
 AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.
