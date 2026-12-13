@@ -27,7 +27,8 @@ Model:
       voltage sensors and the shaft encoder sample once per step (1 kHz
       by default) into fixed-length buffers, like the hub and the AD3.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -1366,6 +1367,9 @@ class SimBench:
     def describe(self) -> dict[str, object]:
         """Return every setting needed to rebuild this bench."""
         return dict(self._description)
+
+    def close(self) -> None:
+        """Release bench resources; no-op for the simulator (F85)."""
 
     def _step(self, dt_s: float) -> None:
         """Advance everything by one step, then take the samples."""

@@ -10,15 +10,17 @@ and edited by me.
 
 import csv
 import json
+import math
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, Qt, QUrl
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QDoubleSpinBox, QGroupBox
+from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QGroupBox
 from pytestqt.qtbot import QtBot
 
 from motorbench import app
@@ -39,17 +41,21 @@ from motorbench.controller import (
     TEST_GROUPS,
     TEST_SETUPS,
     TESTS,
+    Bench,
     RunController,
 )
 from motorbench.cradle_resonance import CradleResonanceTest
 from motorbench.datasheet import DATASHEET_NAME
 from motorbench.guide import GENERAL_PAGES
 from motorbench.inertia_friction import InertiaFrictionTest
+from motorbench.interfaces import DriveState
 from motorbench.loop_response import SpeedLoopTest
-from motorbench.motors import BOTWHEEL
+from motorbench.motors import BOTWHEEL, BOTWHEEL_FILE
 from motorbench.phase import PhaseTest
+from motorbench.procedure import Configuration
 from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
-from motorbench.run_folder import record_run
+from motorbench.rigs import SIMULATED_FILE
+from motorbench.run_folder import RUN_FORMAT, record_run
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.signal_diagram import ACTIVE_S, NOT_USED
 from motorbench.signals import DEVICES
@@ -674,3 +680,201 @@ def test_stop_button_reports_when_disable_fails(
     window.stop_button.click()
     assert "CAN TX timeout" in window.status.text()
     assert window.status.styleSheet() == ERROR_STYLE
+
+
+@pytest.mark.parametrize("bad_angle", [math.nan, math.inf, -math.inf])
+def test_non_finite_angle_reading_does_not_freeze_window_controls(
+    qtbot: QtBot, tmp_path: Path, bad_angle: float
+) -> None:
+    # Audit F82: a NaN or ±inf angle_rad in DriveState must not crash
+    # MainWindow._tick() or leave controls disabled once the run ends.
+    def make_bad_bench(
+        speed: float | None, configuration: Configuration
+    ) -> Bench:
+        bench = SimBench(configuration=configuration, speed=speed)
+        orig = bench.drive.read_state
+
+        def bad_read() -> DriveState:
+            return replace(orig(), angle_rad=bad_angle)
+
+        bench.drive.read_state = bad_read  # type: ignore[method-assign]
+        return bench
+
+    win = MainWindow(
+        RunController(tmp_path, BOTWHEEL_LIMITS),
+        make_bad_bench,
+        BOTWHEEL,
+        rig_info=SimBench().describe(),
+    )
+    qtbot.addWidget(win)
+    win.select_test(LockedRigCheck)
+    win.speed_box.setCurrentIndex(FASTEST)
+    win.start_button.click()
+    qtbot.waitUntil(lambda: not win.controller.running, timeout=15_000)
+    win._tick()
+    assert win.start_button.isEnabled()
+    assert win.test_box.isEnabled()
+    assert win.readout_names["Angle"].text() == "Angle"
+
+
+def test_newer_format_run_folder_does_not_crash_window_launch(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    # Audit F83: a format=3 run folder in runs/ must not crash
+    # MainWindow.__init__(); the window opens with a populated form and
+    # shows the error in the status bar.
+    future = tmp_path / "2026-12-12_100000_torque_constant"
+    future.mkdir()
+    (future / "run.json").write_text(
+        json.dumps(
+            {
+                "format": RUN_FORMAT + 1,
+                "test": "torque_constant",
+                "started": "2026-12-12T10:00:00+00:00",
+                "outcome": "completed",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (future / "summary.json").write_text("{}", encoding="utf-8")
+    win = MainWindow(
+        RunController(tmp_path, BOTWHEEL_LIMITS),
+        lambda speed, configuration: SimBench(
+            configuration=configuration, speed=speed
+        ),
+        BOTWHEEL,
+        rig_info=SimBench().describe(),
+    )
+    qtbot.addWidget(win)
+    assert win.form.rowCount() > 0
+    assert f"format {RUN_FORMAT + 1}" in win.status.text()
+    assert win.status.styleSheet() == ERROR_STYLE
+
+
+def test_out_of_range_motor_values_fall_back_without_blanking_form(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    # Audit F83: if a motor file's value falls outside a test's Param
+    # bounds, _show_test() falls back cleanly instead of leaving an
+    # empty form.
+    huge_poles = replace(
+        BOTWHEEL, values=replace(BOTWHEEL.values, pole_pairs=99)
+    )
+    win = MainWindow(
+        RunController(tmp_path, BOTWHEEL_LIMITS),
+        lambda speed, configuration: SimBench(
+            configuration=configuration, speed=speed
+        ),
+        huge_poles,
+        rig_info=SimBench().describe(),
+    )
+    qtbot.addWidget(win)
+    assert win.form.rowCount() > 0
+    assert win.status.styleSheet() == ERROR_STYLE
+
+
+def test_controls_stay_locked_until_finished_and_idle_tick_keeps_plot_empty(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    # Audit F84: (1) controls remain locked until Finished/Stopped is
+    # processed so switching tests cannot crash _add_point() with
+    # KeyError on unread TrialRows; (2) idle _tick() after switching
+    # tests does not append stale latest_reading() to the cleared trace.
+    window.poll_timer.stop()
+    window.select_test(LockedRigCheck)
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.start_button.click()
+    qtbot.waitUntil(lambda: not window.controller.running, timeout=15_000)
+    # Worker exited, but _tick() has NOT polled Finished yet.
+    window._update_controls()
+    assert not window.test_box.isEnabled()
+    assert not window.start_button.isEnabled()
+
+    # Now poll Finished cleanly; controls unlock.
+    window._tick()
+    assert window.test_box.isEnabled()
+    assert window.start_button.isEnabled()
+
+    # Switch to BackEmfTest (clears _trace); an idle _tick() must not
+    # plot LockedRigCheck's final reading onto BackEmfTest's empty plot.
+    window.select_test(BackEmfTest)
+    assert window._trace.arrays()[0].size == 0
+    window._tick()
+    assert window._trace.arrays()[0].size == 0
+
+
+def test_select_test_does_not_build_a_bench_and_hardware_hides_speed(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    # Audit F85: selecting tests must not call make_bench(), and a
+    # non-simulator bench hides the Simulation speed row.
+    calls: list[Configuration] = []
+
+    def counting_bench(
+        speed: float | None, configuration: Configuration
+    ) -> Bench:
+        calls.append(configuration)
+        return SimBench(configuration=configuration, speed=speed)
+
+    win = MainWindow(
+        RunController(tmp_path, BOTWHEEL_LIMITS),
+        counting_bench,
+        BOTWHEEL,
+        rig_info={"type": "rig", "motor": "test"},
+    )
+    qtbot.addWidget(win)
+    win.select_test(BackEmfTest)
+    win.select_test(InertiaFrictionTest)
+    win.select_test(LockedRigCheck)
+    assert calls == []
+    assert win.speed_box.isHidden()
+    assert win.speed_label.isHidden()
+
+
+def test_main_accepts_non_botwheel_motor_for_non_simulator_bench_factory(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Audit F85: app.main() accepts non-BotWheel --motor files when a
+    # non-simulator bench_factory is supplied, and hides speed_box.
+    other_motor_text = BOTWHEEL_FILE.read_text(encoding="utf-8").replace(
+        'name = "ODrive BotWheel"', 'name = "Custom Actuator"', 1
+    )
+    motor_path = tmp_path / "custom.toml"
+    motor_path.write_text(other_motor_text, encoding="utf-8")
+    rig_path = tmp_path / "rig.toml"
+    rig_path.write_text(
+        SIMULATED_FILE.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    shown: list[MainWindow] = []
+    orig_show = MainWindow.show
+
+    def capture_show(self: MainWindow) -> None:
+        shown.append(self)
+        orig_show(self)
+
+    monkeypatch.setattr(MainWindow, "show", capture_show)
+    qt_app = QApplication.instance()
+    assert qt_app is not None
+    monkeypatch.setattr(qt_app, "exec", lambda: 0)
+
+    def hw_factory(
+        rig_file: Any, motor: Any
+    ) -> tuple[app.BenchFactory, dict[str, object]]:
+        return (
+            lambda speed, configuration: SimBench(
+                configuration=configuration, speed=speed
+            ),
+            {"type": "rig", "motor": motor.name},
+        )
+
+    code = app.main(
+        ["--motor", str(motor_path), "--rig", str(rig_path)],
+        bench_factory=hw_factory,
+    )
+    assert code == 0
+    assert len(shown) == 1
+    win = shown[0]
+    qtbot.addWidget(win)
+    assert win._motor.name == "Custom Actuator"
+    assert win.speed_box.isHidden()

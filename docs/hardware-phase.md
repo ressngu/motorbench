@@ -19,16 +19,17 @@ Each adapter implements its interface in `interfaces.py` and gets a contract tes
 
 | Adapter | Interfaces | Through | What it must do |
 | --- | --- | --- | --- |
-| ODrive S1 | `MotorDrive` | python-can, CAN at 1 Mbit/s | Set `encoder_msg_rate_ms` and `iq_msg_rate_ms` to 1 for the 1 ms tests, bus voltage and current and temperature to 10 ms (`timing.md`); time-stamp each message on the run's clock; make `disable()` thread-safe to call from another thread while `measure_phase()` runs (decision 017, audit F77) |
+| ODrive S1 | `MotorDrive` | python-can, CAN at 1 Mbit/s | Enable cyclic 1 ms frames (`Get_Encoder_Estimates` `0x009`, `Get_Iq` `0x014`) and 10 ms frames (`Get_Bus_Voltage_Current` `0x017`, `Get_Temperature` `0x015`) (`timing.md`); stamp `DriveState.t_s` from the 1 ms stream while enforcing internal staleness timeouts on the 10 ms bus and temperature streams; select `Set_Controller_Mode` and zero stale setpoints before `enable()`; scale `set_current()` into `Set_Input_Torque` (`0x00E`) by `<axis>.config.motor.torque_constant`; use `RxSdo`/`TxSdo` (`0x004`/`0x005`) with `flat_endpoints.json` endpoint IDs for `measure_phase()`; make `disable()` thread-safe to call from another thread while `measure_phase()` runs (decision 017; audits F77 and F85) |
 | Hub (STM32) | `TorqueSensor`, `ShaftEncoder`, `Interlocks` | USB serial, frames at 1 kHz with a checksum | Time-stamp at the source; drop the drives' enables itself on the E-stop, the guard or a lost heartbeat (`failure-modes.md`, Not covered yet) |
-| AD3 | `VoltageSensor`, `CurrentProbe` | pydwf | Record the back-EMF at 4 kHz or more for its THD at 200 rpm (F3) |
+| AD3 | `VoltageSensor`, `CurrentProbe` | pydwf | Record the back-EMF at 4 kHz or more for its THD at 200 rpm (F3); stream continuously in `acqmodeRecord` over USB into a host ring buffer and slice the last `duration_s` on `read_block()`, because `BackEmfSettings.record_s` reaches 30 s (120,000 samples at 4 kHz, 300,000 at 10 kHz), far above the AD3's 32,768-sample hardware FIFO (audit F85) |
 | Absorber drive | `MotorDrive` | As F34 decides | The same safety layer holds it (decision 007); `disable()` must be thread-safe if called concurrently from STOP |
+| Bench teardown | `Bench` | Hardware bench factory passed to `app.main()` | Implement `Bench.close()` to release exclusive CAN, USB-serial and AD3 device handles and stop background reader threads at the end of every run or on start refusal; return static `rig_info` metadata so the window hides the simulation-speed control and avoids opening live handles on test selection (audit F85) |
 | Clock | `Clock` | `WallClock`, already built | Measured on the rig's computer (below) |
 
 ## 3. Before rig day
 
 1. **Timing (RT-5).** On the rig's computer, with the window open and a browser running: `uv run python scripts/measure_timing.py --seconds 600`. Decision 029's budget: 99.99% of 1 ms ticks within one period, none later than 0.5 s. If it is not met, the 1 ms waveforms move to the hub.
-2. **The rig file.** Copy `rig_files/simulated.toml` and give the real arm, load cells and serial numbers, full scale, optional indicator quantization step `resolution_nm` (audit F65 and F30), supply window and absorber limits, with `interlocks = true` and the 100 ms `reading_timeout_s` (decisions 031 and 032). Start the window with `--rig` and the file.
+2. **The rig file.** Copy `rig_files/simulated.toml` and give the real arm, load cells and serial numbers, full scale, optional indicator quantization step `resolution_nm` (audit F65 and F30), supply window, and `[absorber]` `kt_nm_a`, `max_load_nm` and `[absorber.limits]` (audit F85), with `interlocks = true` and the 100 ms `reading_timeout_s` (decisions 031 and 032). Start the window with `--rig` and the file.
 3. **The motor file.** The BotWheel's ships with motorbench; another motor needs its own, with each published value's convention (decision 030).
 4. **Clocks (RT-6).** With the hub, the drives and the AD3 connected, align their time stamps to the hub's, as the rig plan says, and measure the offset left. It must be under one period, 1 ms; the rig checks catch only a stream more than 50 ms behind.
 5. **STOP (RT-10).** With the hub's heartbeat at 100 ms or less, time how long the drives take to turn off after STOP is pressed, and after the USB cable is pulled. Write both in `failure-modes.md`.
@@ -62,7 +63,7 @@ On the rig no result has a known truth, so the software-in-the-loop tolerances g
 ## 6. After the first rig day
 
 - **LR-2,** the current loop's frequency response, needs a current reference faster than CAN, such as the AD3 driving an analog input (decision 023).
-- **The live angle** while relocking the rotor (F27), and a finer angle reading in the locked setup (F28).
+- **A finer angle reading** in the locked setup (F28); live angle polling during manual rotor relocks on non-simulator benches is built (F27).
 - **Intervals** for the efficiency map, the nominal speed, BWPI and UBUL (F24).
 - **Other motors and drives:** a simulator built from any motor file (F10), drives that lack a feature such as `measure_phase` (MOT-3), gearboxes (MOT-4) and each motor's ranges (MOT-5).
 - **Cart emulation,** the rig plan's E1 (F17).

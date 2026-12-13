@@ -21,12 +21,15 @@ and edited by me.
 """
 
 import csv
+import itertools
 import json
 import math
+import os
 import platform
 import queue
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -157,26 +160,49 @@ class RunFolder(EventSink):
         self._queue.put(job)
 
     def write_json(self, name: str, data: Mapping[str, object]) -> None:
-        """Write ``data`` to a JSON file in the folder."""
-        with (self.path / name).open("w", encoding="utf-8") as file:
-            json.dump(data, file, indent=2)
-            file.write("\n")
+        """Write ``data`` atomically to a JSON file (audit F78)."""
+        target = self.path / name
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=self.path,
+                prefix=f".{name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as file:
+                tmp_path = Path(file.name)
+                json.dump(data, file, indent=2)
+                file.write("\n")
+                file.flush()
+            os.replace(tmp_path, target)
+            tmp_path = None
+        finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
 
     def close(self) -> BaseException | None:
         """Write what is queued, then close every CSV file.
 
-        Safe to call more than once.
+        Safe to call more than once. Every open handle is closed even if
+        closing one raises ``OSError``; the first error is stored and
+        returned rather than raised (audit F78).
 
         Returns:
-            The writer's error, if writing failed, else None. It is
-            returned rather than raised, so that a run already ending
-            with an error keeps that one.
+            The writer's error, if writing or closing failed, else None.
+            It is returned rather than raised, so that a run already
+            ending with an error keeps that one.
         """
         if self._writer.is_alive():
             self._queue.put(_CLOSE)
             self._writer.join()
-        for file in self._files.values():
-            file.close()
+        for file in list(self._files.values()):
+            try:
+                file.close()
+            except OSError as error:
+                if self._error is None:
+                    self._error = error
         self._files.clear()
         return self._error
 
@@ -337,6 +363,20 @@ class Run[DataT, ResultT]:
                 absorber but no limits for it, or a setting is above the
                 motor's limits. No folder is made.
         """
+        if rig_file is not None:
+            rig = replace(
+                rig,
+                absorber_kt_nm_a=(
+                    rig.absorber_kt_nm_a
+                    if rig_file.absorber_kt_nm_a is None
+                    else rig_file.absorber_kt_nm_a
+                ),
+                absorber_max_load_nm=(
+                    rig.absorber_max_load_nm
+                    if rig_file.absorber_max_load_nm is None
+                    else rig_file.absorber_max_load_nm
+                ),
+            )
         procedure.check_rig(rig)
         self.procedure = procedure
         if rig_file is not None:
@@ -434,7 +474,7 @@ class Run[DataT, ResultT]:
         procedure = self.procedure
         started = datetime.now().astimezone()
         name = f"{started:%Y-%m-%d_%H%M%S}_{procedure.name}"
-        folder = RunFolder(self._root / name)
+        folder = _make_folder(self._root, name)
         self.folder = folder.path
         info: dict[str, object] = {
             "format": RUN_FORMAT,
@@ -473,6 +513,7 @@ class Run[DataT, ResultT]:
         switch_s = sys.getswitchinterval()
         if clock.real_time:
             sys.setswitchinterval(SWITCH_INTERVAL_S)
+        failed = False
         try:
             try:
                 result = procedure.run(self._rig, FanOut(folder, *self._sinks))
@@ -483,11 +524,18 @@ class Run[DataT, ResultT]:
                     f"Writing the run folder {folder.path} failed:"
                     f" {write_error}"
                 ) from write_error
+            # Write plot.png and summary.json before marking the run
+            # completed so a failed plot or summary never publishes an
+            # incomplete run (audit F78).
+            procedure.plot(result, folder.path / "plot.png")
+            folder.write_json("summary.json", procedure.summary(result))
             outcome = "completed"
-        except Exception as error:
-            # Why, in words: STOP, a safety limit, or else the error.
-            reason = self.latch.reason or repr(error)
-            outcome = f"stopped: {reason}"
+        except BaseException as error:
+            failed = True
+            if isinstance(error, Exception):
+                # Why: STOP, a safety limit, or else the error.
+                reason = self.latch.reason or repr(error)
+                outcome = f"stopped: {reason}"
             raise
         finally:
             sys.setswitchinterval(switch_s)
@@ -495,9 +543,11 @@ class Run[DataT, ResultT]:
             info["finished"] = finished.isoformat(timespec="seconds")
             info["outcome"] = outcome
             info["timing"] = clock.lateness.summary(first_tick)
-            folder.write_json("run.json", info)
-        folder.write_json("summary.json", procedure.summary(result))
-        procedure.plot(result, folder.path / "plot.png")
+            try:
+                folder.write_json("run.json", info)
+            except OSError:
+                if not failed:
+                    raise
         return result, folder.path
 
     def stop(self, reason: str) -> None:
@@ -512,6 +562,23 @@ class Run[DataT, ResultT]:
             self.latch.trip(reason)
         finally:
             self._rig.clock.request_stop()
+
+
+def _make_folder(root: Path, base_name: str) -> RunFolder:
+    """Create a unique run folder, adding ``_2``, ``_3`` on collision.
+
+    Fast tests or immediate safety trips can start twice within the same
+    wall-clock second; appending a numeric suffix avoids crashing with
+    ``FileExistsError`` while never overwriting an earlier folder
+    (audit F78).
+    """
+    for suffix in itertools.count(1):
+        name = base_name if suffix == 1 else f"{base_name}_{suffix}"
+        try:
+            return RunFolder(root / name)
+        except FileExistsError:
+            continue
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def record_run[DataT, ResultT](
@@ -639,7 +706,12 @@ def completed_runs(root: Path) -> list[SavedRun]:
         summary_json = folder / "summary.json"
         if not (run_json.is_file() and summary_json.is_file()):
             continue
-        info = json.loads(run_json.read_text(encoding="utf-8"))
+        try:
+            info = json.loads(run_json.read_text(encoding="utf-8"))
+        except OSError, UnicodeDecodeError, json.JSONDecodeError:
+            continue
+        if not isinstance(info, dict):
+            continue
         if info.get("format", 1) > RUN_FORMAT:
             raise ValueError(
                 f"The run {folder.name} is in format {info['format']}, newer"
@@ -648,7 +720,17 @@ def completed_runs(root: Path) -> list[SavedRun]:
             )
         if info.get("outcome") != "completed":
             continue
-        summary = json.loads(summary_json.read_text(encoding="utf-8"))
+        if not isinstance(info.get("test"), str) or not isinstance(
+            info.get("started"), str
+        ):
+            continue
+        try:
+            datetime.fromisoformat(info["started"])
+            summary = json.loads(summary_json.read_text(encoding="utf-8"))
+        except OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError:
+            continue
+        if not isinstance(summary, dict):
+            continue
         runs.append(SavedRun(folder, info, summary))
     return sorted(runs, key=lambda run: run.started)
 

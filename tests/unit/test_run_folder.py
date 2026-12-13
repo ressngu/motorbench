@@ -51,6 +51,7 @@ from motorbench.motors import BOTWHEEL as BOTWHEEL_FILE
 from motorbench.motors import MotorValues
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
+from motorbench.rig_check import LockedRigCheck
 from motorbench.rigs import SIMULATED_RIG, RigFile
 from motorbench.run_folder import (
     PACKAGES,
@@ -994,3 +995,149 @@ def test_run_propagates_tightened_continuous_current_to_absorber_cap(
     )
     assert run.absorber_limits is not None
     assert run.absorber_limits.max_speed_rad_s < SHORTED_SPEED_CAP_RAD_S
+
+
+def test_a_failing_plot_is_not_published_as_completed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Audit F78: plot.png and summary.json must finish before run.json
+    # records outcome == "completed".
+    def boom(*_args: object, **_kwargs: object) -> NoReturn:
+        raise RuntimeError("plot boom")
+
+    monkeypatch.setattr(LockedRigCheck, "plot", boom)
+    bench = SimBench(seed=1)
+    with pytest.raises(RuntimeError, match="plot boom"):
+        record_run(
+            LockedRigCheck(),
+            bench.rig(),
+            tmp_path,
+            rig_info=bench.describe(),
+            limits=BOTWHEEL_LIMITS,
+        )
+    [path] = tmp_path.iterdir()
+    info = read_json(path / "run.json")
+    assert info["outcome"] == "stopped: RuntimeError('plot boom')"
+    assert not (path / "plot.png").exists()
+    assert not (path / "summary.json").exists()
+    assert completed_runs(tmp_path) == []
+
+
+def test_a_failing_write_json_leaves_the_previous_file_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Audit F78: write_json() writes atomically through a temp file and
+    # os.replace() so a mid-write OSError never truncates run.json.
+    folder = RunFolder(tmp_path / "run")
+    original = {"test": "locked", "outcome": "interrupted"}
+    folder.write_json("run.json", original)
+    before = (folder.path / "run.json").read_text(encoding="utf-8")
+
+    def partial_fail(
+        _obj: object, fp: object, *_args: object, **_kwargs: object
+    ) -> NoReturn:
+        assert hasattr(fp, "write")
+        fp.write('{"partial": ')
+        raise OSError("ENOSPC")
+
+    monkeypatch.setattr(json, "dump", partial_fail)
+    with pytest.raises(OSError, match="ENOSPC"):
+        folder.write_json(
+            "run.json", {"test": "locked", "outcome": "completed"}
+        )
+    folder.close()
+    assert (folder.path / "run.json").read_text(encoding="utf-8") == before
+    assert list(folder.path.glob("*.tmp")) == []
+
+
+def test_run_folder_close_closes_every_handle_when_one_raises(
+    tmp_path: Path,
+) -> None:
+    # Audit F78: a close() OSError on one CSV handle must still close
+    # every remaining handle and be returned rather than raised.
+    folder = RunFolder(tmp_path / "run")
+    folder.close()
+    first = (folder.path / "first.csv").open("w", encoding="utf-8")
+    second = (folder.path / "second.csv").open("w", encoding="utf-8")
+
+    class FailingClose:
+        def __init__(self, inner: object) -> None:
+            self._inner = inner
+
+        def close(self) -> None:
+            assert hasattr(self._inner, "close")
+            self._inner.close()
+            raise OSError("ENOSPC on close")
+
+    folder._files["first.csv"] = FailingClose(first)  # type: ignore[assignment]
+    folder._files["second.csv"] = second
+    err = folder.close()
+    assert isinstance(err, OSError)
+    assert "ENOSPC on close" in str(err)
+    assert second.closed
+    assert folder._files == {}
+
+
+def test_same_second_runs_disambiguate_folder_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Audit F78: two fast runs starting within the same wall-clock
+    # second must both succeed into distinct folders (... and ..._2).
+    fixed = datetime(2026, 12, 12, 10, 0, 0).astimezone()
+
+    class FrozenDatetime:
+        @staticmethod
+        def now(tz: object = None) -> datetime:
+            return fixed
+
+        @staticmethod
+        def fromisoformat(value: str) -> datetime:
+            return datetime.fromisoformat(value)
+
+    import motorbench.run_folder as rf
+
+    monkeypatch.setattr(rf, "datetime", FrozenDatetime)
+    _, first = record_run(
+        LockedRigCheck(),
+        SimBench(seed=1).rig(),
+        tmp_path,
+        rig_info=SimBench(seed=1).describe(),
+        limits=BOTWHEEL_LIMITS,
+    )
+    _, second = record_run(
+        LockedRigCheck(),
+        SimBench(seed=1).rig(),
+        tmp_path,
+        rig_info=SimBench(seed=1).describe(),
+        limits=BOTWHEEL_LIMITS,
+    )
+    assert first.name == "2026-12-12_100000_rig_check_locked"
+    assert second.name == "2026-12-12_100000_rig_check_locked_2"
+    assert len(completed_runs(tmp_path)) == 2
+
+
+def test_completed_runs_skips_corrupt_json_folders(tmp_path: Path) -> None:
+    # Audit F78: a truncated or corrupt run.json or summary.json must
+    # not brick completed_runs() for healthy runs in the same root.
+    bench = SimBench(seed=1)
+    _, good = record_run(
+        LockedRigCheck(),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+    )
+    corrupt_summary = tmp_path / "2026-12-12_090000_rig_check_locked"
+    corrupt_summary.mkdir()
+    (corrupt_summary / "run.json").write_text(
+        (good / "run.json").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (corrupt_summary / "summary.json").write_text(
+        "{truncated", encoding="utf-8"
+    )
+    corrupt_run = tmp_path / "2026-12-12_080000_rig_check_locked"
+    corrupt_run.mkdir()
+    (corrupt_run / "run.json").write_text("", encoding="utf-8")
+    (corrupt_run / "summary.json").write_text("{}", encoding="utf-8")
+    found = completed_runs(tmp_path)
+    assert [run.folder for run in found] == [good]

@@ -329,3 +329,50 @@ def test_markdown_documents_keep_course_project_scope() -> None:
     audit_text = AUDIT.read_text(encoding="utf-8")
     doc3 = audit_text.split("### DOC-3 and DOC-5:")[1].split("\n### ")[0]
     assert "continued development after graduation" in doc3
+
+
+def test_the_user_manual_matches_cradle_supply_csv_and_reference_scope() -> (
+    None
+):
+    # Audit F93: user-manual.md must name all six calibrated_cradle
+    # tests, state that [supply] governs only the motor drive, list the
+    # driven rig check on voltage and angle CSVs, and match
+    # docs/references.md for Lee et al. (2023) and Taran et al. (2019).
+    text = MANUAL.read_text(encoding="utf-8")
+    assert "the torque-constant and cogging tests" not in text
+    assert "torque-constant and cogging run" not in text
+    calibration = manual_section("Cradle calibration")
+    for label in (
+        "torque-constant",
+        "cogging",
+        "shorted-drag",
+        "efficiency-map",
+        "cradle-resonance",
+        "current-step",
+    ):
+        assert label in calibration, f"missing {label} in Cradle calibration"
+    results = text.split("\n## Results\n")[1].split("\n## ")[0]
+    assert "voltage_samples.csv" in results
+    voltage_row = next(
+        line
+        for line in results.splitlines()
+        if "`voltage_samples.csv`" in line
+    )
+    angle_row = next(
+        line for line in results.splitlines() if "`angle_samples.csv`" in line
+    )
+    assert "driven rig check" in voltage_row
+    assert "driven rig check" in angle_row
+    rig_file = text.split("\n## The rig file\n")[1].split("\n## ")[0]
+    supply_row = next(
+        line for line in rig_file.splitlines() if "`[supply]" in line
+    )
+    assert "each drive" not in supply_row
+    assert "motor drive" in supply_row
+    assert "[absorber.limits]" in supply_row
+    refs = text.split("\n## References\n")[1]
+    assert (
+        "Lee, U. H., Shepherd, T., Kim, S., De, A., Su, H., Gregg, R.,"
+        " Mooney, L., & Rouse, E. (2023)." in refs
+    )
+    assert "55(2), 1360\u20131371." in refs

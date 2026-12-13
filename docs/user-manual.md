@@ -135,7 +135,7 @@ The rotor is locked, and the drive measures the motor's phases itself, as ODrive
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Calibration current | 0.1 to 50 A | 2.5 A | The drive's measuring current: half the motor's continuous current, as ODrive advises. A run above the continuous current is refused before it starts. |
+| Calibration current | 0.1 to 200 A | 2.5 A | The drive's measuring current: half the motor's continuous current, as ODrive advises. A run above the continuous current is refused before it starts. |
 | Trials | 2 to 20 | 5 | Number of measurements |
 
 On the rig, set the drive's `resistance_calib_max_voltage` a little above 1.5 × the calibration current × the phase resistance, and below half the bus voltage (ODrive, motor calibration parameters).
@@ -186,12 +186,12 @@ The rotor is locked, and the drive holds a constant current until the winding ha
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Heating current | 0.5 to 50 A | 3.5 A | Current held while heating: 70% of the motor's continuous current, so I²t never builds up. A run above the continuous current is refused |
+| Heating current | 0.1 to 200 A | 3.5 A | Current held while heating: 70% of the motor's continuous current, so I²t never builds up. A run above the continuous current is refused |
 | Heating time | 5 to 240 min | 60 min | Longest heating time |
 | Cooling time | 0 to 240 min | 30 min | Time with no current after heating |
-| Highest temperature | 40 to 145 °C | 90 °C | Heating ends early if the winding reaches it: 10 K under the motor's temperature limit, 100 °C for the BotWheel, so heating ends before a trip |
+| Highest temperature | 30 to 145 °C | 90 °C | Heating ends early if the winding reaches it: 10 K under the motor's temperature limit, 100 °C for the BotWheel, so heating ends before a trip |
 | Phase resistance at 25 °C | 0.01 to 10 Ω | 0.8 Ω | Phase to neutral: the motor's published value, or the drive's own measurement. Only the thermal resistances depend on it, not the continuous current. |
-| Rated winding temperature | 60 to 155 °C | 100 °C | The winding temperature the continuous current is for |
+| Rated winding temperature | 40 to 155 °C | 100 °C | The winding temperature the continuous current is for |
 
 ### Speed loop
 
@@ -232,7 +232,7 @@ Nothing is attached to the shaft. The speed loop holds 25 to 200 rpm in 25 rpm s
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Torque constant | 0.01 to 10 N·m/A | 0.951 N·m/A | Turns current into torque. It starts at the latest torque-constant run's Kt on this bench and motor, or the motor file's. The results scale with it, and the datasheet names it. |
+| Torque constant | 0.001 to 10 N·m/A | 0.951 N·m/A | Turns current into torque. It starts at the latest torque-constant run's Kt on this bench and motor, or the motor file's. The results scale with it, and the datasheet names it. |
 | Trials | 2 to 10 | 3 | How many times each speed is held, and how many times the sines are swept |
 | Trial order seed | 0 to 999999 | 0 | Sets the random order of the speeds, so the same order can be run again |
 
@@ -244,7 +244,7 @@ The absorber is coupled to the motor, as for the back-EMF test, and holds a torq
 | --- | --- | --- | --- |
 | Step | 10 to 190 rpm | 100 rpm | Speed stepped to from rest |
 | Step hold | 1 to 20 s | 5 s | How long the step is held before the load comes on |
-| Load torque | 0.1 to 2.39 N·m | 2 N·m | Torque the absorber holds against the motor; at most its rated torque |
+| Load torque | 0.1 to 50 N·m | 2 N·m | Torque the absorber holds against the motor; each run caps it at the rig file's `[absorber] max_load_nm` (2.39 N·m on the simulated bench) |
 | Load hold | 5 to 120 s | 60 s | How long the step is held with the load on |
 | Lowest frequency | 0.1 to 10 Hz | 0.5 Hz | First test frequency |
 | Highest frequency | 1 to 100 Hz | 100 Hz | Last test frequency |
@@ -260,7 +260,7 @@ The absorber is coupled to the motor and holds a torque against the step. Each t
 | --- | --- | --- | --- |
 | Step | 1 to 720 deg | 180 deg | Angle stepped through, against the load |
 | Step hold | 1 to 20 s | 2 s | How long the step is held |
-| Load torque | 0.1 to 2.39 N·m | 2 N·m | Torque the absorber holds against the step; at most its rated torque |
+| Load torque | 0.1 to 50 N·m | 2 N·m | Torque the absorber holds against the step; each run caps it at the rig file's `[absorber] max_load_nm` (2.39 N·m on the simulated bench) |
 | Sine amplitude | 0.5 to 45 deg | 5 deg | The sine's amplitude, limited as in the position-loop test |
 | Lowest frequency | 0.1 to 10 Hz | 0.5 Hz | First test frequency |
 | Highest frequency | 1 to 100 Hz | 30 Hz | Last test frequency |
@@ -268,7 +268,7 @@ The absorber is coupled to the motor and holds a torque against the step. Each t
 | Trials | 2 to 10 | 5 | Number of trials |
 | Delay outside the loop | 0 to 20 ms | 0 ms | The command's latency and the reading's filtering, outside the loop; taken out of the response before the margins, since it would lower the phase margin. 0 on the simulator; measured on the rig |
 
-The load is the absorber's current times its torque constant, 0.0912 N·m/A from its datasheet. Torres et al. load an actuator with its nominal torque, about 4.76 N·m for the BotWheel, which is more than the absorber can hold for long.
+The load is the absorber's current times its torque constant from the rig file's `[absorber] kt_nm_a` (0.0912 N·m/A on the simulated bench, from its datasheet). Torres et al. load an actuator with its nominal torque, about 4.76 N·m for the BotWheel, which is more than the simulated absorber can hold for long.
 
 ### Disturbance rejection
 
@@ -276,7 +276,7 @@ The absorber is coupled to the motor and adds a sine torque while the motor's po
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Disturbance amplitude | 0.05 to 2.39 N·m | 0.5 N·m | The sine torque's amplitude. Torres et al. use 10% of the nominal torque, about 0.48 N·m for the BotWheel. |
+| Disturbance amplitude | 0.05 to 50 N·m | 0.5 N·m | The sine torque's amplitude; each run caps it at the rig file's `[absorber] max_load_nm` (2.39 N·m on the simulated bench). Torres et al. use 10% of the nominal torque, about 0.48 N·m for the BotWheel. |
 | Lowest frequency | 0.1 to 10 Hz | 1 Hz | First test frequency |
 | Highest frequency | 1 to 100 Hz | 100 Hz | Last test frequency. Readings every 1 ms give ten a period at 100 Hz. |
 | Frequencies | 5 to 50 | 20 | Number of test frequencies, spaced evenly on a log scale |
@@ -295,7 +295,7 @@ The absorber is coupled to the motor and holds each speed in turn, from the lowe
 | Speed step | 5 to 100 rpm | 20 rpm | Between speeds |
 | Current step | 0.1 to 5 A | 1 A | Between currents, from one step up |
 | Top current | 0.5 to 15 A | 6 A | The largest current asked for. The absorber must hold its torque: 6 A is 5.7 N·m, under its 7.17 N·m peak. |
-| Continuous current | 0.5 to 50 A | 5 A | The motor's continuous current, which sets the nominal point; ODrive publishes 5 A for the BotWheel |
+| Continuous current | 0.1 to 200 A | 5 A | The motor's continuous current, which sets the nominal point; ODrive publishes 5 A for the BotWheel |
 | Settling time | 0.1 to 10 s | 0.5 s | Time at each current before recording |
 | Recording time | 0.2 to 10 s | 1 s | Time averaged for each point |
 | Rest between points | 0 to 60 s | 4 s | Time at zero current after each point, so the absorber's I²t and the winding recover |
@@ -318,7 +318,7 @@ Nothing is attached to the shaft, and both drives stay off. Fix the calibration 
 | Mass tolerance | 0 to 1 % | 0.005 % | The masses' tolerance, such as OIML class M1's |
 | Arm tolerance | 0 to 5 mm | 0.1 mm | How far the arm's length may be off |
 
-Once a calibration has completed, the torque-constant and cogging tests read the cradle through it: each reading is divided by the sensitivity for its sign. A calibration applies to later runs on the same cradle setup, the arm and load cells the rig file names, whatever motor is in it, until it is older than the rig file's `recalibrate_days` (decision 031). Run those tests again after calibrating, and calibrate again whenever the arm or the load cells change: the rig file must then say so, and a calibration on another setup no longer applies. `run.json` names the calibration a run used, and the datasheet adds its W to the torque results' intervals (decision 019). W was found from the lowest step to the top, 1.5 to 7.4 N·m with the defaults; cogging's much smaller torques lie below that range.
+Once a calibration has completed, the six cradle-measuring tests — the torque-constant, cogging, shorted-drag, efficiency-map, cradle-resonance and current-step tests — read the cradle through it, dividing each reading by the sensitivity for its sign. A calibration applies to later runs on the same cradle setup, the arm and load cells the rig file names, whatever motor is in it, until it is older than the rig file's `recalibrate_days` (decision 031). Run those six tests again after calibrating, and calibrate again whenever the arm or the load cells change, updating the rig file so a calibration on another setup no longer applies. `run.json` names the calibration a run used, and the datasheet adds its W to the torque results' intervals (decision 019). W was found from the lowest step to the top, 1.5 to 7.4 N·m with the defaults; cogging's much smaller torques lie below that range.
 
 ### Cradle resonance
 
@@ -337,7 +337,7 @@ The rotor is locked, and a fast current probe is clamped on one of the motor's p
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Top current | 1 to 50 A | 15 A | The largest step: the motor's peak current, 15 A for the BotWheel |
+| Top current | 0.2 to 200 A | 15 A | The largest step: the motor's peak current, 15 A for the BotWheel |
 | Steps | 1 to 5 | 3 | Levels in equal parts up to the top |
 | Hold | 0.05 to 1 s | 0.25 s | Time each level is held, Torres et al.'s 0.25 s |
 | Rest | 0.5 to 10 s | 2 s | Time at zero current before each step |
@@ -352,7 +352,7 @@ Run this first on a new or rebuilt rig, with the rotor locked (decision 025). It
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
 | Current each way | 0.2 to 5 A | 1 A | Current held forward, then backward |
-| Expected torque constant | 0.01 to 10 N·m/A | 0.951 N·m/A | The motor's published Kt, which the cradle should read per amp |
+| Expected torque constant | 0.001 to 10 N·m/A | 0.951 N·m/A | The motor's published Kt, which the cradle should read per amp |
 | Torque tolerance | 5 to 40 % | 30 % | How far the cradle may read from it |
 | Settling time | 0.2 to 10 s | 1 s | Time after each command before recording |
 | Recording time | 0.2 to 10 s | 1 s | Recording time for each block |
@@ -378,14 +378,14 @@ Each run is saved in its own folder in `runs/`, named by its start time and test
 
 | File | What it holds |
 | --- | --- |
-| `run.json` | Its format, the test, its settings, the rig and the rig file, the motor file, the package versions, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended. For the torque-constant and cogging tests, also the cradle calibration their readings were corrected by, or null if there was none. Its `timing` says how many ticks the test's periodic loops took and how late they woke: the maximum and the 99.99th percentile in ms, and how many were later than their own period. On the simulator none is late (decision 029). |
+| `run.json` | Its format, the test, its settings, the rig and the rig file, the motor file, the package versions, the safety limits, the motorbench version and git commit, the start and end times, and how the run ended. For the torque-constant, cogging, shorted-drag, efficiency-map, cradle-resonance and current-step tests, also the cradle calibration their readings were corrected by, or null if there was none. Its `timing` says how many ticks the test's periodic loops took and how late they woke: the maximum and the 99.99th percentile in ms, and how many were later than their own period. On the simulator none is late (decision 029). |
 | `trials.csv` | One row for each trial, or for each frequency of each trial in the loop tests |
 | `drive_states.csv` | Every reading of the motor's drive: time, current, speed, angle, bus voltage, temperature and bus current (positive while the drive draws power). The loop tests read every 1 ms, so theirs holds about 30 MB, and the speed loop under load about 60 MB. |
 | `absorber_states.csv` | Every reading of the absorber's drive, with the same columns, in the tests that couple it to the motor. In the loaded and disturbance tests its current is the load, so the file is about as large as `drive_states.csv`. |
-| `torque_samples.csv` | Every torque sample, corrected by the cradle's calibration in the torque-constant and cogging tests |
-| `voltage_samples.csv` | Every voltage sample (back-EMF test) |
+| `torque_samples.csv` | Every torque sample, corrected by the cradle's calibration in the torque-constant, cogging, shorted-drag, efficiency-map, cradle-resonance and current-step tests |
+| `voltage_samples.csv` | Every voltage sample (back-EMF test and driven rig check) |
 | `current_samples.csv` | Every sample from the fast current probe on a phase lead (current-loop step) |
-| `angle_samples.csv` | Every shaft-encoder sample (cogging test) |
+| `angle_samples.csv` | Every shaft-encoder sample (cogging test and driven rig check) |
 | `summary.json` | The results, such as Kt, its 95% interval and R² |
 | `plot.png` | The result plot |
 
@@ -399,7 +399,7 @@ Press "Make datasheet", or run:
 uv run motorbench-datasheet
 ```
 
-It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). The drag test gives Km too, and when both are there the section compares them with E_n (decision 021); if both runs used the same cradle calibration, E_n allows for the error they share (decision 009). When the cogging and the inertia and friction tests have both run, a "Cogging less the drag on its speed ripple" section adds back the viscous drag that the cogging's own speed ripple puts on the reading (decision 008). When the inertia and friction, the efficiency map and a loop test have run, a "Bandwidth against the ideal" section gives Torres et al.'s BWPI and UBUL: each loop's bandwidth, free and under load, over an ideal one from the inertia, the friction, the peak torque and the nominal speed (Sec. 5.1.1, Eqs. 2–5, 7 and 11; decision 020). A "Cradle correction" section gives the calibration each torque-constant and cogging run was corrected by, or says it had none; the intervals of their results include the calibration's W (decision 019). Decision 009 explains each choice.
+It takes the latest completed run of each test on the motor tested last and writes `runs/datasheet.md`. It lists each measured value with its 95% interval beside the manufacturer's published value and the percent difference. Two tests measure Kt, so the datasheet also checks them against each other with E_n, the difference over their combined intervals: they agree when E_n is between −1 and 1 (ISO 13528). When the position loop has been tested with and without load, a "Load robustness" section compares the two steps with Torres et al.'s Load Robustness Index (Sec. 5.1.4): the change in rise time over the free rise time, and the change in overshoot in percentage points. When the torque constant and the phases have both been measured, a "Motor constant" section gives Km, the torque over the square root of the copper loss (decision 017). The drag test gives Km too, and when both are there the section compares them with E_n (decision 021); if both runs used the same cradle calibration, E_n allows for the error they share (decision 009). When the cogging and the inertia and friction tests have both run, a "Cogging less the drag on its speed ripple" section adds back the viscous drag that the cogging's own speed ripple puts on the reading (decision 008). When the inertia and friction, the efficiency map and a loop test have run, a "Bandwidth against the ideal" section gives Torres et al.'s BWPI and UBUL: each loop's bandwidth, free and under load, over an ideal one from the inertia, the friction, the peak torque and the nominal speed (Sec. 5.1.1, Eqs. 2–5, 7 and 11; decision 020). A "Cradle correction" section gives the calibration each torque-constant, cogging, shorted-drag, efficiency-map, cradle-resonance and current-step run was corrected by, or says it had none; the intervals of their results include the calibration's W (decision 019). Decision 009 explains each choice.
 
 ## The rig file
 
@@ -416,10 +416,10 @@ uv run motorbench --rig my_rig.toml
 | `[cradle] full_scale_nm` | The cells' full scale as a torque at that arm. A run stops when the cradle reads more than 90% of it |
 | `[cradle] recalibrate_days` | How old a calibration may be and still apply |
 | `[cradle] resolution_nm` | Optional digital quantization step of the cradle indicator in N·m (default 0.0). Floors calibration resolution and enters the datasheet's cogging amplitude interval as δ / √3 (audit F65 and F30) |
-| `[supply] min_bus_v`, `max_bus_v` | The supply's bus window; a run holds each drive to the stricter of this and its own file's |
+| `[supply] min_bus_v`, `max_bus_v` | The supply's bus window; a run holds the motor drive to the stricter of this and the motor file's bus window, while `[absorber.limits]` governs the absorber |
 | `[safety] interlocks` | Whether the bench has the hub's E-stop, guard and shaft-lock switches. Each test then checks them before it starts (decision 032) |
 | `[safety] reading_timeout_s` | How old a drive's newest reading, or the cradle's newest sample, may be before the run stops as silent; 0.1 s, the rig plan's heartbeat timeout |
-| `[absorber] name`, `[absorber.limits]` | The absorber and what the safety layer holds it to |
+| `[absorber] name`, `kt_nm_a`, `max_load_nm`, `[absorber.limits]` | The absorber's name, torque constant for peak phase current, rated continuous load torque and safety limits (audit F85) |
 
 Every run's `run.json` names the rig file, with its hash, the cradle's arm and cells, and `positive` when the file gives it; the datasheet then says which way positive turns. Change the file whenever the arm or the load cells change: the next cradle test then asks for a new calibration.
 
@@ -485,7 +485,7 @@ uv run python scripts/run_every_test.py
 - EURAMET (2007). Guidelines on the calibration of static torque measuring devices, cg-14 v.01.
 - Weidinger, P., et al. (2023). Report describing the calibration of the 5 MN·m torque transfer standard (EMPIR 19ENG08 WindEFCY, deliverable D3). Sec. 2.3, Sec. 3.2.2 (DIN 51309).
 - ODrive Robotics. Motor calibration parameters. https://docs.odriverobotics.com/v/latest/articles/motor-parameters.html
-- Lee, U. H., et al. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080.
+- Lee, U. H., Shepherd, T., Kim, S., De, A., Su, H., Gregg, R., Mooney, L., & Rouse, E. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080.
 - Torres Rodríguez, I. J., et al. (2026). Toward reproducible actuator characterization: a comprehensive framework for robotics applications. *Actuators*, 15(6), 301.
 - Roboteq. Calculating the motor dynamic braking 3-phase short current.
 - Bendat, J. S., & Piersol, A. G. (2010). *Random Data: Analysis and Measurement Procedures* (4th ed.). Wiley. Ch. 6.
@@ -495,7 +495,7 @@ uv run python scripts/run_every_test.py
 - Åström, K. J., & Murray, R. M. (2008). *Feedback Systems: An Introduction for Scientists and Engineers*. Princeton University Press. Sec. 5.3 (step response), Sec. 9.3 (stability margins).
 - Bojoi, R., & Armando, E. (n.d.). *Getting the back-EMF voltage constant of permanent magnet motors with just one lap wrist using GEN3i data recorder* [Technical article]. HBM.
 - Leitner, S., Krenn, G., Gruebler, H., & Muetze, A. (2020). Rheometer-based cogging and hysteresis torque and iron loss determination of sub-fractional horsepower motors. *IEEE Transactions on Industry Applications*, 56(4), 3679–3690.
-- Taran, N., Rallabandi, V., Ionel, D. M., Zhou, P., Thiele, M., & Heins, G. (2019). A systematic study on the effects of dimensional and materials tolerances on permanent magnet synchronous machines based on the IEEE Std 1812. *IEEE Transactions on Industry Applications*, 55(2).
+- Taran, N., Rallabandi, V., Ionel, D. M., Zhou, P., Thiele, M., & Heins, G. (2019). A systematic study on the effects of dimensional and materials tolerances on permanent magnet synchronous machines based on the IEEE Std 1812. *IEEE Transactions on Industry Applications*, 55(2), 1360–1371.
 - ISO 13528:2015, *Statistical methods for use in proficiency testing by interlaboratory comparison*, §9.7.
 
 The decision records in [decisions](decisions) give the full references and the reasons behind each choice.

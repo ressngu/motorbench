@@ -80,8 +80,8 @@ class ThermalSettings:
         3.5,
         label="Heating current",
         unit="A",
-        low=0.5,
-        high=50.0,
+        low=0.1,
+        high=200.0,
         motor=FromMotor("continuous_current_a", scale=0.7),
     )
     # Lee et al. record 65 min; the fit needs a good part of the slow
@@ -97,7 +97,7 @@ class ThermalSettings:
         90.0,
         label="Highest temperature",
         unit="°C",
-        low=40.0,
+        low=30.0,
         high=145.0,
         decimals=0,
         motor=FromMotor("max_temp_c", offset=-10.0),
@@ -116,7 +116,7 @@ class ThermalSettings:
         100.0,
         label="Rated winding temperature",
         unit="°C",
-        low=60.0,
+        low=40.0,
         high=155.0,
         decimals=0,
         motor=FromMotor("max_temp_c"),

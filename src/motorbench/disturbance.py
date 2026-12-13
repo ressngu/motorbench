@@ -22,7 +22,11 @@ import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
-from motorbench.driven import ABSORBER_KT_NM_A, MAX_LOAD_NM
+from motorbench.driven import (
+    ABSORBER_KT_NM_A,
+    absorber_kt,
+    absorber_max_load,
+)
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.intervals import mean_ci, mean_half_widths
 from motorbench.params import (
@@ -66,13 +70,14 @@ class DisturbanceSettings:
     """
 
     # Torres et al.: 10% of the nominal torque, which is about
-    # 4.76 N*m for the BotWheel (decision 014).
+    # 4.76 N*m for the BotWheel (decision 014). Broad form sanity cap;
+    # check_rig() enforces the rig file's [absorber] max_load_nm (F85).
     amplitude_nm: float = param(
         0.5,
         label="Disturbance amplitude",
         unit="N·m",
         low=0.05,
-        high=MAX_LOAD_NM,
+        high=50.0,
     )
     low_hz: float = param(
         1.0, label="Lowest frequency", unit="Hz", low=0.1, high=10.0
@@ -110,11 +115,14 @@ class DisturbanceRun:
         origins_rad: The angle each trial held.
         sweeps: Each trial's records, one for each frequency.
         frequencies_hz: The test frequencies.
+        absorber_kt_nm_a: The absorber torque constant used to convert
+            absorber current to load torque (audit F85).
     """
 
     origins_rad: tuple[float, ...]
     sweeps: tuple[tuple[Record, ...], ...]
     frequencies_hz: tuple[float, ...]
+    absorber_kt_nm_a: float = ABSORBER_KT_NM_A
 
 
 @dataclass(frozen=True, eq=False)
@@ -204,6 +212,16 @@ class DisturbanceTest(
         s = self.settings
         return log_frequencies(s.low_hz, s.high_hz, s.points)
 
+    def check_rig(self, rig: Rig) -> None:
+        """Check the rig setup and absorber load limit (audit F85)."""
+        super().check_rig(rig)
+        max_load = absorber_max_load(rig)
+        if self.settings.amplitude_nm > max_load:
+            raise ValueError(
+                f"Disturbance amplitude {self.settings.amplitude_nm:g} N·m"
+                f" is above the absorber's {max_load:g} N·m limit."
+            )
+
     def execute(self, rig: Rig, events: EventSink) -> DisturbanceRun:
         """Hold the angle, then add a sine torque at each frequency.
 
@@ -213,13 +231,14 @@ class DisturbanceTest(
         if rig.absorber is None:  # check_rig makes this unreachable
             raise ValueError("The disturbance needs the absorber.")
         s = self.settings
+        kt = absorber_kt(rig)
         frequencies = self.frequencies()
         total = s.trials * len(frequencies)
         rig.drive.enable()
         rig.absorber.enable()
         send = rig.drive.set_position
         quiet = constant(0.0)
-        amplitude_a = s.amplitude_nm / ABSORBER_KT_NM_A
+        amplitude_a = s.amplitude_nm / kt
         origins, sweeps = [], []
         for number in range(1, s.trials + 1):
             origin = rig.drive.read_state().angle_rad
@@ -237,7 +256,7 @@ class DisturbanceTest(
                     sine(0.0, amplitude_a, frequency_hz),
                 )
                 records.append(record)
-                stiffness, r_squared = stiffness_at(record, frequency_hz)
+                stiffness, r_squared = stiffness_at(record, frequency_hz, kt)
                 stiffness_mag = abs(stiffness)
                 events.emit(
                     TrialRow(
@@ -268,7 +287,7 @@ class DisturbanceTest(
             quiet,
         )
         return DisturbanceRun(
-            tuple(origins), tuple(sweeps), tuple(frequencies)
+            tuple(origins), tuple(sweeps), tuple(frequencies), kt
         )
 
     def analyze(self, data: DisturbanceRun) -> DisturbanceResult:
@@ -386,7 +405,11 @@ def _quadratic_minimum(
     return float(magnitude[i]), float(f[i]), False
 
 
-def stiffness_at(record: Record, frequency_hz: float) -> tuple[complex, float]:
+def stiffness_at(
+    record: Record,
+    frequency_hz: float,
+    absorber_kt_nm_a: float = ABSORBER_KT_NM_A,
+) -> tuple[complex, float]:
     """Return the dynamic stiffness from one sine, and the poorer R².
 
     The torque is the absorber's current times its Kt, fitted against
@@ -409,7 +432,7 @@ def stiffness_at(record: Record, frequency_hz: float) -> tuple[complex, float]:
         return 0j, 0.0
     w = 2.0 * math.pi * frequency_hz
     angle_x = speed_x / complex(0.0, w)
-    return ABSORBER_KT_NM_A * current_x / angle_x, min(speed_r2, current_r2)
+    return absorber_kt_nm_a * current_x / angle_x, min(speed_r2, current_r2)
 
 
 def analyze_disturbance(run: DisturbanceRun) -> DisturbanceResult:
@@ -422,7 +445,7 @@ def analyze_disturbance(run: DisturbanceRun) -> DisturbanceResult:
     frequencies = np.array(run.frequencies_hz)
     fits = [
         [
-            stiffness_at(record, f)
+            stiffness_at(record, f, run.absorber_kt_nm_a)
             for f, record in zip(frequencies, sweep, strict=True)
         ]
         for sweep in run.sweeps

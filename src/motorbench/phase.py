@@ -53,7 +53,7 @@ class PhaseSettings:
         label="Calibration current",
         unit="A",
         low=0.1,
-        high=50.0,
+        high=200.0,
         motor=FromMotor("continuous_current_a", scale=0.5),
     )
     trials: int = param(5, label="Trials", low=2, high=20)

@@ -9,7 +9,8 @@ readings are sent out as they are read, so the run folder keeps them
 the loaded configuration while it ramps the motor's current (decision
 020).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -48,6 +49,24 @@ half of that (decisions 007 and 014).
 def rpm(speed_rpm: float) -> float:
     """Convert rpm to rad/s."""
     return speed_rpm * 2.0 * math.pi / 60.0
+
+
+def absorber_kt(rig: Rig) -> float:
+    """Return the rig's absorber Kt, or the default (audit F85)."""
+    return (
+        ABSORBER_KT_NM_A
+        if rig.absorber_kt_nm_a is None
+        else rig.absorber_kt_nm_a
+    )
+
+
+def absorber_max_load(rig: Rig) -> float:
+    """Return the rig's absorber max load, or the default (F85)."""
+    return (
+        MAX_LOAD_NM
+        if rig.absorber_max_load_nm is None
+        else rig.absorber_max_load_nm
+    )
 
 
 class AbsorberSpeed:

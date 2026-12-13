@@ -36,7 +36,7 @@ Names without a unit are counts, ratios or flags: `r_squared`, `fit_r2`, `min_fi
 | `motor_file`, `rig_file` | Each file's name and SHA-256; the rig file also records the cradle's arm and load cells, and `positive`, the way positive turns, when the file gives it |
 | `cradle_calibration` | The calibration run the cradle's readings went through (including the rig file's quantization step `resolution_nm` since v1.1.0, defaulting to 0.0 for older runs; audit F30), or null |
 | `started`, `finished` | ISO 8601 times with the computer's offset |
-| `outcome` | `completed`, `stopped:` and the reason, or `interrupted` |
+| `outcome` | `completed` (written atomically only after `plot.png` and `summary.json` succeed; audit F78), `stopped:` and the reason, or `interrupted`. Same-second folder collisions append `_2`, `_3`, and so on, and `completed_runs()` skips folders with corrupt JSON |
 | `timing` | `ticks`, `late_max_ms`, `late_p9999_ms` and `late_over_period`: how late the run's periodic loops woke (decision 029) |
 
 ## Readings

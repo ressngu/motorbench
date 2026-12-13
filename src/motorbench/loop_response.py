@@ -27,7 +27,12 @@ from numpy.typing import NDArray
 from scipy.interpolate import CubicSpline
 from scipy.optimize import brentq
 
-from motorbench.driven import ABSORBER_KT_NM_A, MAX_LOAD_NM, rpm
+from motorbench.driven import (
+    ABSORBER_KT_NM_A,
+    absorber_kt,
+    absorber_max_load,
+    rpm,
+)
 from motorbench.events import EventSink, Progress, TrialRow
 from motorbench.intervals import mean_ci, mean_half_widths
 from motorbench.params import (
@@ -307,8 +312,10 @@ class LoadedSpeedLoopSettings:
     )
     # Torres et al. (DL-1): 5 s, then the load for 1 min.
     hold_s: float = param(5.0, label="Step hold", unit="s", low=1.0, high=20.0)
+    # Broad form sanity cap; check_rig() enforces the rig file's
+    # [absorber] max_load_nm (audit F85).
     load_nm: float = param(
-        2.0, label="Load torque", unit="N·m", low=0.1, high=MAX_LOAD_NM
+        2.0, label="Load torque", unit="N·m", low=0.1, high=50.0
     )
     load_hold_s: float = param(
         60.0, label="Load hold", unit="s", low=5.0, high=120.0
@@ -361,8 +368,10 @@ class LoadedPositionLoopSettings:
     )
     # Torres et al. (DL-5): 2 s at the start, then 2 s at the step.
     hold_s: float = param(2.0, label="Step hold", unit="s", low=1.0, high=20.0)
+    # Broad form sanity cap; check_rig() enforces the rig file's
+    # [absorber] max_load_nm (audit F85).
     load_nm: float = param(
-        2.0, label="Load torque", unit="N·m", low=0.1, high=MAX_LOAD_NM
+        2.0, label="Load torque", unit="N·m", low=0.1, high=50.0
     )
     amplitude_deg: float = param(
         5.0, label="Sine amplitude", unit="deg", low=0.5, high=45.0
@@ -624,6 +633,18 @@ class LoopResponseTest[SettingsT: DataclassInstance](
         )
         return LoopRun(trials, self.field, plan.outside_delay_s)
 
+    def check_rig(self, rig: Rig) -> None:
+        """Check the rig setup and absorber load limit (audit F85)."""
+        super().check_rig(rig)
+        load_nm = self.plan().load_nm
+        if load_nm > 0.0:
+            max_load = absorber_max_load(rig)
+            if load_nm > max_load:
+                raise ValueError(
+                    f"Load torque {load_nm:g} N·m is above the absorber's"
+                    f" {max_load:g} N·m limit."
+                )
+
     def _trial(
         self,
         rig: Rig,
@@ -641,6 +662,7 @@ class LoopResponseTest[SettingsT: DataclassInstance](
         total = plan.trials * per_trial
         done = (number - 1) * per_trial
         elapsed_s = 0.0
+        kt = absorber_kt(rig)
 
         def part(
             command: Callable[[float], float], duration_s: float
@@ -653,7 +675,7 @@ class LoopResponseTest[SettingsT: DataclassInstance](
                 command,
                 duration_s,
                 PERIOD_S,
-                _load(plan, elapsed_s),
+                _load(plan, elapsed_s, kt),
             )
             elapsed_s += duration_s
             return record
@@ -1020,7 +1042,11 @@ class LoadedPositionLoopTest(LoopResponseTest[LoadedPositionLoopSettings]):
         return rig.drive.read_state().angle_rad
 
 
-def _load(plan: LoopPlan, elapsed_s: float) -> Callable[[float], float] | None:
+def _load(
+    plan: LoopPlan,
+    elapsed_s: float,
+    absorber_kt_nm_a: float = ABSORBER_KT_NM_A,
+) -> Callable[[float], float] | None:
     """Return the absorber's current for a part of a trial, or None.
 
     The part starts elapsed_s into the trial; the load opposes the
@@ -1028,7 +1054,7 @@ def _load(plan: LoopPlan, elapsed_s: float) -> Callable[[float], float] | None:
     """
     if plan.load_nm <= 0.0:
         return None
-    current_a = -math.copysign(plan.load_nm, plan.step) / ABSORBER_KT_NM_A
+    current_a = -math.copysign(plan.load_nm, plan.step) / absorber_kt_nm_a
     on_s = plan.load_on_s - elapsed_s - 1e-9
     return lambda t: current_a if t >= on_s else 0.0
 

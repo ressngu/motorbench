@@ -111,8 +111,8 @@ class CurrentStepSettings:
         15.0,
         label="Top current",
         unit="A",
-        low=1.0,
-        high=50.0,
+        low=0.2,
+        high=200.0,
         motor=FromMotor("peak_current_a"),
     )
     steps: int = param(3, label="Steps", low=1, high=5)

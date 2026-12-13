@@ -1,6 +1,7 @@
 """Unit tests for test parameters (decisions 004 and 030).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -11,6 +12,9 @@ from typing import Any
 import pytest
 
 from motorbench.controller import TESTS
+from motorbench.current_step import CurrentStepTest
+from motorbench.efficiency_map import EfficiencyMapTest
+from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.motors import BOTWHEEL
 from motorbench.params import (
     FromMotor,
@@ -24,7 +28,10 @@ from motorbench.params import (
     param_fields,
     with_params,
 )
+from motorbench.phase import PhaseTest
 from motorbench.procedure import TestWithSettings
+from motorbench.rig_check import LockedRigCheck
+from motorbench.thermal import ThermalTest
 
 
 @dataclass(frozen=True)
@@ -167,3 +174,55 @@ def test_the_botwheels_file_gives_each_tests_own_defaults(
         max_temp_c=90.0,
     )
     test(test.for_motor(LARGER)).check_limits(larger_limits)
+
+
+def test_for_motor_floors_safety_bounded_defaults_below_limits() -> None:
+    # Audit F83: rounding a safety-bounded default up at the widget's
+    # decimals must never push it past SafetyLimits.
+    for cont_a in (3.336, 4.996):
+        motor = replace(BOTWHEEL.values, continuous_current_a=cont_a)
+        limits = replace(BOTWHEEL.limits, continuous_current_a=cont_a)
+        settings = EfficiencyMapTest.for_motor(motor)
+        assert settings.continuous_current_a <= cont_a
+        EfficiencyMapTest(settings).check_limits(limits)
+
+    peak_a = 12.346
+    motor_peak = replace(BOTWHEEL.values, peak_current_a=peak_a)
+    limits_peak = replace(BOTWHEEL.limits, peak_current_a=peak_a)
+    step_settings = CurrentStepTest.for_motor(motor_peak)
+    assert step_settings.top_current_a <= peak_a
+    CurrentStepTest(step_settings).check_limits(limits_peak)
+
+    max_c = 95.6
+    motor_temp = replace(BOTWHEEL.values, max_temp_c=max_c)
+    limits_temp = replace(BOTWHEEL.limits, max_temp_c=max_c)
+    thermal_settings = ThermalTest.for_motor(motor_temp)
+    assert thermal_settings.rated_c <= max_c
+    assert thermal_settings.ceiling_c <= max_c
+    ThermalTest(thermal_settings).check_limits(limits_temp)
+
+
+def test_param_bounds_accept_valid_non_botwheel_motor_files() -> None:
+    # Audit F83: valid small and large motors accepted by motors.py
+    # must not fail for_motor() on overly narrow Param sanity bounds.
+    small = replace(
+        BOTWHEEL.values,
+        continuous_current_a=0.8,
+        peak_current_a=1.5,
+        max_temp_c=55.0,
+        kt_nm_a=0.005,
+    )
+    large = replace(
+        BOTWHEEL.values,
+        continuous_current_a=60.0,
+        peak_current_a=120.0,
+        max_temp_c=130.0,
+    )
+    assert PhaseTest.for_motor(small).current_a == pytest.approx(0.4)
+    assert ThermalTest.for_motor(small).rated_c == 55.0
+    assert ThermalTest.for_motor(small).ceiling_c == 45.0
+    assert InertiaFrictionTest.for_motor(small).kt_nm_a == 0.005
+    assert LockedRigCheck.for_motor(small).kt_nm_a == 0.005
+    assert EfficiencyMapTest.for_motor(large).continuous_current_a == 60.0
+    assert CurrentStepTest.for_motor(large).top_current_a == 120.0
+    assert PhaseTest.for_motor(large).current_a == 30.0
