@@ -2,20 +2,21 @@
 
 - Status: Accepted
 - Date: 2026-12-04
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
 The rig plan's C1 and C2 map the motor's efficiency and its torque–speed envelope. Decision 016 planned the test as its third follow-up. In that plan, the absorber holds each speed while the motor sweeps its current. Output is the cradle's torque times the speed, and input is the bus voltage times the bus current. The simulated drive already holds its current within its voltage and reports the bus current (decision 016), and the cradle's readings are now corrected by its calibration (decision 019).
 
 Two papers map a motor this way:
-- **Hsieh et al. (2023, Sec. 2.2).** A servo regulates each speed, from 0 to 1500 rpm in 100 rpm steps, while the motor under test is current-controlled, from 0 to 50 A in 5 A steps. Each point runs 3.5 s, and the first and last 20% are trimmed. The motor then cools below 25 °C before the next point. Input power is the bus voltage times the bus current (their Eq. 2), and output power is the torque times the speed (Eq. 3). They don't say how they found the envelope.
+- **Hsieh et al. (2023, Sec. 2.2).** A servo regulates each speed, from 0 to 1500 rpm in 100 rpm steps, while the motor under test is current-controlled, from 0 to 50 A in 5 A steps. Each point runs 3.5 s, and the first and last 20% are trimmed. The motor then cools below 25 °C before the next point. Input power is the bus voltage times the bus current (their Eq. 2), and output power is the torque times the speed (Eq. 3). They do not say how they found the envelope.
 - **Lee et al. (2019, Sec. II-A).** Two motors share a shaft. One runs on an open-loop voltage, and the other is current-controlled. Each of 678 points ramps for 1 s, holds for 1 s and ramps down for 1 s. Efficiency is the torque times the speed over the bus current times the bus voltage. Points below 0.1 rad/s are left out.
 
 Decision 015 left out Torres et al.'s BWPI and UBUL for want of a nominal speed. Their ideal bandwidths (Sec. 5.1.1) need one:
 - for speed, the time to reach the nominal speed at the peak torque, t = J ω_N / (τ_peak − τ_k − b ω_N) (Eq. 2), gives 0.35 / (0.8 t) (Eqs. 3 and 4);
 - for position, a π step at the nominal speed gives 0.35 ω_N / (0.8 π) (Eq. 5).
 
-BWPI is the free bandwidth over the ideal (Eq. 7), and UBUL the bandwidth under load over it (Eq. 11). Their NL-1 steps to the nominal speed, and NL-3 steps by π. They call ω_N "a known nominal value" and don't define it. ODrive publishes no nominal speed for the BotWheel.
+BWPI is the free bandwidth over the ideal (Eq. 7), and UBUL the bandwidth under load over it (Eq. 11). Their NL-1 steps to the nominal speed, and NL-3 steps by π. They call ω_N "a known nominal value" and do not define it. ODrive publishes no nominal speed for the BotWheel.
 
 The absorber limits the map. It holds 7.17 N·m at its peak and 2.39 N·m continuously (decision 014), while the BotWheel's 15 A peak makes 14.3 N·m.
 
@@ -25,9 +26,9 @@ The absorber limits the map. It holds 7.17 N·m at its peak and 2.39 N·m contin
 
 | Option | For | Against |
 | --- | --- | --- |
-| The absorber holds the speed; the motor's drive holds a current (Hsieh et al.) | The current is the map's axis, and where the drive can't reach it, its voltage limit is the envelope | The absorber's speed loop must hold against the motor's torque |
+| The absorber holds the speed; the motor's drive holds a current (Hsieh et al.) | The current is the map's axis, and where the drive cannot reach it, its voltage limit is the envelope | The absorber's speed loop must hold against the motor's torque |
 | The motor holds the speed; the absorber loads it, as in the loaded tests (decision 014) | The arrangement the loaded tests already use | The envelope would need a search for the largest load the motor can hold at each speed |
-| An open-loop voltage on one motor (Lee et al.) | Their method | The speed sags with the load, so the points don't fall on a grid of speeds |
+| An open-loop voltage on one motor (Lee et al.) | Their method | The speed sags with the load, so the points do not fall on a grid of speeds |
 
 ### The top current
 
@@ -48,7 +49,7 @@ The absorber limits the map. It holds 7.17 N·m at its peak and 2.39 N·m contin
 
 | Option | For | Against |
 | --- | --- | --- |
-| Kt times the published 15 A peak, the drive's limit | The torque the motor can make while accelerating | The map can't confirm it |
+| Kt times the published 15 A peak, the drive's limit | The torque the motor can make while accelerating | The map cannot confirm it |
 | The map's largest torque | Measured | Set by the absorber, not the motor |
 
 ## Decision

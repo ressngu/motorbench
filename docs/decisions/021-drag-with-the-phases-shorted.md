@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-04
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -10,7 +11,7 @@ The rig plan's B4 measures the drag of the motor with its phases shorted. Decisi
     0 = R i_d − ω_e L i_q
     0 = R i_q + ω_e L i_d + ω_e ψ
 
-(Added 2026-12-07: the q-axis equation with the ω_e L i_d term is App. D's Eq. 103, with L_d = L_q = L; Eq. 39 is its reduced form for i_d = 0, which doesn't hold with the phases shorted. The d-axis equation is Eq. 105 as cited.) Here ψ = Kt / (1.5 p) is the magnet's flux linkage and ω_e = p ω is the electrical speed. These give i_q = −ω_e ψ R / (R² + (ω_e L)²), the current Roboteq gives for a three-phase short. The drag is Kt |i_q|:
+(Added 2026-12-07: the q-axis equation with the ω_e L i_d term is App. D's Eq. 103, with L_d = L_q = L; Eq. 39 is its reduced form for i_d = 0, which does not hold with the phases shorted. The d-axis equation is Eq. 105 as cited.) Here ψ = Kt / (1.5 p) is the magnet's flux linkage and ω_e = p ω is the electrical speed. These give i_q = −ω_e ψ R / (R² + (ω_e L)²), the current Roboteq gives for a three-phase short. The drag is Kt |i_q|:
 
     drag = 1.5 p ψ² ω_e R / (R² + (ω_e L)²)
 
@@ -21,7 +22,7 @@ At low speed, where ω_e L ≪ R, the drag is Kt² ω / (1.5 R). That is Km² ω
 Three things limit the test:
 - **The absorber.** It holds 7.17 N·m at its peak (decision 014).
 - **The winding.** Shorted, its current flows whatever the drive does. At 60 rpm it reaches the BotWheel's continuous 5 A.
-- **The safety layer.** That current flows in the short, not in the drive, so the safety layer can't see it.
+- **The safety layer.** That current flows in the short, not in the drive, so the safety layer cannot see it.
 
 ## Options
 
@@ -29,8 +30,8 @@ Three things limit the test:
 
 | Option | For | Against |
 | --- | --- | --- |
-| The operator disconnects the leads from the drive and joins them, as an operator step (decision 018) | A plain short, independent of the drive; the drive can't be turned on into it | Hands at the leads, twice a run |
-| The drive shorts them itself, switching on all three low-side transistors | No hands at the leads | Needs a drive mode this project hasn't checked on the S1, and a drive fault would open the short mid-run |
+| The operator disconnects the leads from the drive and joins them, as an operator step (decision 018) | A plain short, independent of the drive; the drive cannot be turned on into it | Hands at the leads, twice a run |
+| The drive shorts them itself, switching on all three low-side transistors | No hands at the leads | Needs a drive mode this project has not checked on the S1, and a drive fault would open the short mid-run |
 
 ### Taking out the open drag
 
@@ -63,7 +64,7 @@ Three things limit the test:
 - **The analysis.** At each speed, the drag is half the difference between the two directions' cradle readings, which takes out the cradle's offset. The open drag is then subtracted from the shorted drag. Each speed's resistance ratio r comes from the winding's mean temperature over the recording, with copper's 0.0039 /K. Least squares fits a and τ, with intervals from the covariance and Student's t. Km = √a, with half a's relative interval.
 - **Results.** The damping a, Km and L/R at 25 °C, the fit's R², the largest drag measured, and the drag's peak extrapolated from the fit.
 - **On the datasheet.** The damping, which is proportional to the cradle's readings (decision 019), and L/R. Km joins the "Motor constant" section beside Kt / √(1.5 R). When both are there, E_n compares them.
-- **Safety.** The absorber's speed limit is tightened to 7 rad/s (67 rpm), which bounds the shorted current. The highest speed setting can't exceed 60 rpm.
+- **Safety.** The absorber's speed limit is tightened to 7 rad/s (67 rpm), which bounds the shorted current. The highest speed setting cannot exceed 60 rpm.
 - **Operator steps.** `OperatorStep` becomes `HangMasses | ShortPhases`.
 - **The simulator.** Shorted, the simulated motor carries the dq currents above, solved exactly over each 1 ms step at that step's speed. Their torque, Kt i_q, acts on the shaft and the cradle, and their copper loss heats the winding. The line voltage is zero, and the simulated drive refuses to turn on. The simulated operator refuses to short the phases while the drive is on.
 - **The test list.** The test comes after the cogging test, the other test that turns the motor with its drive off.
@@ -93,7 +94,7 @@ Three things limit the test:
   - The run takes 4.3 minutes at 1×, plus the two operator steps.
 - A first version took each point's temperature at the end of its recording. Its winding was then about 0.1 K warmer than over the recording, which read L/R 1.4% low, outside its own interval. The mean over the recording fixed it. L/R comes from a 4% bend, so small systematic errors move it, and its interval covers noise, not model error.
 - If a run stops while the phases are shorted, the operator must separate them and reconnect the drive before the next test. The manual says so.
-- On the rig, the open phases are the S1's leads with the drive off. At 60 rpm, the back-EMF, 7 V, is far below the bus voltage, so its diodes don't conduct.
+- On the rig, the open phases are the S1's leads with the drive off. At 60 rpm, the back-EMF, 7 V, is far below the bus voltage, so its diodes do not conduct.
 - On the rig, the open drag includes iron loss as well as friction, and the difference takes both out.
 
 ## References

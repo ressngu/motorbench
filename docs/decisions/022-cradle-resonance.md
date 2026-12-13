@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-06
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -85,7 +86,7 @@ Both use Welch's averaged periodograms (Welch, 1967), with Hann windows of 2048 
 
   The simulator's Kt is 0.951 N·m/A.
 - The light damping reads 1% high, outside its interval. The mode's half-power band, 4 Hz, spans only eight frequencies, and the window smears it. Segments of 1024 samples read it 3% high.
-- The drive's current loop takes 15% off the RMS at a 200 Hz band: 0.85 A is read for 1 A asked. H1 uses the current read, so this doesn't bias the response.
+- The drive's current loop takes 15% off the RMS at a 200 Hz band: 0.85 A is read for 1 A asked. H1 uses the current read, so this does not bias the response.
 - The run takes 62 s at 1× and under 2 s as fast as possible. It heats the winding with under 1.2 W.
 - On the rig, the drive's current must be read every 1 ms (`Get_Iq`, decision 013), and the hub samples the load cells at 1 kHz on the same clock. The 200 Hz band stays under their 500 Hz Nyquist frequency.
 - The simulated cradle stays rigid by default. A cradle with a mode would change the cogging test's result, which is what the flat band is for.

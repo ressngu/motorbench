@@ -388,8 +388,8 @@ INFORMAL = re.compile(
 QUOTED = re.compile(r'"[^"\n]*"|`[^`\n]*`|https?://\S+|\]\([^)]*\)')
 """Quotations, code and addresses, which keep their own words."""
 
-FORMAL_RECORDS = range(1, 12)
-"""The decision records made formal so far (audit F48: 001 to 011)."""
+FORMAL_RECORDS = range(1, 23)
+"""The decision records made formal so far (audit F48: 001 to 022)."""
 
 
 def test_the_decision_records_keep_a_formal_register() -> None:

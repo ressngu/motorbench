@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-04
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -38,7 +39,7 @@ Every test so far runs on its own. This one needs a person to hang the masses an
 
 | Option | For | Against |
 | --- | --- | --- |
-| One position, and no reproducibility b | What the cradle allows: the motor sits in it one way | W can't show an error that depends on how the motor is mounted |
+| One position, and no reproducibility b | What the cradle allows: the motor sits in it one way | W cannot show an error that depends on how the motor is mounted |
 | The two directions as two positions | Two values for b | They are different load paths, not the same path turned |
 
 ### Reversibility in W
