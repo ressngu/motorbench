@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-26
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -42,8 +43,8 @@ Decisions 001 and 002 settle the design and the language. Before writing code, t
 ### Dependencies
 
 - Runtime: numpy, scipy and matplotlib, with minimum versions.
-- Development (`dev` group): ruff, mypy, pytest, pytest-cov and scipy-stubs. Their exact versions are fixed by `uv.lock`, so a new tool release can't make CI fail on a pull request that changed nothing.
-- Optional (`hardware` extra): the `odrive` package, so CI and anyone using only the simulator don't need it.
+- Development (`dev` group): ruff, mypy, pytest, pytest-cov and scipy-stubs. Their exact versions are fixed by `uv.lock`, so a new tool release cannot make CI fail on a pull request that changed nothing.
+- Optional (`hardware` extra): the `odrive` package, so CI and anyone using only the simulator do not need it.
 
 ### Ruff rules
 
@@ -51,7 +52,7 @@ Decisions 001 and 002 settle the design and the language. Before writing code, t
 | --- | --- | --- |
 | `E`, `W`, `F`, `I`, `N`, `D`, `UP`, `B`, `A`, and the comment-style preview rules `E261`, `E262`, `E265`, `E266` | Style, errors, import order, naming, Google docstrings, modern syntax, likely bugs, shadowed built-ins | Kept from my assignments repo |
 | `NPY` | NumPy-specific rules | Added: flags old-style `np.random.seed()` in favour of `np.random.default_rng(seed)`, so the simulator's noise can be reproduced from the seed saved with each run |
-| `PT` | pytest style | Added: I'm new to pytest, and it points me to the usual patterns |
+| `PT` | pytest style | Added: I am new to pytest, and it points me to the usual patterns |
 | `RUF` | Ruff's own bug checks | Added: catches mutable defaults and look-alike characters (such as a Unicode minus "−" pasted from a paper) |
 | `PL` | Pylint rules | Rejected: its magic-number rule flags every constant like 0.78 or 1.5, and physics code is full of them |
 | `ANN` | Missing type hints | Rejected: mypy strict already requires them, so every warning would appear twice |
@@ -64,7 +65,7 @@ Coverage is the share of lines (and, with branch coverage, both outcomes of each
 
 - Not 100%: some code only runs with hardware attached (the ODrive and hub classes), and the last few percent mostly produce tests written to touch lines rather than to check behaviour. Google's testing team warns that chasing 100% "leads to a false sense of security", and treats 60% as acceptable, 75% as commendable and 90% as exemplary (Arguelles et al., 2020).
 - Not lower: at 60%, whole test procedures could go untested.
-- 85% sits between commendable and exemplary. It's a floor that CI enforces, not a target: if a pull request drops coverage below it, CI fails and I see the untested code before merging.
+- 85% sits between commendable and exemplary. It is a floor that CI enforces, not a target: if a pull request drops coverage below it, CI fails and I see the untested code before merging.
 
 ### Everyday commands
 
@@ -83,7 +84,7 @@ uv run pytest --cov   # tests with coverage
 - Every function needs type hints (mypy strict).
 - HIL tests are skipped in CI (`-m "not hil"`). Running them automatically would need a self-hosted runner on the lab PC (Lecture 17's second stage), but GitHub advises against self-hosted runners on public repositories, because a pull request from anyone could run code on that machine. To be decided after the course.
 - A nightly run, as in Lecture 17, will be added once there are slow SIL tests.
-- If hardware-only code makes 85% unreachable, I'll exclude those modules from coverage explicitly rather than lower the floor.
+- If hardware-only code makes 85% unreachable, I will exclude those modules from coverage explicitly rather than lower the floor.
 - The GUI (decision 004) will follow Lecture 19's model–view split, so the model is tested normally and the view stays thin.
 
 ## References

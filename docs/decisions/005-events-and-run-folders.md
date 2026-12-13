@@ -2,13 +2,14 @@
 
 - Status: Accepted
 - Date: 2026-11-27
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
 Until now a procedure's `run()` returned its data only at the end. Two things need data while a test is running:
 
 - the GUI's live plot (decision 004), and
-- a log on disk that keeps everything, including all raw samples, so a run can be re-analyzed later and a crash doesn't lose finished trials.
+- a log on disk that keeps everything, including all raw samples, so a run can be re-analyzed later and a crash does not lose finished trials.
 
 Each run also has to record its test conditions. Torres et al. (2026) argue that fair comparisons need "the test conditions, normalization criteria, and processing methods" to be "explicitly reported" (p. 2).
 
@@ -43,7 +44,7 @@ Options: at the end of the run, or as events arrive (streaming).
   - `FanOut` passes each event to several sinks (the run folder and the GUI);
   - the GUI's queue sink (PR F).
 
-  If no sink is given, a null sink that ignores events is used, so tests and scripts don't need one.
+  If no sink is given, a null sink that ignores events is used, so tests and scripts do not need one.
 - **Event types**, as frozen dataclasses:
   - `TorqueSamples`: raw torque samples;
   - `DriveStates`: raw drive snapshots;

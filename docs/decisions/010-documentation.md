@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -21,14 +22,14 @@ Three things shape it:
 | --- | --- | --- |
 | Markdown files in the repository (`README.md`, `docs/`) | Reviewed in the same pull requests as the code; tagged with each release; GitHub renders them; plain text, so tests can read them | Not a finished document on its own |
 | The GitHub wiki | Separate pages with their own navigation | GitHub says wikis are edited "directly on GitHub" or locally, outside pull requests, so they would escape the project's review rule; not tagged with releases |
-| PDF documents | Look finished | Binary, so pull requests can't show what changed; drift is invisible |
+| PDF documents | Look finished | Binary, so pull requests cannot show what changed; drift is invisible |
 
 ### How the class diagram is made
 
 | Option | For | Against |
 | --- | --- | --- |
 | Drawn by hand in a drawing tool and saved as an image | Any layout | Binary; drifts silently |
-| Generated from the code by pyreverse (pylint) | Always matches the code; writes Mermaid or PlantUML | Shows every class and field, 67 classes here, including the data classes; can't show intent, such as `SafeDrive` being a decorator; adds pylint as a development dependency |
+| Generated from the code by pyreverse (pylint) | Always matches the code; writes Mermaid or PlantUML | Shows every class and field, 67 classes here, including the data classes; cannot show intent, such as `SafeDrive` being a decorator; adds pylint as a development dependency |
 | Written as Mermaid text in Markdown | GitHub draws Mermaid diagrams from fenced code blocks; plain text, so pull requests show changes; shows the classes that explain the design, in Lecture 18's notation | Can drift, unless something checks it |
 
 ### How the documents stay correct
@@ -44,7 +45,7 @@ Three things shape it:
 - **The class diagrams are written in Mermaid** in `docs/architecture.md`, in three parts: devices and the rig, the tests, and running a test from the window. A sequence diagram shows one run from Start to the result. They show the classes and members that explain the design, in Lecture 18's notation.
 - **Tests keep the documents matched to the code** (`tests/unit/test_docs.py`):
   - every class a class diagram names exists, and so does every member it lists;
-  - every implementation of a device interface, `EventSink` or `TestProcedure` appears in a diagram, so a new one can't be left out;
+  - every implementation of a device interface, `EventSink` or `TestProcedure` appears in a diagram, so a new one cannot be left out;
   - the user manual has a section for every test in the window, a row for every setting with its range and default, and the safety limits in force;
   - every link between documents points to a file that exists.
 - **Screenshots of the window** go in `docs/images/` once they are taken. Until then, the user manual shows the layout sketch from decision 004.
@@ -56,7 +57,7 @@ Three things shape it:
 | Each class and member named in a class diagram is defined in `src/motorbench` | A renamed or removed class fails CI instead of leaving the diagram wrong |
 | Each subclass of `MotorDrive`, `TorqueSensor`, `VoltageSensor`, `ShaftEncoder`, `Clock`, `EventSink` and `TestProcedure` is in a diagram | A new device, sink or test must be added to the diagram |
 | Each test's settings appear in the user manual with the same label, range and default as `params()` | The operator reads the limits the code enforces (Lecture 19, slide 20) |
-| The user manual's safety limits equal `BOTWHEEL_LIMITS` | A changed limit can't leave the manual wrong about safety |
+| The user manual's safety limits equal `BOTWHEEL_LIMITS` | A changed limit cannot leave the manual wrong about safety |
 | Relative links in `README.md` and `docs/` resolve | No broken links in the documents |
 
 ## Consequences

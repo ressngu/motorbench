@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-01
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -20,8 +21,8 @@ Three things shape it:
 | Option | For | Against |
 | --- | --- | --- |
 | The operator picks the run folders | Explicit | A file dialog, and nothing stops two motors being mixed |
-| The latest completed run of each test, on the motor of the newest run | No choices to make; follows whatever was tested last; the datasheet names each run it used | An older run is used if its test hasn't been repeated |
-| Every completed run, pooled | More data | Mixes settings and days; each interval comes from its own trials, so summaries don't pool properly |
+| The latest completed run of each test, on the motor of the newest run | No choices to make; follows whatever was tested last; the datasheet names each run it used | An older run is used if its test has not been repeated |
+| Every completed run, pooled | More data | Mixes settings and days; each interval comes from its own trials, so summaries do not pool properly |
 
 ### Where each line comes from
 
@@ -88,7 +89,7 @@ Three things shape it:
 - On the rig, the intervals must also include calibration: the cradle's (test A1) and the voltage probe's. With scatter alone, E_n is too strict, and a small calibration error shows up as a disagreement. That is useful in itself, since a disagreement points to a calibration to check. (Added 2026-12-04: decision 019 adds the cradle's calibration to the intervals of results from the cradle, and lists the calibration each run used; the voltage probe's is still to come.)
 - (Added 2026-12-08: audit UNC-3. E_n takes its two results as independent. When both come from the cradle under one calibration, its W moves them together, and counting it in both intervals in quadrature makes E_n too small: with W = 1% the two Km values would almost never be found to disagree. E_n now takes the shared part out of the difference's variance (GUM, Sec. 5.2.2, Eq. 13): W for Km from Kt, W / 2 for Km from the shorted drag, and W for any two cradle results in the cross-checks. Results under different calibrations, or from other sensors, stay independent. `uncertainty.md` lists each pair.)
 - The BotWheel's published values are written in the code. The hardware phase needs a motor file (the rig plan's "DUT file") that keeps a motor's published values and its safety limits together. The rig's description in `run.json` must then name the motor, so its runs can be told apart. (Added 2026-12-07: decision 024 adds motor files, and the datasheet now refuses published values for another motor than the one a rig names.)
-- `runs/` isn't committed, so the datasheet is made again whenever it is needed. The report takes its tables from one.
+- `runs/` is not committed, so the datasheet is made again whenever it is needed. The report takes its tables from one.
 
 ## References
 

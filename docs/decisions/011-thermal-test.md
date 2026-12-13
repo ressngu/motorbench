@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -55,14 +56,14 @@ Four facts point to a thermal test:
 - **Protocol.** The rotor is locked, with the torque-constant test's speed limit. The drive reads 30 s with no current, then holds 3.5 A for up to 60 min, then 0 A for 30 min. Heating ends early if the winding reaches 90 °C, below the 100 °C safety limit. The drive is read every 0.25 s, since the safety layer needs a call at least every 0.5 s, and every reading is sent out (decision 005). 3.5 A is below the BotWheel's 5 A continuous rating, so I²t never builds up, and it would settle the simulated winding about 40 K above the air.
 - **Model.** Lee et al.'s two-node model, as in the simulator (decision 006), with copper loss P = 1.5 i² R₂₅ (1 + 0.0039 (T_w − 25 °C)). The motor starts at air temperature. With a constant current the model is linear, so each step (baseline, heating, cooling) is solved exactly, using the mean measured current of that step.
 - **Fit.** Least squares (Levenberg–Marquardt) of the winding temperature, over the heat capacities and thermal resistances (as logarithms, so they stay positive) and the air temperature. It starts from three guesses of the winding's time constant and keeps the best fit. The 95% intervals come from the covariance.
-- **Outputs.** The two time constants, the four thermal values with intervals, and the continuous current: the current that holds the winding at a rated temperature (100 °C by default, the bench's limit) in 25 °C air. The readings fix only the product of the resistance and the thermal resistances, so the continuous current and time constants don't depend on the phase resistance setting. The thermal resistances and capacities do.
+- **Outputs.** The two time constants, the four thermal values with intervals, and the continuous current: the current that holds the winding at a rated temperature (100 °C by default, the bench's limit) in 25 °C air. The readings fix only the product of the resistance and the thermal resistances, so the continuous current and time constants do not depend on the phase resistance setting. The thermal resistances and capacities do.
 - **Datasheet.** The continuous current goes beside ODrive's 5 A, with the time constants and the two thermal resistances.
 - **Window.** The time plot shows the motor temperature, and progress counts minutes (`Progress.unit`).
-- **Simulator.** The motor drive's thermistor gets 0.1 K of noise, an assumption, from its own random stream, so the other tests' results don't change.
+- **Simulator.** The motor drive's thermistor gets 0.1 K of noise, an assumption, from its own random stream, so the other tests' results do not change.
 
-_Added 2026-12-04: the test also reports Lee et al.'s (2019, Table I) 20 s peak current, the current that takes the winding from 25 °C to the rated temperature in 20 s. It comes from the fitted model, like the continuous current, and so doesn't depend on the phase resistance setting either. Its 95% interval comes from the fit's covariance by the delta method. On the simulated BotWheel it is 19.67 A at 100 °C, above the drive's 15 A, so the drive, not the winding, limits short bursts._
+_Added 2026-12-04: the test also reports Lee et al.'s (2019, Table I) 20 s peak current, the current that takes the winding from 25 °C to the rated temperature in 20 s. It comes from the fitted model, like the continuous current, and so does not depend on the phase resistance setting either. Its 95% interval comes from the fit's covariance by the delta method. On the simulated BotWheel it is 19.67 A at 100 °C, above the drive's 15 A, so the drive, not the winding, limits short bursts._
 
-_Corrected 2026-12-03: the first version said the frequency-response test was dropped because this cradle can't measure it. That holds for torque only. The drive's own readings measure the speed and position loops, which decision 012 adds. With those 1 ms readings, decision 013 also measures drag against speed (B4) and inertia (B6) on the free shaft._
+_Corrected 2026-12-03: the first version said the frequency-response test was dropped because this cradle cannot measure it. That holds for torque only. The drive's own readings measure the speed and position loops, which decision 012 adds. With those 1 ms readings, decision 013 also measures drag against speed (B4) and inertia (B6) on the free shaft._
 
 ## How it will be tested, and why
 
@@ -71,7 +72,7 @@ _Corrected 2026-12-03: the first version said the frequency-response test was dr
 | The exact solution matches a step-by-step integration of the same equations | Checks the solver against the simulator's method |
 | A steady current settles where the heat in equals the heat out; the BotWheel model's time constants are decision 006's 47 s and 32 min; the continuous current holds the rated temperature | Lee et al.: steady temperature is the heat flux times the thermal resistance |
 | The fit recovers a known model from noisy readings, and its intervals are the right size over eight noise draws | The fit and its intervals |
-| The continuous current doesn't change with the phase resistance setting | The claim above |
+| The continuous current does not change with the phase resistance setting | The claim above |
 | The protocol reads a baseline, heats, cools, reports each minute, and stops heating at the ceiling | The protocol and its safety margin |
 | Simulator: the test recovers the simulated BotWheel's four thermal values and its 4.54 A continuous current | Software-in-the-loop test of the whole chain (Lecture 17, slides 16–18) |
 

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-30
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -70,10 +71,10 @@ The question to answer is what back-EMF reveals: the motor's flux linkage, which
 | Test | Why |
 | --- | --- |
 | The FFT recovers a known amplitude from a synthetic waveform with harmonics and noise | The estimator against a known answer, before any simulator is involved |
-| On the same waveform, RMS × √2 reads high by √(1 + THD²), and the FFT doesn't | Shows why the fundamental is used (Bojoi & Armando) |
-| A record that isn't a whole number of periods is trimmed, and the amplitude is still right | Leakage is the FFT's known failure mode |
+| On the same waveform, RMS × √2 reads high by √(1 + THD²), and the FFT does not | Shows why the fundamental is used (Bojoi & Armando) |
+| A record that is not a whole number of periods is trimmed, and the amplitude is still right | Leakage is the FFT's known failure mode |
 | Simulator: the back-EMF test recovers ke_ll = 1.098 V·s/rad, and Kt within 2% of 0.951 N·m/A | Software-in-the-loop test of the whole chain (Lecture 17, slides 16–18), with the same 2% as the torque-constant test |
-| `Run` refuses a test whose configuration doesn't match the rig, before anything is enabled | One validation, in one place (Lecture 18, slide 21) |
+| `Run` refuses a test whose configuration does not match the rig, before anything is enabled | One validation, in one place (Lecture 18, slide 21) |
 | A trip on either drive disables both; STOP disables both | The shared latch (decision 006: a trip must disable both) |
 | An absorber that overspeeds trips the 23 rad/s limit | Fault injection (Lecture 17, slides 9–10) |
 

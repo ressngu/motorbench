@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-01
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -12,7 +13,7 @@ The rig plan's test B5 measures it in the driven configuration of decision 007: 
 Two constraints shape the answers:
 
 - **The cradle is trusted only at low frequencies.** The rig plan treats it as quasi-static and trusts readings below about a fifth of its natural frequency, roughly 10 Hz, until its resonance test (A2) measures it. A cogging order k turning at n rpm appears at k·n/60 Hz.
-- **The BotWheel's slot count isn't published.** It has 30 poles; the simulator assumes 27 slots, so cogging order 270, and the test reports whatever order it finds. At 2 rpm, the rig plan's speed, order 270 is at 9 Hz and its second harmonic at 18 Hz.
+- **The BotWheel's slot count is not published.** It has 30 poles; the simulator assumes 27 slots, so cogging order 270, and the test reports whatever order it finds. At 2 rpm, the rig plan's speed, order 270 is at 9 Hz and its second harmonic at 18 Hz.
 
 ## Options
 
@@ -27,7 +28,7 @@ Two constraints shape the answers:
 
 | Option | For | Against |
 | --- | --- | --- |
-| One direction, minus its mean | Half the time | Friction that varies with angle stays in the result; the offset and the friction can't be told apart |
+| One direction, minus its mean | Half the time | Friction that varies with angle stays in the result; the offset and the friction cannot be told apart |
 | Both directions: their average is cogging, half their difference is drag | Cogging depends on angle only, while bearing friction and iron hysteresis reverse with direction (Leitner et al., 2020; Piccoli & Yim, 2016); gives the drag as a by-product; the cogging comes out free of offset | Twice the time |
 | No friction to remove: an air-bearing rheometer (Leitner et al., 2020) | Cleanest | Not this rig |
 
@@ -43,7 +44,7 @@ Two constraints shape the answers:
 
 | Option | For | Against |
 | --- | --- | --- |
-| Peak-to-peak over a revolution | IEEE Std 1812's measure (Taran et al., 2019, Sec. II) and Magtrol's | Noise and content the cradle can't follow both push it up |
+| Peak-to-peak over a revolution | IEEE Std 1812's measure (Taran et al., 2019, Sec. II) and Magtrol's | Noise and content the cradle cannot follow both push it up |
 | Order spectrum: FFT over one revolution | Shows which orders are present: the slot-pole order comes from the design, while low orders and sidebands point to eccentricity and tolerances (Taran et al., 2019, Sec. VI) | Not one number |
 
 ## Decision
@@ -51,7 +52,7 @@ Two constraints shape the answers:
 - **Driven configuration, 1 rpm, both directions.** Each trial is a forward pass then a reverse pass, and each pass records one whole revolution, as IEEE Std 1812 does. There are 3 trials, with 2 s to settle before each pass; that takes about 6 minutes. At 1 rpm, order 540, twice the expected cogging order, sits at 9 Hz, inside the cradle's 10 Hz. At IEEE's 3 rpm, order 270 itself would be at 13.5 Hz. The speed, revolutions, trials, settling time and the cradle's band are settings with limits (`param()`).
 - **The absorber's speed limit is tightened to 1 rad/s**, about twice the fastest setting (5 rpm).
 - **A fourth interface, `ShaftEncoder`.** Its `read_block(duration_s)` returns an `AngleSeries` of times and shaft angles, exactly like `TorqueSensor`. The angle counts whole turns rather than wrapping. `Rig` gains an optional `encoder`, a test declares `needs_encoder`, and `check_rig` refuses a rig without one. The run folder saves `angle_samples.csv`. The simulator's encoder has 2¹⁴ counts, reads the shaft in whole counts at the same instants as the cradle, and is fitted in the driven configuration.
-- **Each pass becomes a profile.** Every torque sample takes the encoder's angle at its timestamp, so an uneven speed doesn't matter. Only whole revolutions count, so every angle counts equally. The torque is averaged in 8,192 angle bins, and the passes in each direction are averaged. Averaging repeated revolutions at the same angle is synchronous averaging: noise falls with the number of revolutions, while anything tied to the angle stays (Braun, 1975).
+- **Each pass becomes a profile.** Every torque sample takes the encoder's angle at its timestamp, so an uneven speed does not matter. Only whole revolutions count, so every angle counts equally. The torque is averaged in 8,192 angle bins, and the passes in each direction are averaged. Averaging repeated revolutions at the same angle is synchronous averaging: noise falls with the number of revolutions, while anything tied to the angle stays (Braun, 1975).
 - **Cogging is the average of the directions, and drag is half their difference.** The average's mean is the reading's offset, since cogging averages to zero over a revolution (Leitner et al., 2020); it is reported and removed. Drag is bearing friction and iron hysteresis at the test speed.
 - **Orders above the cradle's band are dropped.** The highest order kept is band × 60 / speed: 600 at the defaults. The peak-to-peak value is taken after that, so the band limits the noise too. The largest dropped order is reported, and if it is bigger than the largest kept one, the headline says to run slower.
 - **Reported:** peak-to-peak cogging, the dominant order and its amplitude with a 95% interval from the trials (Student's t with n − 1 degrees of freedom), the drag, the offset, the order spectrum, and a plot of the revolution, a close-up of both directions and the spectrum.
@@ -67,7 +68,7 @@ Two constraints shape the answers:
 | Three orders together: the peak-to-peak value matches the true one over a revolution | IEEE Std 1812's definition |
 | An order above the band is dropped, reported, and flagged in the headline | The cradle's band (rig plan, test A2) |
 | A short pass, or an encoder with fewer counts than bins, is refused | A bin without samples would be silently wrong |
-| An encoder that doesn't turn stops the run after twice the pass's time | Fault injection: a slipping coupling (Lecture 17, slides 9–10) |
+| An encoder that does not turn stops the run after twice the pass's time | Fault injection: a slipping coupling (Lecture 17, slides 9–10) |
 | Simulator: the full protocol finds order 270, its amplitude within 2%, the peak-to-peak within 5% and the drag within 2%, with every limit active | Software-in-the-loop test of the whole chain (Lecture 17, slides 16–18) |
 
 ## Consequences
@@ -75,7 +76,7 @@ Two constraints shape the answers:
 - One pull request: this decision, the encoder interface, the simulated encoder, `driven.py`, and `CoggingTest` in the window.
 - What the simulator showed, with its assumed 25 mN·m of cogging at order 270 and 60 mN·m of friction:
   - The order comes back exactly, the drag within 0.2% and the offset within 0.01%.
-  - The amplitude reads 0.9% low. The bins account for 0.2%. The rest is viscous friction: the speed swing modulates it, and the two directions don't cancel it exactly, because the speed loop's lag shifts the swing opposite ways in the two passes. With viscous friction removed, the amplitude comes back within 0.1%.
+  - The amplitude reads 0.9% low. The bins account for 0.2%. The rest is viscous friction: the speed swing modulates it, and the two directions do not cancel it exactly, because the speed loop's lag shifts the swing opposite ways in the two passes. With viscous friction removed, the amplitude comes back within 0.1%.
   - The peak-to-peak value reads 2.5% high, from noise. More revolutions or trials lower it.
 
   On the rig, a stiffer absorber speed loop shrinks the swing and the viscous error with it.
