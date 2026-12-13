@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-04
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -16,7 +17,7 @@ That leaves four choices: which calibration a run uses, how S corrects a reading
 | Option | For | Against |
 | --- | --- | --- |
 | The newest in the runs folder | Simplest | A simulated calibration would correct the rig's runs, and the reverse |
-| The newest on the same kind of bench with the same motor, as the datasheet groups runs by motor | The masses are hung with the motor in the cradle, so the calibration is of that mounting | Moving the motor in the cradle, without changing it, doesn't show |
+| The newest on the same kind of bench with the same motor, as the datasheet groups runs by motor | The masses are hung with the motor in the cradle, so the calibration is of that mounting | Moving the motor in the cradle, without changing it, does not show |
 | One the operator picks in the window | Full control | One more setting to get wrong, and the window needs a list of calibrations |
 
 ### How S corrects a reading
@@ -38,15 +39,15 @@ That leaves four choices: which calibration a run uses, how S corrects a reading
 
 | Option | For | Against |
 | --- | --- | --- |
-| Correct it by the same S and add the same W, and say on the datasheet that it lies below the range | Every cradle reading is treated alike; the reader is told | Assumes the cradle is linear down to zero, which the calibration didn't check |
+| Correct it by the same S and add the same W, and say on the datasheet that it lies below the range | Every cradle reading is treated alike; the reader is told | Assumes the cradle is linear down to zero, which the calibration did not check |
 | Leave it uncorrected | Nothing assumed | Torque in one run would be corrected or not depending on its size |
 | A second calibration with lighter masses | Covers cogging's 0.05 N·m | Needs masses of a few grams and a way to choose between two calibrations |
 
 ## Decision
 
 - **Which tests.** `TestProcedure` gains `calibrated_cradle`, off by default. The torque-constant and cogging tests turn it on. The calibration leaves it off, since it must read the cradle raw.
-- **Which calibration.** `latest_calibration(root, rig_info)` returns the newest completed calibration in the runs folder whose rig has the same `type` and `motor`. Other settings, such as the simulator's seed or configuration, don't matter. It never expires: calibrate again after the cradle or the motor's mounting changes.
-- **`CradleCalibration`.** What a saved calibration found: its run folder's name, S for each side, W, and the range calibrated, from the lowest step to the top. It is read from the calibration's `run.json` settings and `summary.json`, and refuses an S that isn't positive.
+- **Which calibration.** `latest_calibration(root, rig_info)` returns the newest completed calibration in the runs folder whose rig has the same `type` and `motor`. Other settings, such as the simulator's seed or configuration, do not matter. It never expires: calibrate again after the cradle or the motor's mounting changes.
+- **`CradleCalibration`.** What a saved calibration found: its run folder's name, S for each side, W, and the range calibrated, from the lowest step to the top. It is read from the calibration's `run.json` settings and `summary.json`, and refuses an S that is not positive.
 - **`CalibratedTorqueSensor`.** For a test with `calibrated_cradle`, `Run` wraps the cradle in it when a calibration applies. `tare()` passes through; `read_block()` divides each tared sample by S of its sign. The test sees an ordinary `TorqueSensor`.
 - **The record.** `run.json` gains `cradle_calibration` for these tests: the calibration's values, or null when none applied.
 - **The datasheet.** `DatasheetRow` gains `from_cradle`, true for values proportional to the cradle's readings: Kt from the torque-constant test, and the cogging test's peak-to-peak, amplitude and drag. For a run with a calibration, W × the value is added in quadrature to each such row's interval, before E_n and Km use it. A row with no interval keeps none, so that every ± stays a whole 95% interval. A new "Cradle correction" table, beside the table of runs, gives, for each cradle test's run, the calibration it used, or says it had none, and notes that W was found over the calibrated range only.
@@ -61,8 +62,8 @@ That leaves four choices: which calibration a run uses, how S corrects a reading
 | A saved calibration of 5 kg at 150 mm in five steps gives 1.47 to 7.36 N·m | The range |
 | The calibrated cradle tares the cradle once and corrects both samples | The wrapper |
 | Only the torque-constant and cogging tests are corrected | Which tests |
-| The newest completed calibration on the same bench and motor is found; a stopped one, another motor's and another bench's are skipped; the seed doesn't matter; an empty folder gives none | Which calibration |
-| A torque-constant run with S = 2 finds half of Kt, and `run.json` names the calibration; with none, it records null; the phase test isn't wrapped | The run |
+| The newest completed calibration on the same bench and motor is found; a stopped one, another motor's and another bench's are skipped; the seed does not matter; an empty folder gives none | Which calibration |
+| A torque-constant run with S = 2 finds half of Kt, and `run.json` names the calibration; with none, it records null; the phase test is not wrapped | The run |
 | Kt's 0.0027 and 1% of 0.9509 make 0.0099; the back-EMF test's Kt and an uncalibrated cogging run keep theirs; the table lists both runs; with no cradle test there is no table | The datasheet |
 | Simulator: a cradle 2% high reads Kt 2% high; after a calibration in the same runs folder, Kt is within 0.2% of the simulator's, and the datasheet names the calibration | Software-in-the-loop test of the whole chain (Lecture 17, slides 16–18) |
 

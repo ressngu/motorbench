@@ -15,17 +15,17 @@ Each record gives a design decision: its context, the options weighed with the e
 | [009](009-datasheet.md) | Datasheet summary | 2026-12-01 | 8 |
 | [010](010-documentation.md) | Documentation | 2026-12-03 | 1 |
 | [011](011-thermal-test.md) | Thermal test | 2026-12-03 | 3 |
-| [012](012-loop-response-tests.md) | Speed-loop and position-loop tests | 2026-12-03 | 3 |
-| [013](013-inertia-and-friction.md) | Inertia and friction test | 2026-12-03 | 1 |
-| [014](014-loaded-tests.md) | Loaded configuration and load tests | 2026-12-04 | 4 |
-| [015](015-disturbance-and-load-robustness.md) | Disturbance rejection and load robustness | 2026-12-04 | 3 |
-| [016](016-rig-dependent-tests.md) | Rig-dependent tests: the electrical model and the plan | 2026-12-04 | 7 |
-| [017](017-phase-resistance-and-inductance.md) | Phase resistance and inductance | 2026-12-04 | 2 |
-| [018](018-operator-steps-and-cradle-calibration.md) | Operator steps and cradle calibration | 2026-12-04 | 3 |
-| [019](019-applying-the-cradle-calibration.md) | Applying the cradle calibration | 2026-12-04 | 2 |
-| [020](020-efficiency-map-and-envelope.md) | Efficiency map and envelope | 2026-12-04 | 4 |
-| [021](021-drag-with-the-phases-shorted.md) | Drag with the phases shorted | 2026-12-04 | 1 |
-| [022](022-cradle-resonance.md) | Cradle resonance | 2026-12-06 | |
+| [012](012-loop-response-tests.md) | Speed-loop and position-loop tests | 2026-12-03 | 4 |
+| [013](013-inertia-and-friction.md) | Inertia and friction test | 2026-12-03 | 2 |
+| [014](014-loaded-tests.md) | Loaded configuration and load tests | 2026-12-04 | 5 |
+| [015](015-disturbance-and-load-robustness.md) | Disturbance rejection and load robustness | 2026-12-04 | 4 |
+| [016](016-rig-dependent-tests.md) | Rig-dependent tests: the electrical model and the plan | 2026-12-04 | 8 |
+| [017](017-phase-resistance-and-inductance.md) | Phase resistance and inductance | 2026-12-04 | 3 |
+| [018](018-operator-steps-and-cradle-calibration.md) | Operator steps and cradle calibration | 2026-12-04 | 4 |
+| [019](019-applying-the-cradle-calibration.md) | Applying the cradle calibration | 2026-12-04 | 3 |
+| [020](020-efficiency-map-and-envelope.md) | Efficiency map and envelope | 2026-12-04 | 5 |
+| [021](021-drag-with-the-phases-shorted.md) | Drag with the phases shorted | 2026-12-04 | 2 |
+| [022](022-cradle-resonance.md) | Cradle resonance | 2026-12-06 | 1 |
 | [023](023-current-loop-step.md) | Current-loop step | 2026-12-06 | 2 |
 | [024](024-motor-files.md) | Motor files | 2026-12-07 | 1 |
 | [025](025-rig-checks.md) | Rig checks | 2026-12-07 | 3 |

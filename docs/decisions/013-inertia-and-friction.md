@@ -2,10 +2,11 @@
 
 - Status: Accepted
 - Date: 2026-12-03
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
-The rig plan's B4 (drag against speed) and B6 (rotor inertia) are the last mechanical parameters Lee et al. (2019) measure that motorbench doesn't. The simulator's inertia (0.004 kg·m²) and friction (0.060 N·m Coulomb, 0.0025 N·m·s/rad viscous) are assumptions (decision 006), and ODrive publishes neither for the BotWheel. Decision 011 left both to the hardware phase, but decision 012's speed loop, with readings every 1 ms on a free shaft, is everything they need.
+The rig plan's B4 (drag against speed) and B6 (rotor inertia) are the last mechanical parameters Lee et al. (2019) measure that motorbench does not. The simulator's inertia (0.004 kg·m²) and friction (0.060 N·m Coulomb, 0.0025 N·m·s/rad viscous) are assumptions (decision 006), and ODrive publishes neither for the BotWheel. Decision 011 left both to the hardware phase, but decision 012's speed loop, with readings every 1 ms on a free shaft, is everything they need.
 
 Lee et al. (2019) measure both in two ways:
 

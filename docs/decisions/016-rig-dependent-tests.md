@@ -2,10 +2,11 @@
 
 - Status: Accepted
 - Date: 2026-12-04
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
-The tests still missing from the papers and the rig plan all need the rig, or a number the simulator can't give yet:
+The tests still missing from the papers and the rig plan all need the rig, or a number the simulator cannot give yet:
 
 - **Phase resistance, inductance and Km** (Lee et al., 2019, Table I; rig plan B1).
 - **Efficiency map and torque–speed envelope** (Lee et al., 2019, Sec. II-A; Hsieh et al., 2023; rig plan C1 and C2). The envelope would also give the nominal speed that BWPI and UBUL need (decision 015).
@@ -29,13 +30,13 @@ What ODrive provides, from its documentation:
 | Option | For | Against |
 | --- | --- | --- |
 | A circuit model: R-L phases, ODrive's PI current loop and the back-EMF, at the drive's 8 kHz | Closest to the drive | Without the feedforwards, the back-EMF disturbs the current loop and changes every result in decisions 012 to 015; eight steps for each one now |
-| The present first-order current loop, plus the voltage it needs, a voltage limit and the bus power | With both feedforwards on, ODrive's current loop is that lag; results within the limit don't change; steady state is exact | The voltage the inductance takes while the current changes (L di/dt) is left out, so transients at the limit are approximate; the rig must run with both feedforwards on |
+| The present first-order current loop, plus the voltage it needs, a voltage limit and the bus power | With both feedforwards on, ODrive's current loop is that lag; results within the limit do not change; steady state is exact | The voltage the inductance takes while the current changes (L di/dt) is left out, so transients at the limit are approximate; the rig must run with both feedforwards on |
 
 ### The voltage limit
 
 | Option | For | Against |
 | --- | --- | --- |
-| V_bus / √3, space-vector modulation's limit (Microchip AN2590, Sec. 1.7), which ODrive's `mod_magn_max` of √3/2 gives for an ideal inverter | The textbook value | The S1 doesn't reach it |
+| V_bus / √3, space-vector modulation's limit (Microchip AN2590, Sec. 1.7), which ODrive's `mod_magn_max` of √3/2 gives for an ideal inverter | The textbook value | The S1 does not reach it |
 | 78% of that, the S1's modulation depth | What the S1 reaches, and decision 006's no-load speed | ODrive says a future firmware will lift it |
 
 ### Where the bus current comes from
@@ -50,7 +51,7 @@ What ODrive provides, from its documentation:
 
 | Option | For | Against |
 | --- | --- | --- |
-| Text in the status bar and a Continue button | Simple | The simulator can't act on text, so the test can't run in software-in-the-loop tests |
+| Text in the status bar and a Continue button | Simple | The simulator cannot act on text, so the test cannot run in software-in-the-loop tests |
 | Steps as data: the test hands an `Operator` a step, the instruction and what it changes (such as 1 kg hung 150 mm out). The window shows it and waits for Continue; the simulated operator applies it to the bench. | One test runs on both; tests can check what was asked | A new interface, and the worker waits on the window |
 
 ### How the cradle's calibration reaches torque results
@@ -64,7 +65,7 @@ What ODrive provides, from its documentation:
 
 - **The electrical model, in this pull request.** The simulated drive keeps its first-order current loop. Each 1 ms step it also holds the current within what its largest phase voltage can drive at the shaft's speed. With i_d held at zero, (R i + e)² + (ω_e L i)² ≤ V², where e = Kt ω / 1.5 is the phase back-EMF's amplitude, ω_e the electrical speed and R the resistance at the winding's temperature. V is 78% of V_bus / √3, 16.2 V at 36 V. The speed loop's anti-windup uses the same range.
 - **Bus current.** The drive reports the bus current: the motor's power, Kt i ω + 1.5 i² R, over the bus voltage, so negative while the motor brakes. The simulated drive itself loses nothing. With the drive off, it is zero. `DriveState` gains `ibus_a`, last so that nothing else moves, and the run folder's readings gain the column.
-- **On the rig.** Turn on `bEMF_FF_enable` and `wL_FF_enable`, so the drive's current loop is the simulator's. Send `Get_Bus_Voltage_Current` every 10 ms. The encoder, current and command messages of both drives at 1 ms already take about 6,000 frames/s, three quarters of 1 Mbit/s, so the bus message at 1 ms wouldn't fit. Efficiency is measured at steady points, so 10 ms is enough.
+- **On the rig.** Turn on `bEMF_FF_enable` and `wL_FF_enable`, so the drive's current loop is the simulator's. Send `Get_Bus_Voltage_Current` every 10 ms. The encoder, current and command messages of both drives at 1 ms already take about 6,000 frames/s, three quarters of 1 Mbit/s, so the bus message at 1 ms would not fit. Efficiency is measured at steady points, so 10 ms is enough.
 - **The follow-up tests, one pull request each, listed in the order they run when the rig is commissioned:**
   1. **Operator steps and cradle calibration (A1)**, following EURAMET cg-14: preload three times to the top torque, then at least five steps from 20 to 100%, rising and falling. It runs in each direction, since the cradle measures both. It reports the zero, repeatability, reversibility, fit error and resolution, combined to an expanded uncertainty with k = 2. Its result corrects every torque reading through `CalibratedTorqueSensor`. (Added 2026-12-04: decision 018 adds the operator steps and the calibration; `CalibratedTorqueSensor` follows.) (Added 2026-12-04: decision 019 adds `CalibratedTorqueSensor`.)
   2. **Phase R and L:** a `MotorDrive` method runs the drive's own motor calibration and returns R and L. R is corrected to 25 °C, and the datasheet adds the motor constant Km, as in Lee et al.'s Sec. IV-E. (Added 2026-12-04: decision 017 implements this. Corrected the same day: Km is in Lee et al.'s Sec. IV-E, not their Table I.)
