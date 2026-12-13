@@ -143,7 +143,7 @@ def test_a_failed_check_finishes_as_failed(
     controller.start(LockedRigCheck(), SimBench(measurement=measurement))
     _, end = wait_for_end(controller)
     assert isinstance(end, Finished)
-    assert end.headline.startswith("2 of 10 rig checks failed")
+    assert end.headline.startswith("2 of 11 rig checks failed")
     assert not end.passed
 
 

@@ -61,7 +61,7 @@ Every test so far runs on its own. This one needs a person to hang the masses an
   - f₀, the largest change of zero, is relative to the top step;
   - r is half the span of the zero readings (Weidinger and Foyer, 2019, Eq. 18).
 
-  At each step, W = 2 √(b′² + 2 r² + f₀² + f_a² + (h / (2√3))² + w_ref²). Here w_ref is the masses' torque's own uncertainty: the masses' tolerance (OIML class M1: 50 mg in 1 kg), the arm's 0.1 mm and gravity's 0.01%, each rectangular. b is left out.
+  At each step, W = 2 √(b′² + 2 r² + f₀² + f_a² + (h / (2√3))² + w_ref²). Here w_ref is the masses' torque's own uncertainty: the masses' tolerance (OIML class M1: 50 mg in 1 kg), the arm's 0.1 mm and gravity's 0.01%, each rectangular. b is left out. (Added 2026-12-12: audit F65 corrected the distribution divisors in `calibration.analyze_side()` to match EURAMET cg-14 v2.0 Sec. 5.4 Table 2 and JCGM 100:2008 Sec. 4.3.7, giving w_b′ = b′ / √2, w_r = r / (2√3) entered twice as 2 w_r², w_fa = f_a / √6, and w_h = h / (2√3). Because EURAMET cg-14 Sec. 4.4.6.5 treats zero error f₀ as a classification criterion rather than a Table 2 budget term, w₀ = f₀ / √3 enters from DIN 51309 through Weidinger et al. (2023), Eq. 26, as a conservative ±f₀ rectangular half-width. Resolution r is now computed from the half-span of five sub-window means inside each unloaded zero block without load cycles between them, avoiding double-counting zero drift f₀, and is floored by the optional quantization step `resolution_nm` in `[cradle]` of the rig file, defaulting to 0.0.)
 - **Results.** Both sensitivities with their intervals, the largest W, the reversibility, the repeatability, the fit error, the zero error, the resolution, and the range of the motor's temperature. The datasheet lists both sensitivities, W and the reversibility.
 - **The test list.** The calibration comes last, so the window still opens on the torque-constant test.
 - **Next.** Correcting torque readings with S, and adding W to torque results' intervals, through `CalibratedTorqueSensor` (decision 016), comes in the next pull request. (Added 2026-12-04: decision 019 does this.)
@@ -100,4 +100,4 @@ Every test so far runs on its own. This one needs a person to hang the masses an
 
 ---
 
-AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude and Gemini 4 Neon in Antigravity; I made the decisions and reviewed the text.

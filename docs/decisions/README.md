@@ -21,14 +21,14 @@ Each record gives a design decision: its context, the options weighed with the e
 | [015](015-disturbance-and-load-robustness.md) | Disturbance rejection and load robustness | 2026-12-04 | 2 |
 | [016](016-rig-dependent-tests.md) | Rig-dependent tests: the electrical model and the plan | 2026-12-04 | 7 |
 | [017](017-phase-resistance-and-inductance.md) | Phase resistance and inductance | 2026-12-04 | 2 |
-| [018](018-operator-steps-and-cradle-calibration.md) | Operator steps and cradle calibration | 2026-12-04 | 2 |
-| [019](019-applying-the-cradle-calibration.md) | Applying the cradle calibration | 2026-12-04 | 1 |
+| [018](018-operator-steps-and-cradle-calibration.md) | Operator steps and cradle calibration | 2026-12-04 | 3 |
+| [019](019-applying-the-cradle-calibration.md) | Applying the cradle calibration | 2026-12-04 | 2 |
 | [020](020-efficiency-map-and-envelope.md) | Efficiency map and envelope | 2026-12-04 | |
 | [021](021-drag-with-the-phases-shorted.md) | Drag with the phases shorted | 2026-12-04 | 1 |
 | [022](022-cradle-resonance.md) | Cradle resonance | 2026-12-06 | |
 | [023](023-current-loop-step.md) | Current-loop step | 2026-12-06 | 1 |
 | [024](024-motor-files.md) | Motor files | 2026-12-07 | 1 |
-| [025](025-rig-checks.md) | Rig checks | 2026-12-07 | 2 |
+| [025](025-rig-checks.md) | Rig checks | 2026-12-07 | 3 |
 | [026](026-test-groups-in-the-window.md) | Test groups in the window | 2026-12-07 | 1 |
 | [027](027-torque-constant-across-rotor-angles.md) | Torque constant across rotor angles | 2026-12-07 | 3 |
 | [028](028-bus-voltage-of-the-efficiency-map.md) | Bus voltage of the efficiency map | 2026-12-07 | 1 |

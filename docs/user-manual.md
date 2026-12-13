@@ -347,7 +347,7 @@ On the rig, larger steps may rise more slowly: the drive's voltage limits how fa
 
 ### Rig check, locked
 
-Run this first on a new or rebuilt rig, with the rotor locked (decision 025). It times the clock, checks that the drive's reading and the cradle's samples carry the run's clock and that the cradle samples at 1 kHz, and checks that the cradle reads zero after taring. Then the drive holds a current one way and then the other: the drive's current must follow the command within 5%, and the cradle's torque over the current must be the expected torque constant, with the same sign, within the tolerance. A reversed cradle, a wrong arm length, or a current read as rms instead of peak fails it. The status bar says how many checks failed and which; the plot lists every check. It takes about 10 seconds.
+Run this first on a new or rebuilt rig, with the rotor locked (decision 025). It times the clock, checks that the drive's reading and the cradle's samples carry the run's clock, checks that the motor's drive reports a plausible idle temperature (5 to 50 °C) and that the cradle samples at 1 kHz, and checks that the cradle reads zero after taring. Then the drive holds a current one way and then the other: the drive's current must follow the command within 5%, and the cradle's torque over the current must be the expected torque constant, with the same sign, within the tolerance. A reversed cradle, a wrong arm length, disabled temperature frames, or a current read as rms instead of peak fails it. The status bar says how many checks failed and which; the plot lists every check. It takes about 10 seconds.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -359,7 +359,7 @@ Run this first on a new or rebuilt rig, with the rotor locked (decision 025). It
 
 ### Rig check, driven
 
-Run this with the absorber coupled, after the locked check (decision 025). The motor's drive stays off. The absorber turns the shaft slowly forward; its speed must follow its command within 5%, and the motor's drive and the shaft encoder must give the same speed, with the same sign, within 5%. The voltage's amplitude must be the expected back-EMF constant times the speed, within the tolerance, which catches a probe ratio set wrong. The encoder and the voltage probe must sample at 1 kHz on the run's clock. It takes about 10 seconds.
+Run this with the absorber coupled, after the locked check (decision 025). The motor's drive stays off. The absorber turns the shaft slowly forward; its speed must follow its command within 5%, and the motor's drive and the shaft encoder must give the same speed, with the same sign, within 5%. The voltage's amplitude must be the expected back-EMF constant times the speed, within the tolerance, which catches a probe ratio set wrong. The encoder must sample at 1 kHz on the run's clock, and the voltage probe must meet the configured minimum voltage sample rate (900 Hz on the 1 kHz simulator; set to 3600 Hz on hardware for a 4 kHz back-EMF probe). It takes about 10 seconds.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -368,6 +368,7 @@ Run this with the absorber coupled, after the locked check (decision 025). The m
 | Voltage tolerance | 5 to 40 % | 30 % | How far the voltage may be from it |
 | Settling time | 0.5 to 10 s | 2 s | Time at speed before recording |
 | Recording time | 0.5 to 10 s | 2 s | Recording time |
+| Minimum voltage sample rate | 500 to 50000 Hz | 900 Hz | Slowest voltage sample rate accepted; set to 3600 Hz on hardware for a 4 kHz back-EMF probe (audit F3 and F86) |
 
 If a check fails, fix the rig before running the tests: the message names what was measured and what was expected.
 
@@ -414,6 +415,7 @@ uv run motorbench --rig my_rig.toml
 | `[cradle] arm_mm`, `load_cells` | The setup a calibration belongs to: a calibration applies to runs on the same arm and cells, whatever motor is in the cradle. Name the cells' model and serial numbers |
 | `[cradle] full_scale_nm` | The cells' full scale as a torque at that arm. A run stops when the cradle reads more than 90% of it |
 | `[cradle] recalibrate_days` | How old a calibration may be and still apply |
+| `[cradle] resolution_nm` | Optional digital quantization step of the cradle indicator in N·m (default 0.0). Floors calibration resolution and enters the datasheet's cogging amplitude interval as δ / √3 (audit F65 and F30) |
 | `[supply] min_bus_v`, `max_bus_v` | The supply's bus window; a run holds each drive to the stricter of this and its own file's |
 | `[safety] interlocks` | Whether the bench has the hub's E-stop, guard and shaft-lock switches. Each test then checks them before it starts (decision 032) |
 | `[safety] reading_timeout_s` | How old a drive's newest reading, or the cradle's newest sample, may be before the run stops as silent; 0.1 s, the rig plan's heartbeat timeout |
@@ -441,7 +443,7 @@ Kt, Kv, R and L each state their convention, and motorbench converts them to its
 | An instruction ending `then press Continue.`, such as `Hang 2 kg in all on the positive arm, …` or `Unlock the rotor, turn it …` | Do it, then press Continue. STOP still works while the test waits. |
 | `… must be from … to …` or `… must be a whole number.` | Change that setting in the form; each test's table above gives its range. |
 | `… must be at most …, the motor's continuous current.`, `peak current.` or `temperature limit.` | The setting is above what the motor file allows. Lower it; a different motor needs its own motor file (`--motor`). |
-| `2 of 10 rig checks failed:` and each failed check, in red | The run completed, but the rig does not match its files. Fix what each failed check names, then run the check again before any test. |
+| `2 of 11 rig checks failed:` and each failed check, in red | The run completed, but the rig does not match its files. Fix what each failed check names, then run the check again before any test. |
 | `Stopped: STOP pressed` | Start a new run when ready. |
 | `Stopped: window closed` | The window was closed during a run. The run folder keeps what was read. |
 | `Stopped:` and a limit, such as `temperature 100.20 °C is above 100 °C` | Find out why the limit was crossed before running again. `run.json` keeps the reason. A reason that starts with `absorber:` came from the absorber's drive. |
@@ -500,4 +502,4 @@ The decision records in [decisions](decisions) give the full references and the 
 
 ---
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.

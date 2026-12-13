@@ -9,7 +9,8 @@ measure the same thing, and records where each number came from.
 
 Run it from the window, or with ``uv run motorbench-datasheet``.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import argparse
@@ -197,13 +198,25 @@ def with_cradle(run: SavedRun, row: DatasheetRow) -> DatasheetRow:
 
     The calibration's W, relative to the value, and the trials'
     interval are both 95% half-widths, so they add in quadrature
-    (decision 019). A row with no interval keeps none, and a run the
-    cradle wasn't calibrated for keeps its interval.
+    (decision 019). For ``cogging_amplitude_nm``, any non-zero cradle
+    quantization step delta from the rig file also adds its k = 2
+    expanded half-width 2 * delta / (2 sqrt 3) = delta / sqrt(3) in
+    quadrature (GUM Sec. 4.3.7; audit F30). A row with no interval
+    keeps none, and a run the cradle was not calibrated for keeps its
+    interval.
     """
     calibration = cradle_calibration_of(run)
     if not row.from_cradle or row.u95 is None or calibration is None:
         return row
     w = calibration["uncertainty_pct"] / 100.0 * abs(row.value)
+    resolution_nm = float(calibration.get("resolution_nm", 0.0))
+    if (
+        row.key == "cogging_amplitude_nm"
+        and math.isfinite(resolution_nm)
+        and resolution_nm > 0.0
+    ):
+        quantization_u95 = resolution_nm / math.sqrt(3.0)
+        return replace(row, u95=math.hypot(row.u95, w, quantization_u95))
     return replace(row, u95=math.hypot(row.u95, w))
 
 

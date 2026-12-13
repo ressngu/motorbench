@@ -4,7 +4,8 @@ A traced device must pass every call on unchanged, so a run's results
 are the same with the Signals view as without it, and the log must give
 as text what each device was sent and what it returned.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -37,7 +38,11 @@ from motorbench.sim import SimBench
 
 
 def test_every_device_is_a_device_field_of_the_rig() -> None:
-    devices = {f.name for f in fields(Rig)} - {"clock", "configuration"}
+    devices = {f.name for f in fields(Rig)} - {
+        "clock",
+        "configuration",
+        "cradle_resolution_nm",
+    }
     assert [d.key for d in DEVICES] == [
         "drive",
         "absorber",

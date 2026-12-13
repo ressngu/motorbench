@@ -13,7 +13,8 @@ the rig must be set up, which ``run()`` checks before anything moves
 (decision 007), and which of its results go on the datasheet (decision
 009).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 from abc import ABC, abstractmethod
@@ -106,6 +107,9 @@ class Rig:
             (decision 023).
         interlocks: The hub's E-stop, guard and shaft-lock switches,
             if the rig has them (decision 032).
+        cradle_resolution_nm: The cradle indicator's digital
+            quantization step in N·m from the rig file, 0.0 when
+            unquantized (audit F65).
     """
 
     drive: MotorDrive
@@ -118,6 +122,7 @@ class Rig:
     operator: Operator | None = None
     current_probe: CurrentProbe | None = None
     interlocks: Interlocks | None = None
+    cradle_resolution_nm: float = 0.0
 
     def __post_init__(self) -> None:
         """Check that the absorber matches the configuration.

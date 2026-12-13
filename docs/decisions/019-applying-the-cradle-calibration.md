@@ -74,7 +74,7 @@ That leaves four choices: which calibration a run uses, how S corrects a reading
 - (Added 2026-12-08: decision 031 matches a calibration by the rig file's cradle setup, its arm and load cells, instead of the motor (audit F1), and lets it apply only within the rig file's recalibration interval. The classes moved from `calibration.py` to `cradle.py` (audit F23).)
 - `torque_samples.csv` holds the samples as the test read them, corrected. Multiplying each by S of its sign, from `run.json`, gives back the raw readings.
 - `summary.json` keeps the trials' interval alone, as before; only the datasheet adds W. The window's headline is the summary's.
-- Cogging's torques, about 0.05 N·m, lie below the calibrated 1.47 to 7.36 N·m. Their correction assumes the cradle is linear down to zero, and W may not cover its error there.
+- Cogging's torques, about 0.05 N·m, lie below the calibrated 1.47 to 7.36 N·m. Their correction assumes the cradle is linear down to zero, and W may not cover its error there. (Added 2026-12-12: audit F30 added `resolution_nm` to `CradleCalibration`, populated from the rig file's `[cradle] resolution_nm` quantization step δ and defaulting to 0.0 for older runs and the simulator. In `datasheet.with_cradle()`, only this systematic quantization step δ enters `cogging_amplitude_nm` in quadrature as its k = 2 expanded half-width 2 · δ / (2√3) = δ / √3 per JCGM 100:2008 Sec. 4.3.7, propagating automatically into the drag-corrected cogging row. Calibration's fluctuation-based r is excluded because the white noise it measures is already captured in `dominant_ci95_nm`, so including it would double-count noise. On the simulator δ is 0.0, so no simulated cogging interval moves.)
 
 ## References
 
@@ -85,4 +85,4 @@ That leaves four choices: which calibration a run uses, how S corrects a reading
 
 ---
 
-AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude and Gemini 4 Neon in Antigravity; I made the decisions and reviewed the text.

@@ -4,7 +4,8 @@ The analysis is checked against readings made from a known cradle; the
 protocol, on a short run of the simulator with an operator that keeps
 a list of what it was asked; the correction, on known readings.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -236,3 +237,94 @@ def test_only_the_tests_that_measure_with_the_cradle_are_corrected() -> None:
     assert TorqueConstantTest.calibrated_cradle
     assert CoggingTest.calibrated_cradle
     assert not CalibrationTest.calibrated_cradle  # it reads them raw
+
+
+def test_analyze_side_applies_euramet_cg14_and_gum_divisors() -> None:
+    # Audit F65 (decision 018, note of 2026-12-12): EURAMET cg-14 v2.0
+    # Sec. 5.4 Table 2 (b'/sqrt(2), r/(2*sqrt(3)) entered twice,
+    # f_a/sqrt(6)) and GUM Sec. 4.3.7 (f_0/sqrt(3) per DIN 51309 /
+    # Weidinger et al. 2023 Eq. 26, h/(2*sqrt(3))).
+    s1 = Series(
+        zero_nm=0.0,
+        rising_nm=(1.01, 2.00, 3.00, 4.00, 5.00),
+        falling_nm=(1.03, 2.02, 3.02, 4.02),
+        zero_after_nm=0.005,
+        zero_fluctuation_nm=0.001,
+    )
+    s2 = Series(
+        zero_nm=0.005,
+        rising_nm=(1.025, 2.015, 3.015, 4.015, 5.015),
+        falling_nm=(1.045, 2.035, 3.035, 4.035),
+        zero_after_nm=0.010,
+        zero_fluctuation_nm=0.001,
+    )
+    side = Side(1, REFERENCE, (s1, s2))
+    ref_u = 0.0004
+    result = analyze_side(side, reference_rel_u=ref_u)
+    assert result.zero_error_nm == pytest.approx(0.005)
+    assert result.resolution_nm == pytest.approx(0.001)
+    size = [abs(v) for v in result.mean_nm]
+    expected = [
+        2.0
+        * math.sqrt(
+            (b_p / math.sqrt(2.0)) ** 2
+            + 2.0 * (result.resolution_nm / s / (2.0 * math.sqrt(3.0))) ** 2
+            + (result.zero_error_nm / size[-1] / math.sqrt(3.0)) ** 2
+            + (f_a / math.sqrt(6.0)) ** 2
+            + (h / (2.0 * math.sqrt(3.0))) ** 2
+            + ref_u**2
+        )
+        for s, b_p, h, f_a in zip(
+            size,
+            result.repeatability,
+            result.reversibility,
+            result.fit_error,
+            strict=True,
+        )
+    ]
+    assert result.uncertainty == pytest.approx(expected, rel=1e-12)
+
+
+def test_zero_drift_does_not_inflate_resolution_or_double_count_in_w() -> None:
+    # Audit F65: monotonic 0.01 N*m/series drift gives f_0 = 0.01
+    # without inflating resolution r (which comes from unloaded
+    # sub-window fluctuation inside each zero block).
+    s1 = Series(
+        zero_nm=0.0,
+        rising_nm=REFERENCE,
+        falling_nm=REFERENCE[:-1],
+        zero_after_nm=0.01,
+    )
+    s2 = Series(
+        zero_nm=0.01,
+        rising_nm=tuple(m + 0.01 for m in REFERENCE),
+        falling_nm=tuple(m + 0.01 for m in REFERENCE[:-1]),
+        zero_after_nm=0.02,
+    )
+    result = analyze_side(Side(1, REFERENCE, (s1, s2)), reference_rel_u=0.0)
+    assert result.zero_error_nm == pytest.approx(0.01)
+    assert result.resolution_nm == 0.0
+    expected_w = 2.0 * (0.01 / REFERENCE[-1]) / math.sqrt(3.0)
+    assert result.uncertainty == pytest.approx((expected_w,) * 5)
+
+
+def test_quantization_step_floors_calibration_resolution() -> None:
+    # Audit F65 (decision 3.2): the rig file's quantization step floors
+    # resolution_nm even on a noise-free cradle.
+    result = analyze_side(
+        side_of(1.0), reference_rel_u=0.0, quantization_nm=0.002
+    )
+    assert result.resolution_nm == pytest.approx(0.002)
+    expected = [
+        2.0 * math.sqrt(2.0) * (0.002 / m / (2.0 * math.sqrt(3.0)))
+        for m in REFERENCE
+    ]
+    assert result.uncertainty == pytest.approx(expected, rel=1e-12)
+    settings = CalibrationSettings(
+        steps=2, preloads=0, settle_s=1.0, record_s=1.0, top_mass_kg=2.0
+    )
+    bench = SimBench(configuration=Configuration.FREE, seed=1)
+    rig = replace(bench.rig(), cradle_resolution_nm=0.005)
+    test = CalibrationTest(settings)
+    run_result = test.analyze(test.execute(rig, ListSink()))
+    assert test.summary(run_result)["resolution_nm"] == pytest.approx(0.005)

@@ -939,3 +939,27 @@ def test_with_measured_kt_ignores_invalid_values(
     assert with_measured_kt(BOTWHEEL_FILE.values, tmp_path, info) == (
         BOTWHEEL_FILE.values
     )
+
+
+def test_latest_calibration_uses_rig_quantization_step_not_fluctuation(
+    tmp_path: Path,
+) -> None:
+    # Audit F30 (decision 3.6): CradleCalibration.resolution_nm comes
+    # from the rig file's quantization step, not calibration's
+    # fluctuation-based summary["resolution_nm"].
+    rig_info = SimBench().describe()
+    cal_dir = save_calibration(
+        tmp_path, rig_info, minute=1, rig_file=SIMULATED_RIG
+    )
+    summary = read_json(cal_dir / "summary.json")
+    summary["resolution_nm"] = 0.00018
+    (cal_dir / "summary.json").write_text(
+        json.dumps(summary), encoding="utf-8"
+    )
+    sim_cal = latest_calibration(tmp_path, rig_info, SIMULATED_RIG.cradle)
+    assert sim_cal is not None
+    assert sim_cal.resolution_nm == 0.0
+    quantized_cradle = replace(SIMULATED_RIG.cradle, resolution_nm=0.002)
+    hw_cal = latest_calibration(tmp_path, rig_info, quantized_cradle)
+    assert hw_cal is not None
+    assert hw_cal.resolution_nm == pytest.approx(0.002)

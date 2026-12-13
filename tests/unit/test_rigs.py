@@ -132,3 +132,30 @@ def test_a_missing_or_broken_file_is_refused(tmp_path: Path) -> None:
         load_rig(tmp_path / "none.toml")
     with pytest.raises(RigFileError, match="not valid TOML"):
         load_rig(write(tmp_path, "name = "))
+
+
+def test_a_rig_file_accepts_optional_cradle_resolution_and_refuses_bad_values(
+    tmp_path: Path,
+) -> None:
+    # Audit F65 and F30 (decisions 3.2 and 3.6): optional indicator
+    # quantization step in [cradle], defaulting to 0.0 without changing
+    # CradleSetup.identity().
+    assert SIMULATED_RIG.cradle.resolution_nm == 0.0
+    stated = TEXT.replace(
+        "recalibrate_days = 30.0",
+        "recalibrate_days = 30.0\nresolution_nm = 0.002",
+        1,
+    )
+    rig = load_rig(write(tmp_path, stated))
+    assert rig.cradle.resolution_nm == pytest.approx(0.002)
+    assert rig.cradle.identity() == SIMULATED_RIG.cradle.identity()
+    bad_neg = TEXT.replace(
+        "recalibrate_days = 30.0",
+        "recalibrate_days = 30.0\nresolution_nm = -0.001",
+        1,
+    )
+    with pytest.raises(RigFileError, match="resolution_nm"):
+        load_rig(write(tmp_path, bad_neg))
+    for bad in (-0.001, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="quantization"):
+            replace(SIMULATED_RIG.cradle, resolution_nm=bad)

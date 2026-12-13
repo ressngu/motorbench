@@ -36,6 +36,8 @@ class CradleCalibration:
             largest of either side, relative to the reading.
         low_nm: The smallest torque it was calibrated at.
         high_nm: The largest.
+        resolution_nm: The cradle indicator's digital quantization step
+            from the rig file, 0.0 when unquantized (audit F30).
     """
 
     run: str
@@ -44,13 +46,15 @@ class CradleCalibration:
     uncertainty_pct: float
     low_nm: float
     high_nm: float
+    resolution_nm: float = 0.0
 
     def __post_init__(self) -> None:
-        """Check that the sensitivities and uncertainty are valid.
+        """Check sensitivities, uncertainty and resolution.
 
         Raises:
             ValueError: If a sensitivity is not positive and finite, or
-                the expanded uncertainty is negative or non-finite.
+                the expanded uncertainty or resolution is negative or
+                non-finite.
         """
         for sensitivity in (self.sensitivity_pos, self.sensitivity_neg):
             if not (math.isfinite(sensitivity) and sensitivity > 0.0):
@@ -66,6 +70,13 @@ class CradleCalibration:
                 "A cradle calibration's uncertainty must be finite and"
                 f" non-negative, not {self.uncertainty_pct}."
             )
+        if not (
+            math.isfinite(self.resolution_nm) and self.resolution_nm >= 0.0
+        ):
+            raise ValueError(
+                "A cradle calibration's resolution must be finite and"
+                f" non-negative, not {self.resolution_nm}."
+            )
 
     @classmethod
     def from_run(
@@ -73,6 +84,7 @@ class CradleCalibration:
         run: str,
         settings: Mapping[str, Any],
         summary: Mapping[str, float],
+        resolution_nm: float = 0.0,
     ) -> Self:
         """Read it from a calibration's saved settings and summary.
 
@@ -80,6 +92,8 @@ class CradleCalibration:
             run: The run folder's name.
             settings: The ``settings`` of its ``run.json``.
             summary: Its ``summary.json``.
+            resolution_nm: The rig file's cradle quantization step in
+                N·m (audit F30; defaults to 0.0 for older runs).
         """
         top_nm = (
             settings["top_mass_kg"]
@@ -94,6 +108,7 @@ class CradleCalibration:
             uncertainty_pct=summary["uncertainty_pct"],
             low_nm=top_nm / settings["steps"],
             high_nm=top_nm,
+            resolution_nm=resolution_nm,
         )
 
     def correct(self, torque_nm: NDArray[np.float64]) -> NDArray[np.float64]:

@@ -2,11 +2,12 @@
 
 Each check passes on the simulated bench. Each kind of fault the checks
 are for is built here as a device, a clock or a cradle that gets one
-thing wrong, and every one of the 23 checks has a fault of its own: the
+thing wrong, and every one of the 24 checks has a fault of its own: the
 check that should catch it fails, and only that check (audit item
 TST-4).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -32,9 +33,11 @@ from motorbench.interfaces import (
 from motorbench.procedure import Configuration, Rig
 from motorbench.rig_check import (
     Check,
+    DrivenCheckSettings,
     DrivenRigCheck,
     LockedRigCheck,
     RigCheckResult,
+    timing_checks,
 )
 from motorbench.safety import ABSORBER_LIMITS
 from motorbench.sim import DEFAULT_MEASUREMENT, SimBench
@@ -187,6 +190,13 @@ class SlowAbsorber(PassedOnDrive):
         self.inner.set_velocity(0.8 * speed_rad_s)
 
 
+class ZeroTempDrive(PassedOnDrive):
+    """A drive reporting 0 °C, as when CAN Get_Temperature is off."""
+
+    def read_state(self) -> DriveState:
+        return replace(self.inner.read_state(), temp_c=0.0)
+
+
 class OversleepingClock(Clock):
     """A clock whose waits run 20% long, as a busy computer's can."""
 
@@ -267,6 +277,10 @@ TORQUE_PER_AMP = {"torque_per_amp_pos_nm_a", "torque_per_amp_neg_nm_a"}
 LOCKED_FAULTS: dict[str, tuple[Fault, set[str]]] = {
     "a clock whose waits run long": (oversleeping, {"clock_wait_s"}),
     "a drive on another clock": (motor_drive(LateDrive), {"drive_lag_s"}),
+    "a drive with temperature off": (
+        motor_drive(ZeroTempDrive),
+        {"drive_temp_c"},
+    ),
     "a cradle on another clock": (cradle(late), {"cradle_lag_s"}),
     "a cradle at 500 Hz": (cradle(every_second), {"cradle_rate_hz"}),
     "a cradle giving half its block": (
@@ -348,7 +362,7 @@ def test_the_simulated_rig_passes_every_check() -> None:
     locked = LockedRigCheck()
     result = locked.run(locked_rig())
     assert result.failed == ()
-    assert locked.headline(result) == "All 10 rig checks passed"
+    assert locked.headline(result) == "All 11 rig checks passed"
     assert locked.summary(result)["failed"] == 0.0
     assert locked.passed(result)
     driven = DrivenRigCheck()
@@ -364,7 +378,7 @@ def test_a_reversed_cradle_fails_the_torque_sign() -> None:
         "torque_per_amp_neg_nm_a",
     }
     headline = LockedRigCheck().headline(result)
-    assert headline.startswith("2 of 10 rig checks failed: Cradle's torque")
+    assert headline.startswith("2 of 11 rig checks failed: Cradle's torque")
     assert not LockedRigCheck().passed(result)  # the window shows it red
 
 
@@ -421,3 +435,86 @@ def test_each_check_is_plotted_and_summed_up(
     summary = test.summary(result)
     assert summary["rate_hz"] == 1000.0
     assert "Lag" in test.headline(result)
+
+
+class AdvancingDrive(PassedOnDrive):
+    """Advances the clock inside read_state() for read latency."""
+
+    def __init__(
+        self, inner: MotorDrive, clock: Clock, latency_s: float
+    ) -> None:
+        super().__init__(inner)
+        self.clock = clock
+        self.latency_s = latency_s
+
+    def read_state(self) -> DriveState:
+        self.clock.wait(self.latency_s)
+        return self.inner.read_state()
+
+
+class AdvancingEncoder(ShaftEncoder):
+    """Advances the clock inside read_block() for read latency."""
+
+    def __init__(
+        self, inner: ShaftEncoder, clock: Clock, latency_s: float
+    ) -> None:
+        self.inner = inner
+        self.clock = clock
+        self.latency_s = latency_s
+
+    def read_block(self, duration_s: float) -> AngleSeries:
+        self.clock.wait(self.latency_s)
+        return self.inner.read_block(duration_s)
+
+
+class AdvancingProbe(VoltageSensor):
+    """Advances the clock inside read_block() for read latency."""
+
+    def __init__(
+        self, inner: VoltageSensor, clock: Clock, latency_s: float
+    ) -> None:
+        self.inner = inner
+        self.clock = clock
+        self.latency_s = latency_s
+
+    def read_block(self, duration_s: float) -> VoltageSeries:
+        self.clock.wait(self.latency_s)
+        return self.inner.read_block(duration_s)
+
+
+def test_device_read_latency_does_not_produce_negative_lags() -> None:
+    # Audit F66: capture clock.now_s() after each device read so
+    # real read latency never yields negative lag failures.
+    l_rig = locked_rig()
+    slow_locked = replace(
+        l_rig, drive=AdvancingDrive(l_rig.drive, l_rig.clock, 0.002)
+    )
+    assert LockedRigCheck().run(slow_locked).failed == ()
+
+    d_rig = driven_rig()
+    assert d_rig.encoder is not None
+    assert d_rig.voltage is not None
+    slow_driven = replace(
+        d_rig,
+        encoder=AdvancingEncoder(d_rig.encoder, d_rig.clock, 0.002),
+        voltage=AdvancingProbe(d_rig.voltage, d_rig.clock, 0.005),
+    )
+    assert DrivenRigCheck().run(slow_driven).failed == ()
+
+
+def test_block_span_allows_five_percent_upper_slack() -> None:
+    # Audit F66: 1,001 samples at 999.9 Hz span 1.0001 s for a 1.0 s
+    # request and must pass within 0.95 to 1.05 s, while 1.06 s fails.
+    t_s = np.arange(1001, dtype=np.float64) / 999.9
+    checks = timing_checks("Cradle", "cradle", t_s, 1.0, float(t_s[-1]))
+    assert all(c.passed for c in checks)
+    too_long = np.linspace(0.0, 1.06, 1061)
+    bad = timing_checks("Cradle", "cradle", too_long, 1.0, float(too_long[-1]))
+    assert {c.key for c in bad if not c.passed} == {"cradle_span_s"}
+
+
+def test_driven_check_enforces_configured_min_voltage_rate_hz() -> None:
+    # Audit F86 (decision 025, note of 2026-12-12): hardware runs
+    # enforce F3's 4 kHz voltage rate via min_voltage_rate_hz=3600.
+    test = DrivenRigCheck(DrivenCheckSettings(min_voltage_rate_hz=3600.0))
+    assert failed_keys(test.run(driven_rig())) == {"voltage_rate_hz"}
