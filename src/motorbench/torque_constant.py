@@ -309,10 +309,10 @@ class TorqueConstantTest(
         The shaft must already be locked to the torque sensor. Between
         angles the drive is turned off while the operator moves the
         lock, by the spacing from where the first angle held, and is
-        asked again if the drive then reads the rotor more than half a
-        spacing away. Each angle starts with a tare at no current
-        (decision 027). Each trial reads its whole 9 s, emits it, and
-        averages the middle 7 s, picked out by timestamp.
+        asked again if the drive then reads the rotor more than a third
+        of a spacing away (audit F52). Each angle starts with a tare at
+        no current (decision 027). Each trial reads its whole 9 s, emits
+        it, and averages the middle 7 s, picked out by timestamp.
 
         Raises:
             ValueError: If the rig has no operator (see check_rig).
@@ -330,12 +330,14 @@ class TorqueConstantTest(
                 first_deg = trials[0].electrical_deg / s.pole_pairs
                 held_deg = trials[-1].electrical_deg / s.pole_pairs
                 target_deg = first_deg + (angle - 1) * s.spacing_deg
-                # Ask again until the rotor is within half a spacing of
-                # the angle and the shaft lock is in, so no angle's
+                # Ask again until the rotor is within a third of a
+                # spacing of the target angle (keeping consecutive lock
+                # angles separated by at least a third of a spacing,
+                # audit F52) and the shaft lock is in, so no angle's
                 # trials are wasted on an unlocked or adjacent rotor
                 # (decisions 027 and 032; audit F81). STOP ends the
                 # asking.
-                while abs(held_deg - target_deg) > s.spacing_deg / 2.0 or (
+                while abs(held_deg - target_deg) > s.spacing_deg / 3.0 or (
                     rig.interlocks is not None
                     and not rig.interlocks.read().shaft_locked
                 ):
@@ -565,6 +567,11 @@ def without_ripple(
     design = np.column_stack(
         [np.ones_like(six_e), np.cos(six_e), np.sin(six_e)]
     )
+    if np.linalg.matrix_rank(design) < 3 or np.linalg.cond(design) > 1e3:
+        raise ValueError(
+            "The lock angles are too close modulo 60° electrical to"
+            " separate Kt from the 6th-harmonic ripple."
+        )
     weights = np.linalg.pinv(design)
     kt, a, b = (float(x) for x in weights @ kts)
     gradient = 6.0 * (b * np.cos(six_e) - a * np.sin(six_e))  # per radian
@@ -580,6 +587,8 @@ def without_ripple(
         return combined_u95(terms)
 
     amplitude = math.hypot(a, b)
+    if amplitude <= 1e-12 * abs(kt):
+        return kt, u95(weights[0]), 0.0, math.nan
     amplitude_weights = (a * weights[1] + b * weights[2]) / amplitude
     return (
         kt,

@@ -471,7 +471,7 @@ The absorber is coupled, the motor's drive is off and the cradle is calibrated. 
 
 ### Simulated result
 
-The amplitude at order 270 is 0.024782 ± 0.000057 N·m as read and 0.025001 ± 0.000057 N·m after the drag correction, against 0.025 N·m in the simulator. The peak-to-peak cogging is 0.0513 N·m.
+The amplitude at order 270 is 0.024769 ± 0.000062 N·m as read and 0.024987 ± 0.000063 N·m after the drag correction, against 0.025 N·m in the simulator. The peak-to-peak cogging is 0.0514 N·m.
 
 ![Cogging torque, simulated run](guide_figures/cogging.png)
 
@@ -627,7 +627,7 @@ The absorber is coupled, both drives are on and the cradle is calibrated. The pr
 
 ### Simulated result
 
-The peak efficiency is 84.7% at 221 rpm and 1.68 N·m on a 36 V bus, and the nominal speed is 180.3 rpm at 4.65 N·m. [Hsieh et al. (2023)](https://doi.org/10.3390/act12080318), Figs. 4 and 5, show measured efficiency maps of an exterior-rotor motor and of its drive at 24 V and 36 V, which offer a comparison for the rig's results.
+The peak efficiency is 84.7% at 221 rpm and 1.68 N·m on a 36 V bus, and the nominal speed is 180.4 rpm at 4.65 N·m. [Hsieh et al. (2023)](https://doi.org/10.3390/act12080318), Figs. 4 and 5, show measured efficiency maps of an exterior-rotor motor and of its drive at 24 V and 36 V, which offer a comparison for the rig's results.
 
 ![Efficiency map and envelope, simulated run](guide_figures/efficiency_map.png)
 

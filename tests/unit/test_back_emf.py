@@ -1,6 +1,7 @@
 """Unit tests for the back-EMF test's settings, estimator, plan and fit.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -30,9 +31,10 @@ from motorbench.interfaces import (
     TorqueSensor,
     VoltageSeries,
 )
+from motorbench.motors import BOTWHEEL as BOTWHEEL_MOTOR
 from motorbench.params import ParamField
 from motorbench.procedure import Rig
-from motorbench.safety import ABSORBER_LIMITS
+from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.sim import SimClock
 
 POLE_PAIRS = 15
@@ -294,3 +296,34 @@ def test_execute_needs_the_absorber_and_the_voltage() -> None:
     )
     with pytest.raises(ValueError, match="absorber and the voltage"):
         BackEmfTest().execute(rig, NULL_SINK)
+
+
+def test_motor_specific_speed_cap_protects_higher_kt_motor() -> None:
+    # Audit F55 (decision 3.11 Option 1): BackEmfTest bounds speeds so
+    # ke_ll * w <= 0.8 * min_bus_v, refuses unsafe speeds in
+    # check_limits(), and never raises a slower absorber's speed limit.
+    motor = replace(
+        BOTWHEEL_MOTOR.values,
+        ke_v_s_rad=1.732,
+        phase_resistance_ohm=0.15,
+        continuous_current_a=5.0,
+        peak_current_a=15.0,
+    )
+    cap_rad_s = 0.8 * BOTWHEEL_LIMITS.min_bus_v / motor.ke_v_s_rad
+    scaled = BackEmfTest.for_motor(motor)
+    assert max(scaled.speeds_rad_s) <= cap_rad_s
+    BackEmfTest(scaled).check_limits(BOTWHEEL_LIMITS, motor)
+
+    # BotWheel's 200 rpm default hits 36.3 V > 32 V on this motor.
+    with pytest.raises(ValueError, match="back-EMF"):
+        BackEmfTest().check_limits(BOTWHEEL_LIMITS, motor)
+
+    absorber = BackEmfTest(scaled).absorber_safety_limits(
+        ABSORBER_LIMITS, motor
+    )
+    assert absorber.max_speed_rad_s == pytest.approx(cap_rad_s)
+    assert absorber.max_speed_rad_s < SPEED_CAP_RAD_S
+    # A slower absorber's own limit is never raised.
+    slow_absorber = replace(ABSORBER_LIMITS, max_speed_rad_s=10.0)
+    capped_slow = BackEmfTest().absorber_safety_limits(slow_absorber)
+    assert capped_slow.max_speed_rad_s == 10.0

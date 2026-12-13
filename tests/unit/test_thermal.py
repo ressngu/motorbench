@@ -3,15 +3,18 @@
 The model is checked against its steady state and a step-by-step
 integration; the fit, against readings made from a known model.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
+import math
 import re
 from dataclasses import asdict
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy import linalg
 
 from motorbench.events import DriveStates, ListSink, Progress, TrialRow
 from motorbench.safety import BOTWHEEL_LIMITS
@@ -283,3 +286,85 @@ def test_its_datasheet_lines_and_headline() -> None:
         r" time constants 4\d s and 3\d\.\d min",
         ThermalTest().headline(result),
     )
+
+
+def test_winding_c_is_accurate_at_the_thermal_runaway_singularity() -> None:
+    # Audit F70: at the thermal runaway threshold det(A) == 0, inverting
+    # A suffers catastrophic cancellation to 0 °C; compare against the
+    # exact augmented 3x3 matrix exponential.
+    r_sum = BOTWHEEL_MODEL.r_wh_k_w + BOTWHEEL_MODEL.r_ha_k_w
+    i_run = math.sqrt(
+        1.0
+        / (1.5 * BOTWHEEL_MODEL.resistance_ohm * COPPER_COEFF_PER_K * r_sum)
+    )
+    a, b = BOTWHEEL_MODEL.system(i_run)
+    augmented = np.zeros((3, 3))
+    augmented[:2, :2] = a
+    augmented[:2, 2] = b
+    x0 = np.array([BOTWHEEL_MODEL.air_c, BOTWHEEL_MODEL.air_c, 1.0])
+    truth_c = float((linalg.expm(augmented * 20.0) @ x0)[0])
+
+    for current_a in (i_run, i_run + 1e-15, i_run + 1e-12):
+        computed_c = float(
+            BOTWHEEL_MODEL.winding_c(np.array([20.0]), [(0.0, current_a)])[0]
+        )
+        assert computed_c == pytest.approx(truth_c, abs=1e-6)
+
+
+def test_winding_c_returns_air_temperature_before_zero() -> None:
+    # Audit F70: negative timestamps from read skew must return air_c,
+    # never uninitialized array memory.
+    values = BOTWHEEL_MODEL.winding_c(
+        np.array([-0.05, 0.0, 1.0]), [(0.0, 3.5)]
+    )
+    assert values[0] == pytest.approx(BOTWHEEL_MODEL.air_c)
+    assert values[1] == pytest.approx(BOTWHEEL_MODEL.air_c)
+    assert values[2] > BOTWHEEL_MODEL.air_c
+
+
+def test_fit_thermal_converges_on_high_current_and_fast_heating_motors() -> (
+    None
+):
+    # Audit F70: unconstrained LM raised ZeroDivisionError or
+    # LinAlgError on valid 15 A BotWheel runs and faster-heating
+    # motors; LM-first with bounded TRF fallback converges cleanly.
+    bench = SimBench(seed=1)
+    high_settings = ThermalSettings(
+        current_a=15.0, heat_min=60, cool_min=30, ceiling_c=90.0
+    )
+    high_result = ThermalTest(high_settings).run(bench.rig())
+    assert high_result.continuous_current_a == pytest.approx(4.54, rel=0.05)
+
+    fast_model = ThermalModel(
+        c_w_j_k=20.0,
+        c_h_j_k=150.0,
+        r_wh_k_w=0.6,
+        r_ha_k_w=1.5,
+        air_c=25.0,
+        resistance_ohm=1.5,
+    )
+    for current_a in (5.6, 8.0):
+        rng = np.random.default_rng(1)
+        t_s = np.arange(0.25, 1830.0 + 1e-9, 0.25)
+        steps = [(0.0, 0.0), (30.0, current_a), (90.0, 0.0)]
+        raw_temp = fast_model.winding_c(t_s, steps)
+        # Truncate heating when ceiling is crossed, matching execute().
+        heat_mask = (t_s > 30.0) & (t_s <= 90.0)
+        hot = np.flatnonzero(heat_mask & (raw_temp >= 90.0))
+        off_s = float(t_s[hot[0]]) if hot.size else 90.0
+        steps = [(0.0, 0.0), (30.0, current_a), (off_s, 0.0)]
+        temp_c = fast_model.winding_c(t_s, steps) + rng.normal(
+            0.0, 0.05, t_s.size
+        )
+        iq_a = np.where((t_s > 30.0) & (t_s <= off_s), current_a, 0.0)
+        run = HeatRun(
+            t_s=t_s,
+            current_a=iq_a,
+            temp_c=temp_c,
+            heat_on_s=30.0,
+            heat_off_s=off_s,
+        )
+        result = fit_thermal(run, fast_model.resistance_ohm, 100.0)
+        assert result.continuous_current_a == pytest.approx(
+            fast_model.continuous_current_a(100.0), rel=0.05
+        )

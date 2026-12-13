@@ -10,6 +10,7 @@ and edited by me.
 
 import math
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -17,8 +18,9 @@ import pytest
 from motorbench.driven import rpm
 from motorbench.events import ListSink, Progress, TrialRow
 from motorbench.interfaces import Operator, OperatorStep, ShortPhases
+from motorbench.motors import BOTWHEEL as BOTWHEEL_MOTOR
 from motorbench.procedure import Configuration
-from motorbench.safety import ABSORBER_LIMITS
+from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.shorted_drag import (
     SPEED_CAP_RAD_S,
     DragPoint,
@@ -27,6 +29,7 @@ from motorbench.shorted_drag import (
     ShortedDragTest,
     analyze_drag,
     drag_model,
+    plot_drag,
 )
 from motorbench.sim import SimBench
 
@@ -122,7 +125,7 @@ class Watcher(Operator):
 def test_a_short_run_holds_each_speed_open_then_shorted() -> None:
     settings = ShortedDragSettings(
         low_speed_rpm=20.0,
-        high_speed_rpm=40.0,
+        high_speed_rpm=60.0,
         speed_step_rpm=20.0,
         settle_s=0.2,
         record_s=0.2,
@@ -144,19 +147,23 @@ def test_a_short_run_holds_each_speed_open_then_shorted() -> None:
         (False, -20),
         (False, 40),
         (False, -40),
+        (False, 60),
+        (False, -60),
         (True, 20),
         (True, -20),
         (True, 40),
         (True, -40),
+        (True, 60),
+        (True, -60),
     ]
     rows = [e.values for e in events.events if isinstance(e, TrialRow)]
-    assert len(rows) == 8
+    assert len(rows) == 12
     progress = [e for e in events.events if isinstance(e, Progress)]
-    assert progress[-1].done == progress[-1].total == 8
+    assert progress[-1].done == progress[-1].total == 12
     assert not bench.drive.enabled  # never turned on
     assert not bench.motor.phases_shorted  # and undone
     # Shorted, the cradle reads the braking: more against the motion.
-    open_fwd, shorted_fwd = run.points[0], run.points[4]
+    open_fwd, shorted_fwd = run.points[0], run.points[6]
     assert shorted_fwd.torque_nm < open_fwd.torque_nm - 1.0
 
 
@@ -219,7 +226,7 @@ def test_shorted_drag_refuses_to_restart_with_guard_open() -> None:
     # the absorber.
     settings = ShortedDragSettings(
         low_speed_rpm=20.0,
-        high_speed_rpm=40.0,
+        high_speed_rpm=60.0,
         speed_step_rpm=20.0,
         settle_s=0.2,
         record_s=0.2,
@@ -243,3 +250,99 @@ def test_shorted_drag_refuses_to_restart_with_guard_open() -> None:
         ShortedDragTest(settings).run(rig, ListSink())
     assert enables_after_open_guard == 0
     assert not absorber.enabled
+
+
+@pytest.mark.parametrize("high_rpm", [10.0, 15.0])
+def test_settings_and_analysis_require_at_least_three_speeds(
+    high_rpm: float,
+) -> None:
+    # Audit F54: fitting two parameters with 95% intervals requires at
+    # least three distinct speeds.
+    with pytest.raises(ValueError, match="three"):
+        ShortedDragSettings(
+            low_speed_rpm=10.0, high_speed_rpm=high_rpm, speed_step_rpm=5.0
+        )
+    with pytest.raises(ValueError, match="three"):
+        analyze_drag(ShortedDragRun(points_of([10.0, 15.0]), POLES))
+
+
+def test_upward_curved_drag_falls_back_to_linear_fit_with_finite_intervals(
+    tmp_path: Path,
+) -> None:
+    # Audit F54: upward-curved drag drives tau -> 0 with a singular
+    # Jacobian in the unconstrained fit; fall back to a 1-parameter
+    # linear fit with finite damping/Km intervals and NaN L/R (no Inf).
+    speeds = [float(v) for v in range(5, 61, 5)]
+    points: list[DragPoint] = []
+    for shorted in (False, True):
+        for v_rpm in speeds:
+            for sign in (1.0, -1.0):
+                w = rpm(v_rpm)
+                drag = DAMPING * w + (0.01 if v_rpm == 60.0 else 0.0)
+                torque = -sign * (0.06 + shorted * drag)
+                points.append(
+                    DragPoint(shorted, sign * w, sign * w, torque, 25.0)
+                )
+    result = analyze_drag(ShortedDragRun(tuple(points), POLES))
+    assert math.isfinite(result.damping_ci95_nm_s_rad)
+    assert result.damping_ci95_nm_s_rad > 0.0
+    assert math.isfinite(result.km_ci95_nm_sqrt_w)
+    assert result.km_ci95_nm_sqrt_w > 0.0
+    assert math.isnan(result.time_constant_s)
+    assert math.isnan(result.time_constant_ci95_s)
+    assert math.isnan(result.peak_speed_rad_s)
+    assert math.isnan(result.peak_drag_nm)
+
+    test = ShortedDragTest()
+    summary = test.summary(result)
+    assert all(math.isfinite(v) for v in summary.values())
+    assert "time_constant_ms" not in summary
+    assert "peak_drag_nm" not in summary
+    rows = test.datasheet_rows(summary)
+    assert [row.key for row in rows] == ["shorted_damping_nm_s_rad"]
+    assert "L/R not resolved" in test.headline(result)
+    path = tmp_path / "drag.png"
+    plot_drag(result, path)
+    assert path.stat().st_size > 0
+
+
+def test_motor_specific_speed_cap_protects_higher_kt_or_lower_r_motor() -> (
+    None
+):
+    # Audit F55 (decision 3.11 Option 1): conservative R-only shorted
+    # current bound sqrt(3) * I_cont * R / ke_ll protects non-BotWheel
+    # motors while the motor drive stays off.
+    motor = replace(
+        BOTWHEEL_MOTOR.values,
+        ke_v_s_rad=1.732,
+        phase_resistance_ohm=0.15,
+        continuous_current_a=5.0,
+        peak_current_a=15.0,
+    )
+    cap_rad_s = (
+        math.sqrt(3.0)
+        * motor.continuous_current_a
+        * motor.phase_resistance_ohm
+        / motor.ke_v_s_rad
+    )
+    scaled = ShortedDragTest.for_motor(motor)
+    assert max(scaled.speeds_rad_s()) <= cap_rad_s
+    ShortedDragTest(scaled).check_limits(BOTWHEEL_LIMITS, motor)
+
+    # BotWheel's 60 rpm default would exceed 8x continuous current here.
+    with pytest.raises(ValueError, match="shorted"):
+        ShortedDragTest().check_limits(BOTWHEEL_LIMITS, motor)
+
+    absorber = ShortedDragTest(scaled).absorber_safety_limits(
+        ABSORBER_LIMITS, motor
+    )
+    assert absorber.max_speed_rad_s < SPEED_CAP_RAD_S
+    # BotWheel keeps its exact 7.0 rad/s (67 rpm) absorber cap.
+    botwheel_absorber = ShortedDragTest().absorber_safety_limits(
+        ABSORBER_LIMITS, BOTWHEEL_MOTOR.values
+    )
+    assert botwheel_absorber.max_speed_rad_s == SPEED_CAP_RAD_S
+    # A slower absorber's own speed limit is never raised.
+    slow_absorber = replace(ABSORBER_LIMITS, max_speed_rad_s=4.0)
+    capped_slow = ShortedDragTest().absorber_safety_limits(slow_absorber)
+    assert capped_slow.max_speed_rad_s == 4.0

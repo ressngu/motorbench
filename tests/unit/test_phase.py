@@ -3,18 +3,27 @@
 The correction and the averages are checked against known values; the
 protocol, on a short run of the simulator.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import matplotlib.figure as mpl_figure
+import numpy as np
 import pytest
 
 from motorbench.datasheet import BOTWHEEL_PUBLISHED
 from motorbench.events import DriveStates, ListSink, Progress, TrialRow
+from motorbench.motors import BOTWHEEL as BOTWHEEL_MOTOR
 from motorbench.phase import (
     PhaseSettings,
     PhaseTest,
     PhaseTrial,
     analyze_phase,
+    plot_phase,
 )
 from motorbench.procedure import LOCKED_SPEED_RAD_S, Configuration
 from motorbench.safety import BOTWHEEL_LIMITS
@@ -93,3 +102,50 @@ def test_a_short_run_measures_each_trial_with_the_drive_off() -> None:
     assert temps[0] < temps[-1]  # each measurement warms the winding
     assert not bench.drive.enabled
     assert bench.drive.read_state().iq_a == pytest.approx(0.0, abs=0.05)
+
+
+def test_for_motor_accepts_sub_one_amp_motors() -> None:
+    # Audit F55 (decision 3.11 Option 1): lowering current_a minimum
+    # to 0.1 A allows motors rated below 1 A continuous.
+    small = replace(
+        BOTWHEEL_MOTOR.values, continuous_current_a=0.8, peak_current_a=2.0
+    )
+    settings = PhaseTest.for_motor(small)
+    assert settings.current_a == pytest.approx(0.4)
+
+
+def test_plot_phase_spans_cold_start_temperatures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Audit F56: plot_phase() must span from cold-start temperatures
+    # through 25 °C while keeping [25, 26] °C for default warm trials.
+    spans: list[tuple[float, float]] = []
+
+    class RecordingFigure(mpl_figure.Figure):
+        def savefig(self, *args: Any, **kwargs: Any) -> None:
+            top = self.axes[0]
+            curve = top.get_lines()[0]
+            xdata = np.asarray(curve.get_xdata(), dtype=float)
+            spans.append((float(xdata.min()), float(xdata.max())))
+            super().savefig(*args, **kwargs)
+
+    monkeypatch.setattr("motorbench.phase.Figure", RecordingFigure)
+
+    cold = analyze_phase(
+        tuple(
+            PhaseTrial(0.8 * (1.0 + 0.0039 * (t - 25.0)), 1.7e-3, t)
+            for t in (19.5, 19.65, 19.8, 19.95, 20.1)
+        )
+    )
+    plot_phase(cold, tmp_path / "cold.png")
+    assert spans[-1][0] <= 19.5
+    assert spans[-1][1] >= 25.0
+
+    warm = analyze_phase(
+        tuple(
+            PhaseTrial(0.8 * (1.0 + 0.0039 * (t - 25.0)), 1.7e-3, t)
+            for t in (25.1, 25.3, 25.6)
+        )
+    )
+    plot_phase(warm, tmp_path / "warm.png")
+    assert spans[-1] == pytest.approx((25.0, 26.0))

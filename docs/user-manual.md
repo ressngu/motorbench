@@ -116,7 +116,7 @@ The sections below follow the datasheet's order, the motor's constants first.
 
 The rotor is locked to the torque sensor, and the drive holds currents from −5 A to +5 A in 1 A steps, in random order. The slope of torque against current is the torque constant at that rotor angle, with its 95% interval. Method: Lee et al. (2019), Sec. II-B-1.
 
-The torque constant varies a little with the rotor's angle: the back-EMF's 5th and 7th harmonics make a torque ripple at six times the electrical angle. So the test runs at three lock angles, 20° electrical apart, which is 1.33° of shaft angle for the BotWheel's 15 pole pairs. Between angles the drive turns off and the status bar asks the operator to unlock the rotor, turn it by the angle given, lock it again and press Continue. The turn need not be exact, because the analysis uses the angle the drive measures, which the Angle reading shows once Continue is pressed. If the rotor is more than half a step from the angle, the status bar asks again. A constant plus a cosine and a sine of six times the measured electrical angle are fitted through the three slopes. The constant is Kt, with its interval from the three slopes', and the cosine and sine's amplitude is the torque ripple, as a percentage of Kt. One lock angle reproduces Lee et al.'s protocol. Decision 027. It takes about 25 minutes with the defaults, plus the two steps.
+The torque constant varies a little with the rotor's angle: the back-EMF's 5th and 7th harmonics make a torque ripple at six times the electrical angle. So the test runs at three lock angles, 20° electrical apart, which is 1.33° of shaft angle for the BotWheel's 15 pole pairs. Between angles the drive turns off and the status bar asks the operator to unlock the rotor, turn it by the angle given, lock it again and press Continue. The turn need not be exact, because the analysis uses the angle the drive measures, which the Angle reading shows once Continue is pressed. If the rotor is more than a third of a step from the angle, the status bar asks again. A constant plus a cosine and a sine of six times the measured electrical angle are fitted through the three slopes. The constant is Kt, with its interval from the three slopes', and the cosine and sine's amplitude is the torque ripple, as a percentage of Kt. One lock angle reproduces Lee et al.'s protocol. Decision 027. It takes about 25 minutes with the defaults, plus the two steps.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -135,7 +135,7 @@ The rotor is locked, and the drive measures the motor's phases itself, as ODrive
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
-| Calibration current | 0.5 to 50 A | 2.5 A | The drive's measuring current: half the motor's continuous current, as ODrive advises. A run above the continuous current is refused before it starts. |
+| Calibration current | 0.1 to 50 A | 2.5 A | The drive's measuring current: half the motor's continuous current, as ODrive advises. A run above the continuous current is refused before it starts. |
 | Trials | 2 to 20 | 5 | Number of measurements |
 
 On the rig, set the drive's `resistance_calib_max_voltage` a little above 1.5 × the calibration current × the phase resistance, and below half the bus voltage (ODrive, motor calibration parameters).
@@ -178,7 +178,7 @@ The absorber is coupled to the motor, whose drive stays off, and turns it at eac
 | Rest after each point | 0 to 60 s | 6 s | Time at rest after each shorted point, so the absorber's I²t and the winding recover |
 | Pole pairs | 1 to 50 | 15 | The motor's, to turn speed into electrical speed |
 
-The safety layer cannot measure the shorted current: it flows in the short, not the drive. The test caps the absorber at 67 rpm instead. If the test stops while the phases are shorted, separate them and connect the drive again before the next test.
+The safety layer cannot measure the shorted current: it flows in the short, not the drive. The test caps the absorber's speed from the motor's continuous current, phase resistance and back-EMF constant instead (67 rpm for the BotWheel). If the test stops while the phases are shorted, separate them and connect the drive again before the next test.
 
 ### Thermal model
 

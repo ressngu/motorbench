@@ -5,6 +5,7 @@ and edited by me.
 """
 
 import math
+import warnings
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
@@ -452,3 +453,76 @@ def test_relock_reasks_until_the_shaft_lock_is_in() -> None:
     assert not operator.enabled_while_unlocked
     assert len(operator.asked) == 3  # angle 2 asked twice, angle 3 once
     assert len(result.angles) == 3
+
+
+class OvershootsRelockOnce(Operator):
+    """Overshoots angle 2 by 0.45 spacings once, then locks cleanly."""
+
+    def __init__(self, bench: SimBench, spacing_deg: float) -> None:
+        self.asked: list[RelockRotor] = []
+        self._bench = bench
+        self._spacing_deg = spacing_deg
+        self._operator = bench.rig().operator
+
+    def carry_out(self, step: OperatorStep) -> None:
+        assert isinstance(step, RelockRotor)
+        self.asked.append(step)
+        assert self._operator is not None
+        if len(self.asked) == 1:
+            # 0.45 spacings past target: inside the old 0.5 limit,
+            # outside the tightened 1/3 limit (audit F52).
+            bad = RelockRotor(
+                step.turn_deg + 0.45 * self._spacing_deg,
+                step.angle_deg + 0.45 * self._spacing_deg,
+            )
+            self._operator.carry_out(bad)
+            return
+        self._operator.carry_out(step)
+
+
+def test_relock_reasks_when_rotor_is_past_a_third_of_the_spacing() -> None:
+    # Audit F52: tightening the relock window from spacing/2 to
+    # spacing/3 keeps adjacent lock angles at least spacing/3 apart.
+    bench = SimBench(seed=1)
+    operator = OvershootsRelockOnce(bench, QUICK.spacing_deg)
+    rig = replace(bench.rig(), operator=operator)
+    result = TorqueConstantTest(QUICK).run(rig, NULL_SINK)
+    assert len(operator.asked) == 3  # angle 2 asked twice, angle 3 once
+    assert len(result.angles) == 3
+
+
+@pytest.mark.parametrize(
+    "angles_deg",
+    [(0.0, 30.0, 30.0), (0.0, 20.0, 20.0), (0.0, 20.0, 20.001)],
+)
+def test_without_ripple_rejects_duplicate_or_collinear_lock_angles(
+    angles_deg: tuple[float, float, float],
+) -> None:
+    # Audit F52: collinear or near-duplicate lock angles make the 6th
+    # harmonic design matrix singular or ill-conditioned.
+    fits = [
+        fit(n, angle, 0.95, 0.001)
+        for n, angle in enumerate(angles_deg, start=1)
+    ]
+    with pytest.raises(ValueError, match="lock angles"):
+        without_ripple(fits, angle_u_deg=0.4871)
+
+
+@pytest.mark.parametrize("angles_deg", [(0.0, 15.0, 30.0), (0.0, 20.0, 40.0)])
+def test_without_ripple_guards_zero_ripple_without_runtime_warning(
+    angles_deg: tuple[float, float, float],
+) -> None:
+    # Audit F52: equal slopes yield zero (or ~1e-16 residual) ripple
+    # amplitude; return 0.0% with NaN CI95 and no RuntimeWarning.
+    fits = [
+        fit(n, angle, 0.95, 0.001)
+        for n, angle in enumerate(angles_deg, start=1)
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        kt, kt_ci, ripple_pct, ripple_ci95_pct = without_ripple(fits, 0.4871)
+    assert kt == pytest.approx(0.95)
+    assert math.isfinite(kt_ci)
+    assert kt_ci > 0.0
+    assert ripple_pct == 0.0
+    assert math.isnan(ripple_ci95_pct)
