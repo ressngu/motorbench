@@ -388,18 +388,14 @@ INFORMAL = re.compile(
 QUOTED = re.compile(r'"[^"\n]*"|`[^`\n]*`|https?://\S+|\]\([^)]*\)')
 """Quotations, code and addresses, which keep their own words."""
 
-FORMAL_RECORDS = range(1, 23)
-"""The decision records made formal so far (audit F48: 001 to 022)."""
-
 
 def test_the_decision_records_keep_a_formal_register() -> None:
-    # Audit F48, Option A: a record's wording is made formal under a
-    # dated note, with its quotations, code and published titles, which
-    # sit in its References, left as they are (decision 034).
+    # Audit F48, Option A: every record's wording is formal, the older
+    # ones made so under a dated note, with their quotations, code and
+    # published titles, which sit in the References, left as they are
+    # (decision 034). A new record is held to it too.
     found = []
     for path in sorted((ROOT / "docs" / "decisions").glob("0*.md")):
-        if int(path.name[:3]) not in FORMAL_RECORDS:
-            continue
         text = path.read_text(encoding="utf-8").split("\n## References")[0]
         for number, line in enumerate(text.splitlines(), start=1):
             for match in INFORMAL.findall(QUOTED.sub("", line)):

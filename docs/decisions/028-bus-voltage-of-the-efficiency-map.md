@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-07
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -9,7 +10,7 @@ The rig plan's C1 and C2 map the motor's efficiency and its torque–speed envel
 
 The bus voltage matters to the map. Above the speed where the drive runs out of voltage, the envelope is set by the bus: the drive holds a current only while the voltage it needs stays within what the bus gives (decision 016). The drive's own losses change with the bus too. A map is therefore a map at one bus voltage.
 
-The bus window in the motor file isn't the motor's property. Decision 006 set it from the supply and the brake resistor: 36 V nominal, the resistor starting at 38 V, and a 4 V margin on each side. If the rig runs from a 48 V supply, as decision 006 noted, the window moves to about 44 to 49 V.
+The bus window in the motor file is not the motor's property. Decision 006 set it from the supply and the brake resistor: 36 V nominal, the resistor starting at 38 V, and a 4 V margin on each side. If the rig runs from a 48 V supply, as decision 006 noted, the window moves to about 44 to 49 V.
 
 The studies the tests follow each map at one stated voltage: Lee et al. (2019) tested at 36 V, and Hsieh et al. (2023) at 22 V.
 

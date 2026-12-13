@@ -18,7 +18,6 @@ Updated 2026-12-12. `docs/audit.md` is the authority; update this file when a pu
 
 | ID | Sev. / pri. | What is left |
 | --- | --- | --- |
-| F48 | S4 / P2 | The decision records' register: 33 of 34 contain contractions. The `decision-register-audit` skill covers it |
 | F25 | S3 / P1 | No anti-aliasing before the hub's 1 kHz load-cell samples; a hardware choice |
 | F27 | S3 / P1 | The Angle reading does not follow the rotor while a test waits for the operator to relock it |
 | F30 | S3 / P1 | The cogging interval scales the cradle's sensitivity, where its resolution in N·m is what matters |
