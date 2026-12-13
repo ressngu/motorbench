@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-06
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -24,9 +25,9 @@ The rig's limits:
 
 | Option | For | Against |
 | --- | --- | --- |
-| LR-1, the steps | One command each, so CAN is fast enough; the rise gives a first-order loop's bandwidth | No frequency response, so a loop that isn't first-order shows only as overshoot |
+| LR-1, the steps | One command each, so CAN is fast enough; the rise gives a first-order loop's bandwidth | No frequency response, so a loop that is not first-order shows only as overshoot |
 | LR-2, the sweep | The loop's whole frequency response | 1500 Hz needs a reference updated at 3 kHz or more; CAN commands at 1 kHz make a staircase that stops at 500 Hz |
-| Both | Torres et al.'s full set | LR-2 can't run on the S1 as it is |
+| Both | Torres et al.'s full set | LR-2 cannot run on the S1 as it is |
 
 ### How the current is read
 
@@ -69,9 +70,9 @@ The rig's limits:
 
 | Test | Why |
 | --- | --- |
-| A first-order step rises in τ ln 9, settles within 2% after τ ln 50 and doesn't overshoot; its bandwidth is 1/(2πτ); its torque per amp is the cradle's | The measures, against closed forms |
+| A first-order step rises in τ ln 9, settles within 2% after τ ln 50 and does not overshoot; its bandwidth is 1/(2πτ); its torque per amp is the cradle's | The measures, against closed forms |
 | A second-order step with ζ = 0.6 overshoots by exp(−πζ/√(1−ζ²)) within 2% | Overshoot that is there is found |
-| Noise of 0.4% of the step is no overshoot | Noise that isn't overshoot isn't counted |
+| Noise of 0.4% of the step is no overshoot | Noise that is not overshoot is not counted |
 | A phase carrying 20% of the current stops the test; one carrying −50% is fine | The probe's share |
 | The levels follow the settings; the summary takes the bandwidth from the smallest step; its datasheet lines | The settings and results |
 | A short run steps each level in each trial and keeps the probe's samples | The protocol |
@@ -90,7 +91,7 @@ The rig's limits:
   - No step overshoots.
   - The torque per amp is 0.9508 N·m/A.
   - The run takes 35 s at 1×.
-- On the rig, the rise should lengthen with the level. A 15 A step in 2.2 ms needs L di/dt of about 25 V at first, more than the 16 V the drive can apply. The simulated drive leaves L di/dt out of its voltage limit (decision 016), so it can't show this. The intermediate steps will.
+- On the rig, the rise should lengthen with the level. A 15 A step in 2.2 ms needs L di/dt of about 25 V at first, more than the 16 V the drive can apply. The simulated drive leaves L di/dt out of its voltage limit (decision 016), so it cannot show this. The intermediate steps will.
 - Each 15 A step uses 50 A²s of the motor's 600 A²s I²t budget, and the 2 s rests at zero give it back.
 - The AD3 must timestamp the probe's samples on the run's clock, as the hub does the cradle's, and sample at 20 kHz or more.
 

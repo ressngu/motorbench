@@ -2,10 +2,11 @@
 
 - Status: Accepted
 - Date: 2026-12-07
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
-The torque-constant test follows Lee et al. (2019, Sec. II-B-1): the rotor is locked, and the drive holds currents from −5 to 5 A in 1 A steps, 9 s each, five trials at each, with the first and last second left out. Lee et al. lock the rotor at one position and don't say which, and they don't discuss torque ripple or how the torque constant varies with rotor position. The rig plan's B2 asks for more: three lock angles, from −10 to 10 A in 2 A steps (audit finding F15).
+The torque-constant test follows Lee et al. (2019, Sec. II-B-1): the rotor is locked, and the drive holds currents from −5 to 5 A in 1 A steps, 9 s each, five trials at each, with the first and last second left out. Lee et al. lock the rotor at one position and do not say which, and they do not discuss torque ripple or how the torque constant varies with rotor position. The rig plan's B2 asks for more: three lock angles, from −10 to 10 A in 2 A steps (audit finding F15).
 
 The rotor's angle matters. With sinusoidal phase currents, as a field-oriented drive makes, any 5th and 7th harmonic in the phase back-EMF turns into torque ripple at six times the electrical angle. Summing e·i over the three phases gives, per unit of the fundamental,
 
@@ -21,7 +22,7 @@ The current range matters too. Above the continuous current, a motor's torque co
 
 | Option | For | Against |
 | --- | --- | --- |
-| One angle, as Lee et al. | The source protocol as published; quickest | Off by the torque ripple at that angle, which isn't known |
+| One angle, as Lee et al. | The source protocol as published; quickest | Off by the torque ripple at that angle, which is not known |
 | Three angles, a third of the ripple's period apart (20° electrical) | Averaging cancels the 6th and the 12th harmonics, since cos(x), cos(x + 120°) and cos(x + 240°) sum to zero; three angles also measure the ripple | Three times as long; the operator relocks the rotor twice |
 | A full turn in small steps, as a static torque-against-angle test | Measures every harmonic | Dozens of relockings; a cogging-style test does this better with the rotor turning (decision 008) |
 
@@ -29,7 +30,7 @@ The current range matters too. Above the continuous current, a motor's torque co
 
 | Option | For | Against |
 | --- | --- | --- |
-| −5 to 5 A, Lee et al.'s range, within the continuous current | The source protocol; within the I²t limit at 9 s per level | Doesn't show saturation |
+| −5 to 5 A, Lee et al.'s range, within the continuous current | The source protocol; within the I²t limit at 9 s per level | Does not show saturation |
 | −10 to 10 A in 2 A steps, the rig plan's | Reaches into saturation | 9 s at 10 A trips the I²t limit; shorter holds give the cradle less time to settle |
 | Lee et al.'s range for Kt, and the current-loop step's 5, 10 and 15 A levels for Kt at high current | Kt stays the source's linear constant; the step test already holds 15 A for 0.25 s within I²t (decision 023), and the cradle reads its torque | Saturation is read at one angle; the ratio to its 5 A level cancels the angle's ripple |
 
@@ -50,13 +51,13 @@ The current range matters too. Above the continuous current, a motor's torque co
 - The software-in-the-loop test shows the bias: on the simulator, one angle reads off by the ripple at that angle, and the three-angle Kt₀ comes back within its interval.
 
 - (Added 2026-12-07: as built in v0.19.0.)
-  - **The harmonics' signs.** E₅ and E₇ are the signed fractions in the simulator's line-to-line back-EMF, sin θ + E₅ sin 5θ + E₇ sin 7θ, not magnitudes. Another phase between the harmonics shifts the ripple's phase, which the fit doesn't need.
-  - **The relock.** The drive turns off, and the status bar gives the turn and the angle it reaches on the window's new Angle reading, each angle the spacing on from where the first locked. The analysis uses the angle the drive measures during each angle's trials, so the turn needn't be exact. The test reads the angle once the operator presses Continue, and asks again if the rotor is more than half a spacing from it, so no angle's 8 minutes go to a lock too near another. Each angle starts with its own tare. The test always declares an operator, so a one-angle run asks for one too.
+  - **The harmonics' signs.** E₅ and E₇ are the signed fractions in the simulator's line-to-line back-EMF, sin θ + E₅ sin 5θ + E₇ sin 7θ, not magnitudes. Another phase between the harmonics shifts the ripple's phase, which the fit does not need.
+  - **The relock.** The drive turns off, and the status bar gives the turn and the angle it reaches on the window's new Angle reading, each angle the spacing on from where the first locked. The analysis uses the angle the drive measures during each angle's trials, so the turn need not be exact. The test reads the angle once the operator presses Continue, and asks again if the rotor is more than half a spacing from it, so no angle's 8 minutes go to a lock too near another. Each angle starts with its own tare. The test always declares an operator, so a one-angle run asks for one too.
   - **The angles' uncertainty.** The drive reads its angle in whole counts, 0.1125° of shaft angle on the simulated BotWheel, so each electrical angle is uncertain within 15 × 0.1125° / 2 either way. An error in an angle acts on the fit as an error in its slope of Kt(θ)'s gradient there times the error. That Type B term goes into Kt₀'s interval with each slope's own, and the coverage factor comes from the effective degrees of freedom (GUM, Sec. G.4.1). It is the larger part: on the simulator, Kt₀ = 0.95109 ± 0.00080 N·m/A, where the slopes alone give ±0.00012. A Monte Carlo gives ±0.00078. A new setting holds the resolution.
   - **The ripple's interval** comes from the same weights, to first order. On the simulator the ripple reads 2.021 ± 0.086% against the 2% the simulator applies; a Monte Carlo gives ±0.082%.
   - **One angle.** On the simulator, locked at 0, Kt reads 0.93190 ± 0.00025 N·m/A, 2.0% low and far outside its interval. The current step's torque per amp, the cradle resonance's gain and the locked rig check's torque per amp move by the same −2.0%. Their datasheet rows now say "at one rotor angle".
   - **The simulator.** The ripple factor multiplies the q-axis current's torque, the drive's and the shorted phases'. The shorted phases' d-axis current meets the harmonics too, in a ripple that averages to zero over a turn; it is left out. The tests whose motor turns while carrying current move by 0.8% or less: the lowest dynamic stiffness 0.8%, the shorted drag's L/R 0.2%, the loop tests' bandwidths 0.3% or less. The disturbance test's linear model leaves the ripple out, as it leaves out cogging and Coulomb friction.
-  - **On the rig.** The window shows the last reading the test took, so while the test waits for the relock, the Angle reading doesn't follow the rotor; it shows where the rotor locked once Continue is pressed (audit F27).
+  - **On the rig.** The window shows the last reading the test took, so while the test waits for the relock, the Angle reading does not follow the rotor; it shows where the rotor locked once Continue is pressed (audit F27).
 - (Added 2026-12-10: what the fit shows, after the review of v0.32.0.)
   - **The fit is exact.** Three slopes determine Kt₀, a and b with nothing left over, so they cannot test the sixth harmonic's form. The form rests on the back-EMF's harmonics, as the Context derives it, not on the three values. At angles exactly 20° electrical apart, Kt₀ is the plain mean of the three slopes. The fit changes their weights only where the measured angles miss that spacing, as the drive's whole counts and a relock by hand make them. On the simulator the angles are 20.25° apart, twelve counts, and the weights are 0.328, 0.343 and 0.328. Kt₀ is 0.95109 N·m/A and the plain mean 0.95095 N·m/A, both within the interval of ±0.00080 N·m/A around the 0.951 applied. On the rig, a relock several counts off would leave the plain mean biased by part of the ripple, and the weights remove that part.
   - **The 12th harmonic.** It cancels from Kt₀, as the Options say, but at three angles a third of the 6th's period apart it cannot be told from the 6th, so a 12th harmonic would change a and b and the ripple reported. The simulator has none. Four to six lock angles, which the setting allows, leave residuals that would show any harmonic other than the 6th.

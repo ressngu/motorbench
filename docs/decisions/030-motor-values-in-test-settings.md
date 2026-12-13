@@ -2,14 +2,15 @@
 
 - Status: Accepted
 - Date: 2026-12-08
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
 Decision 024 moved the BotWheel's published values and safety limits into a motor file, and left every test's settings at the BotWheel's values: "for another motor, the operator sets them in the form". The audit found three ways that goes wrong:
 
-- **A hidden setting (F2).** The back-EMF test's pole pairs, 15, isn't in the form, so another motor's electrical frequency, and with it the fundamental, Kt and THD, would be computed with the BotWheel's.
+- **A hidden setting (F2).** The back-EMF test's pole pairs, 15, is not in the form, so another motor's electrical frequency, and with it the fundamental, Kt and THD, would be computed with the BotWheel's.
 - **Conventions in free text (F7).** The file states Kt "phase amplitude" and Kv "line-to-line amplitude" as notes. A maker who publishes Kt per rms amp, or R line to line, would be compared with a value √2 or 2 times off, and nothing would say so. The file also has no entry for the drive encoder's counts, a gear ratio or the thermistor.
-- **A Kt nobody checks (F29).** The inertia and friction test turns current into torque with a Kt setting, the published 0.951 N·m/A by default. J, both frictions, BWPI and the cogging's drag correction all scale with it, and the datasheet doesn't name it.
+- **A Kt nobody checks (F29).** The inertia and friction test turns current into torque with a Kt setting, the published 0.951 N·m/A by default. J, both frictions, BWPI and the cogging's drag correction all scale with it, and the datasheet does not name it.
 
 The form's limits also carry the BotWheel: the phase and thermal currents stop at 5 A and the current step at 15 A, its ratings. For a larger motor they are too low; for a smaller one they protect nothing.
 
@@ -62,7 +63,7 @@ The form's limits also carry the BotWheel: the phase and thermal currents stop a
 
 ## Consequences
 
-- No simulated result changes: every run folder at the defaults is byte-identical, and the datasheet gains one sentence, on the inertia run's Kt: 0.951 N·m/A, 0.0099% from the measured 0.95109 ± 0.00080. The driven rig check's expected back-EMF constant was 1.0977 V·s/rad, rounded wrongly from 60 / (2π × 8.7) = 1.09762; it is now 1.0976, and the check's result doesn't move.
+- No simulated result changes: every run folder at the defaults is byte-identical, and the datasheet gains one sentence, on the inertia run's Kt: 0.951 N·m/A, 0.0099% from the measured 0.95109 ± 0.00080. The driven rig check's expected back-EMF constant was 1.0977 V·s/rad, rounded wrongly from 60 / (2π × 8.7) = 1.09762; it is now 1.0976, and the check's result does not move.
 - The BotWheel's file gains its conventions and a `[motor]` table, from ODrive's table: "Hall Sensors + 3200CPR Incremental Encoder" and "NTC 20k 3950".
 - A motor file written for decision 024 must add its conventions and `[motor]` table; the loader says which entry is missing.
 - The form no longer refuses 6 A in the phase or thermal test for the BotWheel; the run is refused instead, before anything moves, with the motor's limit named.

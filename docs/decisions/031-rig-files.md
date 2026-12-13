@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-08
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -20,7 +21,7 @@ Decision 019's classes for the calibration also lived in the calibration test's 
 | --- | --- | --- |
 | Settings in the window for the arm, cells and supply | Nothing new to load | Typed before each session; one forgotten, and a calibration or the overload limit is wrong |
 | A rig file, read at start-up like the motor file, and named with its hash in every run | One place, kept with the rig; a change of arm is a change to the file, which the next run records | One more file to keep true |
-| Read the setup from the hub, such as an arm-position switch | Can't be forgotten | Hardware the rig doesn't have |
+| Read the setup from the hub, such as an arm-position switch | Cannot be forgotten | Hardware the rig does not have |
 
 ## Decision
 
@@ -37,7 +38,7 @@ Decision 019's classes for the calibration also lived in the calibration test's 
 - A calibration made before this version records no rig file, so it applies only to runs without one; in the window, calibrate once again.
 - On the rig, the current step's top step needs the 150 mm arm or a lower top current; on the 50 mm arm the guard stops it at its first block above 9 N·m.
 - The cogging test wants the smaller load-cell pair (decision 008); its rig file names that pair, and its calibration is then that pair's (F30).
-- What the rig file doesn't hold yet: the voltage probe's ratio and the shaft encoder's counts, which come with the adapters (RIG-3), and the interlocks (SAF-3). (Added 2026-12-08: decision 032 adds a `[safety]` table, with the interlocks and how old a reading may be.)
+- What the rig file does not hold yet: the voltage probe's ratio and the shaft encoder's counts, which come with the adapters (RIG-3), and the interlocks (SAF-3). (Added 2026-12-08: decision 032 adds a `[safety]` table, with the interlocks and how old a reading may be.)
 
 ## References
 

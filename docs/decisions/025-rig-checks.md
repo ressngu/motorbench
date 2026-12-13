@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-07
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -18,7 +19,7 @@ Lecture 17 places hardware-in-the-loop tests above software-in-the-loop ones: th
 | Option | For | Against |
 | --- | --- | --- |
 | Run the torque-constant and back-EMF tests and look at the results | Nothing new | Minutes each; a wrong sign or ratio shows as a wrong number, not a named cause |
-| A checklist in the manual | Nothing to code | Can't measure timestamps or sample rates; easy to skip |
+| A checklist in the manual | Nothing to code | Cannot measure timestamps or sample rates; easy to skip |
 | Rig checks: short tests that measure each assumption and name what fails | Seconds each; the message says which device and what it gave; the run folder keeps the evidence | Two more tests in the window |
 
 ### What each check allows
@@ -45,7 +46,7 @@ Lecture 17 places hardware-in-the-loop tests above software-in-the-loop ones: th
 ## Consequences
 
 - On the simulator every check passes, and each fault is built into a test device that gets one thing wrong (a reversed cradle, a 3× arm, a cradle on another clock, a 500 Hz cradle, a reversed encoder, a probe set 1:1 for 10:1): each fails the check meant for it, and only that one. (Added 2026-12-09: every one of the 23 checks now has a fault of its own, among them a clock whose waits run long, a cradle never tared, a drive holding half its current, an absorber slower than asked and a drive reading turns, not rad/s; audit TST-4.)
-- The checks don't cover the current probe or the operator; the current-loop step and the calibration check those themselves.
+- The checks do not cover the current probe or the operator; the current-loop step and the calibration check those themselves.
 - On rig day the order is: the locked check, the cradle calibration (decision 018), then the driven check before the driven tests. (Added 2026-12-12: audit F66 moved each `clock.now_s()` capture to immediately after its device read so real read latency does not cause negative lags, and gave `span_s` a symmetric 5% upper slack, 0.95 to 1.05 times the requested duration. Audit F86 added a 5 to 50 °C idle `drive_temp_c` check to `LockedRigCheck`, raising the total from 23 to 24 checks across the two rig checks, and added `min_voltage_rate_hz` to `DrivenCheckSettings`, defaulting to 900 Hz for the 1 kHz simulator and set to 3,600 Hz on hardware to enforce audit F3's 4 kHz back-EMF rate. A separate loaded commissioning check for `ibus_a` and absorber Kt is deferred to the January hardware phase alongside audit F34 so the program retains 18 tests.)
 
 ## References
