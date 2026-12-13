@@ -368,3 +368,19 @@ def test_fit_thermal_converges_on_high_current_and_fast_heating_motors() -> (
         assert result.continuous_current_a == pytest.approx(
             fast_model.continuous_current_a(100.0), rel=0.05
         )
+
+
+def test_the_continuous_currents_interval_is_the_right_size() -> None:
+    # Audit F89 (M08): the current goes as the inverse square root of
+    # R_wh + R_ha, so its relative interval is half theirs (delta
+    # method). Over the same eight noise draws, the errors over the
+    # standard errors spread by 1.29; an interval twice as wide would
+    # give 0.64.
+    truth = BOTWHEEL_MODEL.continuous_current_a(100.0)
+    z = []
+    for seed in range(8):
+        result = fit_thermal(synthetic_run(seed), 0.8, 100.0)
+        error = result.continuous_current_a - truth
+        z.append(error / (result.continuous_ci95_a / 1.96))
+    assert abs(np.mean(z)) < 0.5
+    assert 0.8 < np.std(z) < 1.6

@@ -16,6 +16,8 @@ import numpy as np
 
 from motorbench.interfaces import (
     AngleSeries,
+    CurrentProbe,
+    CurrentSeries,
     DriveState,
     HangMasses,
     InterlockState,
@@ -30,6 +32,7 @@ from motorbench.signals import (
     DEVICES,
     NOTHING_YET,
     SignalLog,
+    TracedCurrentProbe,
     TracedOperator,
     command_text,
     reading_text,
@@ -173,3 +176,24 @@ def test_the_log_starts_empty_for_every_device() -> None:
     rows = SignalLog().snapshot()
     assert all(not row.in_use for row in rows)
     assert all(row.sent == row.received == NOTHING_YET for row in rows)
+
+
+class OneBlockProbe(CurrentProbe):
+    """A current probe that gives the same two samples every time."""
+
+    def read_block(self, duration_s: float) -> CurrentSeries:
+        """Return 0.5 A then 1.25 A."""
+        return CurrentSeries(np.array([0.0, 0.001]), np.array([0.5, 1.25]))
+
+
+def test_a_traced_current_probe_passes_its_block_on_and_notes_it() -> None:
+    # Audit F90: the current step's probe is traced like every other
+    # device, and its block is described by its size and last value.
+    log = SignalLog("simulator")
+    probe = TracedCurrentProbe(OneBlockProbe(), log, "current_probe")
+    block = probe.read_block(0.002)
+    assert block.current_a.tolist() == [0.5, 1.25]
+    row = {r.device.key: r for r in log.snapshot()}["current_probe"]
+    assert row.received == "2 samples, last 1.2500 A"
+    assert row.received_count == 1
+    assert reading_text(block) == "2 samples, last 1.2500 A"

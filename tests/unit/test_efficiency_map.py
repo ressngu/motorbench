@@ -506,3 +506,49 @@ def test_for_motor_scales_top_current_and_caps_at_peak_current() -> None:
     capped_settings = EfficiencyMapTest.for_motor(capped)
     assert capped_settings.top_current_a == 6.0
     assert capped_settings.continuous_current_a == 6.0
+
+
+def test_the_nominal_speed_interpolates_an_off_centre_crossing() -> None:
+    # Audit F90 (M13): 5 A lies three quarters of the way from 5.75 A at
+    # 180 rpm to 4.75 A at 200 rpm, so the crossing is at 195 rpm, not
+    # at the midpoint.
+    edge = (
+        point(180.0, 6.0, 5.75),
+        point(200.0, 6.0, 4.75),
+        point(220.0, 6.0, 3.75),
+    )
+    result = analyze_map(EfficiencyMapRun(edge, 5.0))
+    assert result.nominal_speed_rad_s == pytest.approx(rpm(195.0))
+    assert result.nominal_torque_nm == pytest.approx(0.9 * 5.0)
+
+
+def test_a_map_drawing_too_little_power_has_no_peak() -> None:
+    # Audit F90: below 1 W in, no point or sub-window has an efficiency,
+    # so neither the summary nor the headline names a peak.
+    edge = tuple(
+        with_blocks(replace(point(speed, 6.0, iq), input_w=0.5), [iq] * 5)
+        for speed, iq in ((180.0, 5.5), (200.0, 4.5), (220.0, 3.5))
+    )
+    edge = tuple(
+        replace(p, blocks=tuple(replace(b, input_w=0.5) for b in p.blocks))
+        for p in edge
+    )
+    result = analyze_map(EfficiencyMapRun(edge, 5.0))
+    assert result.peak is None
+    assert math.isnan(edge[0].efficiency_ci95)
+    summary = EfficiencyMapTest().summary(result)
+    assert "peak_efficiency_pct" not in summary
+    assert "peak efficiency" not in EfficiencyMapTest().headline(result)
+
+
+def test_a_sub_window_without_a_crossing_leaves_no_interval() -> None:
+    # Audit F90: if one sub-window's currents never fall to 5 A, the
+    # crossing cannot be found again from it, so no interval is given.
+    edge = tuple(
+        with_blocks(point(speed, 6.0, iq), [iq] * 4 + [5.9])
+        for speed, iq in ((180.0, 5.5), (200.0, 4.5), (220.0, 3.5))
+    )
+    result = analyze_map(EfficiencyMapRun(edge, 5.0))
+    assert result.nominal_speed_rad_s == pytest.approx(rpm(190.0))
+    assert math.isnan(result.nominal_speed_ci95_rad_s)
+    assert "nominal_speed_ci95_rpm" not in EfficiencyMapTest().summary(result)

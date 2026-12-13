@@ -27,6 +27,7 @@ from motorbench.inertia_friction import (
     steady_point,
 )
 from motorbench.interfaces import DriveState
+from motorbench.intervals import t95
 from motorbench.procedure import Configuration
 from motorbench.sim import SimBench
 from motorbench.sweep import PERIODS, SETTLE_PERIODS, Record
@@ -56,17 +57,19 @@ def steady(speed: float, rng: np.random.Generator) -> Record:
     )
 
 
-def sweep_record(frequency_hz: float, noise_a: float = 0.0) -> Record:
+def sweep_record(
+    frequency_hz: float, noise_a: float = 0.0, seed: int = 0
+) -> Record:
     """A speed sine about 10 rad/s, and the current the rotor needs.
 
     Torque = J dw/dt + b w + Tc, so the current leads the speed's sine
-    by the inertia's share.
+    by the inertia's share. Each seed draws its own noise.
     """
     w = 2.0 * math.pi * frequency_hz
     t_s = np.arange(0.0, (SETTLE_PERIODS + PERIODS) / frequency_hz, 0.001)
     speed = 10.0 + 5.0 * np.sin(w * t_s)
     torque = J * 5.0 * w * np.cos(w * t_s) + B * speed + TC
-    noise = np.random.default_rng(0).normal(0.0, noise_a, t_s.size)
+    noise = np.random.default_rng(seed).normal(0.0, noise_a, t_s.size)
     return record(t_s, speed, torque / KT + noise)
 
 
@@ -131,14 +134,21 @@ def test_a_stuck_shaft_gives_no_inertia() -> None:
 
 
 def run_of(noise_a: float) -> InertiaFrictionRun:
-    """Steady speeds both ways and two sweeps, from known values."""
+    """Steady speeds both ways and two sweeps, from known values.
+
+    The sweeps draw different noise, so they are two trials, not one
+    twice (audit F89).
+    """
     rng = np.random.default_rng(3)
     speeds = [rpm(v) * s for v in SPEEDS_RPM for s in (1, -1)]
     frequencies = (2.0, 8.0)
-    sweep = tuple(sweep_record(f, noise_a) for f in frequencies)
+    sweeps = tuple(
+        tuple(sweep_record(f, noise_a, seed) for f in frequencies)
+        for seed in (0, 1)
+    )
     return InertiaFrictionRun(
         steady=tuple(steady(v, rng) for v in speeds),
-        sweeps=(sweep, sweep),
+        sweeps=sweeps,
         frequencies_hz=frequencies,
         kt_nm_a=KT,
     )
@@ -214,3 +224,28 @@ def test_its_datasheet_lines_and_headline() -> None:
         "J = 0.00400000 ± < 0.000000005 kg·m² (95%); Coulomb friction"
         " 0.06044 ± 0.00047 N·m"
     )
+
+
+def test_the_inertias_interval_is_students_t_over_the_sweeps() -> None:
+    # Audit F89: two sweeps with their own noise give two inertias, each
+    # the mean over the frequencies, and the interval is Student's t for
+    # 1 degree of freedom times their standard error.
+    run = run_of(0.02)
+    result = analyze_inertia_friction(run)
+    each = [
+        float(
+            np.mean(
+                [
+                    inertia_at(record, f, KT)
+                    for f, record in zip(
+                        run.frequencies_hz, sweep, strict=True
+                    )
+                ]
+            )
+        )
+        for sweep in run.sweeps
+    ]
+    assert each[0] != each[1]
+    half = t95(1) * float(np.std(each, ddof=1)) / math.sqrt(2.0)
+    assert result.inertia_kg_m2 == pytest.approx(np.mean(each))
+    assert result.inertia_ci95_kg_m2 == pytest.approx(half)

@@ -11,13 +11,16 @@ and edited by me.
 import math
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
+from scipy import optimize
 
 from motorbench.driven import rpm
 from motorbench.events import ListSink, Progress, TrialRow
 from motorbench.interfaces import Operator, OperatorStep, ShortPhases
+from motorbench.intervals import t95
 from motorbench.motors import BOTWHEEL as BOTWHEEL_MOTOR
 from motorbench.procedure import Configuration
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
@@ -346,3 +349,25 @@ def test_motor_specific_speed_cap_protects_higher_kt_or_lower_r_motor() -> (
     slow_absorber = replace(ABSORBER_LIMITS, max_speed_rad_s=4.0)
     capped_slow = ShortedDragTest().absorber_safety_limits(slow_absorber)
     assert capped_slow.max_speed_rad_s == 4.0
+
+
+def test_the_intervals_are_students_t_on_the_fits_covariance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Audit F89 (M05): each half-width is Student's t for the speeds
+    # less the two parameters, times the square root of the
+    # covariance's diagonal. The fit's covariance is replaced by a
+    # known one.
+    real = optimize.curve_fit
+    known = np.diag([4e-6, 9e-10])
+
+    def with_known_covariance(*args: Any, **kwargs: Any) -> Any:
+        params, _ = real(*args, **kwargs)
+        return params, known
+
+    monkeypatch.setattr(optimize, "curve_fit", with_known_covariance)
+    result = analyze_drag(
+        ShortedDragRun(points_of([5, 10, 20, 40, 60]), POLES)
+    )
+    assert result.damping_ci95_nm_s_rad == pytest.approx(t95(3) * 2e-3)
+    assert result.time_constant_ci95_s == pytest.approx(t95(3) * 3e-5)
