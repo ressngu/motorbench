@@ -878,3 +878,49 @@ def test_main_accepts_non_botwheel_motor_for_non_simulator_bench_factory(
     qtbot.addWidget(win)
     assert win._motor.name == "Custom Actuator"
     assert win.speed_box.isHidden()
+
+
+def test_main_opens_the_simulator_by_default(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Audit F90: without --motor or --rig, the window runs the simulated
+    # BotWheel on the simulated rig, each run on its own SimBench.
+    shown: list[MainWindow] = []
+    monkeypatch.setattr(MainWindow, "show", lambda self: shown.append(self))
+    qt_app = QApplication.instance()
+    assert qt_app is not None
+    monkeypatch.setattr(qt_app, "exec", lambda: 0)
+    assert app.main([]) == 0
+    (win,) = shown
+    qtbot.addWidget(win)
+    assert win._motor.name == "ODrive BotWheel"
+    bench = win._make_bench(2.0, Configuration.FREE)
+    assert isinstance(bench, SimBench)
+    assert not win.speed_box.isHidden()
+
+
+@pytest.mark.parametrize("option", ["--rig", "--motor"])
+def test_main_explains_a_file_it_cannot_use_and_exits_with_1(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    option: str,
+) -> None:
+    # Audit F90: a broken rig file, or a motor the simulator does not
+    # model, is refused before any window opens.
+    monkeypatch.setattr(
+        MainWindow, "show", lambda self: pytest.fail("no window expected")
+    )
+    if option == "--rig":
+        path = tmp_path / "rig.toml"
+        path.write_text("[cradle\n", encoding="utf-8")
+    else:
+        path = tmp_path / "custom.toml"
+        path.write_text(
+            BOTWHEEL_FILE.read_text(encoding="utf-8").replace(
+                'name = "ODrive BotWheel"', 'name = "Custom Actuator"', 1
+            ),
+            encoding="utf-8",
+        )
+    assert app.main([option, str(path)]) == 1
+    assert capsys.readouterr().err.strip()

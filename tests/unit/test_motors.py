@@ -279,3 +279,25 @@ def test_safety_limits_reject_inconsistent_current_or_bus_window() -> None:
     bus_48 = replace(BOTWHEEL.limits, min_bus_v=42.0, max_bus_v=56.0)
     with pytest.raises(ValueError, match="bus voltage window"):
         bus_48.strictest(BOTWHEEL.limits)
+
+
+def test_a_line_to_line_inductance_is_halved(tmp_path: Path) -> None:
+    # Audit F90 (M01): a wye winding's phase-to-neutral inductance is
+    # half the line-to-line one, as its resistance is (decision 030).
+    text = OTHER.replace(
+        "[motor]",
+        """[[published]]
+key = "phase_inductance_mh"
+label = "Phase inductance"
+value = 0.4
+unit = "mH"
+convention = "line to line"
+
+[motor]""",
+        1,
+    )
+    inductance = load_motor(write(tmp_path, text)).published.get(
+        "phase_inductance_mh"
+    )
+    assert inductance is not None
+    assert (inductance.value, inductance.as_published) == (0.2, 0.4)

@@ -17,6 +17,7 @@ import pytest
 from matplotlib.figure import Figure
 from scipy import optimize
 
+from motorbench import loop_response, sweep
 from motorbench.driven import ABSORBER_KT_NM_A
 from motorbench.events import DriveStates, ListSink, Progress, TrialRow
 from motorbench.interfaces import DriveState
@@ -33,6 +34,7 @@ from motorbench.loop_response import (
     SpeedLoopSettings,
     SpeedLoopTest,
     StepResponse,
+    analyze_loop,
     bandwidth_hz,
     load_response,
     margins,
@@ -774,3 +776,31 @@ def test_headline_distinguishes_below_band_from_above_band() -> None:
     text = SpeedLoopTest().headline(below)
     assert "Bandwidth below 0.5 Hz" in text
     assert "above" not in text
+
+
+def test_a_known_outside_delay_comes_out_exactly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Audit F90 (M10): T read 2 ms late is T exp(-j 2 pi f 2 ms). With
+    # "Delay outside the loop" at 2 ms, the margins are T's own, to
+    # rounding; taking out twice the delay would raise the phase margin
+    # by about 7 degrees instead.
+    test = SpeedLoopTest.from_params({**SHORT, "low_hz": 2.0, "high_hz": 20.0})
+    bench = SimBench(configuration=Configuration.FREE, seed=1)
+    run = test.execute(bench.rig(), ListSink())
+    own = analyze_loop(run)
+    real = sweep.response
+    delay_s = 0.002
+
+    def late(record: Record, f: float, field: str) -> tuple[complex, float]:
+        value, fit = real(record, f, field)
+        return value * np.exp(-2j * math.pi * f * delay_s), fit
+
+    monkeypatch.setattr(loop_response, "response", late)
+    taken_out = analyze_loop(replace(run, outside_delay_s=delay_s))
+    for a, b in zip(own.margins, taken_out.margins, strict=True):
+        assert a.phase_margin_deg is not None
+        assert b.phase_margin_deg == pytest.approx(
+            a.phase_margin_deg, abs=1e-6
+        )
+        assert b.crossover_hz == pytest.approx(a.crossover_hz)

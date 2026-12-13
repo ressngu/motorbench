@@ -12,6 +12,7 @@ from motorbench.interfaces import (
     STATE_FIELDS,
     AngleSeries,
     Clock,
+    CurrentSeries,
     DriveState,
     MotorDrive,
     RelockRotor,
@@ -122,3 +123,9 @@ def test_a_relock_names_the_angle_as_the_reading_shows_it() -> None:
     assert "to 1.33° on the Angle reading" in first.instruction
     later = RelockRotor(turn_deg=1.33, angle_deg=361.33)
     assert "to 1.33° (turn 1) on the Angle reading" in later.instruction
+
+
+def test_a_current_block_needs_a_time_for_every_sample() -> None:
+    # Audit F90: as the torque, angle and voltage blocks do.
+    with pytest.raises(ValueError, match="same shape"):
+        CurrentSeries(np.array([0.0, 0.001]), np.array([1.0]))

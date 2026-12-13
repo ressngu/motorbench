@@ -42,6 +42,7 @@ from motorbench.interfaces import (
     TorqueSensor,
     TorqueSeries,
 )
+from motorbench.intervals import t95
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration, Rig
 from motorbench.safety import ABSORBER_LIMITS
@@ -100,16 +101,19 @@ def make_pass(
     )
 
 
-def dragged_pass(direction: int, trial: int, viscous_nm_s_rad: float) -> Pass:
+def dragged_pass(
+    direction: int, trial: int, viscous_nm_s_rad: float, swing: float = 0.6
+) -> Pass:
     """A pass whose speed ripples with the angle, read with its drag.
 
     As cogging ripples the speed on the rig, the speed swings at the
     cogging order the same way in both directions: 1 rpm times the
-    direction, plus 60% of 1 rpm times cos(270 angle + 1). The angle at
+    direction, plus ``swing``, 60% by default, of 1 rpm times cos(270
+    angle + 1). The angle at
     each time comes from integrating dt = d(angle) / speed. The cradle
     reads the cogging less the viscous drag on the speed.
     """
-    mean_rad_s, swing = rpm(1.0), 0.6
+    mean_rad_s = rpm(1.0)
 
     def speed_at(angle_rad: NDArray[np.float64]) -> NDArray[np.float64]:
         return mean_rad_s * (
@@ -496,3 +500,39 @@ def test_cogging_with_asymmetric_cradle_calibration_matches_zero_offset() -> (
     )
     assert with_offset.drag_nm == pytest.approx(reference.drag_nm, rel=5e-3)
     assert abs(with_offset.offset_nm) < 0.002
+
+
+def test_the_intervals_are_students_t_over_the_trials() -> None:
+    # Audit F89 (M07): the amplitude's and the speed ripple's
+    # half-widths are Student's t for 3 trials less 1 times the standard
+    # error of the trials' values. Here each trial's cogging differs by
+    # 1% and its speed ripple by 10%, without noise, so the spread is
+    # known.
+    scale = (0.99, 1.0, 1.01)
+    passes = [
+        make_pass(
+            direction,
+            trial,
+            cogging=((ORDER, AMPLITUDE_NM * scale[trial - 1], 0.0),),
+        )
+        for trial in (1, 2, 3)
+        for direction in (1, -1)
+    ]
+    result = analyze_cogging(passes, DEFAULT_SETTINGS)
+    amplitude_ci = t95(2) * float(np.std(scale, ddof=1)) / math.sqrt(3.0)
+    assert result.dominant_ci95_nm == pytest.approx(
+        amplitude_ci * result.dominant_amplitude_nm, rel=0.02
+    )
+    swings = (0.54, 0.6, 0.66)
+    rippled = [
+        dragged_pass(direction, trial, 0.0, swings[trial - 1])
+        for trial in (1, 2, 3)
+        for direction in (1, -1)
+    ]
+    result = analyze_cogging(rippled, DEFAULT_SETTINGS)
+    # Within 5%: a swing this large ripples the speed by a little more
+    # than its share.
+    ripple_ci = t95(2) * float(np.std(swings, ddof=1)) / math.sqrt(3.0)
+    assert result.speed_ripple_ci95_rad_s == pytest.approx(
+        ripple_ci / 0.6 * abs(result.speed_ripple_rad_s), rel=0.05
+    )

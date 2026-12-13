@@ -9,11 +9,13 @@ and edited by me.
 
 import math
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 import pytest
 from scipy import signal
 
+from motorbench import cradle_resonance
 from motorbench.cradle_resonance import (
     CradleResonanceRun,
     CradleResonanceSettings,
@@ -319,3 +321,29 @@ def test_rigid_cradle_uses_direct_kept_gain_ci() -> None:
     direct_ci = t95(hk.size - 1) * float(hk.std(ddof=1)) / math.sqrt(hk.size)
     assert result.gain_ci95_nm_a == pytest.approx(direct_ci, rel=1e-6)
     assert result.gain_ci95_nm_a < 0.00016
+
+
+def test_a_modes_intervals_are_students_t_on_the_fits_covariance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Audit F89 (M06): with a mode, each half-width is Student's t for
+    # the fit's degrees of freedom times the square root of the
+    # covariance's diagonal, the gain's on its logarithm. The fit's own
+    # covariance and degrees of freedom are replaced by known ones.
+    real = cradle_resonance.fit_mode
+
+    def with_known_covariance(*args: Any) -> Any:
+        params, _, _, ok = real(*args)
+        return params, np.diag([1e-6, 4e-4, 1e-8]), 17, ok
+
+    monkeypatch.setattr(cradle_resonance, "fit_mode", with_known_covariance)
+    result = analyze_resonance(through_mode(40.0, 0.05))
+    assert result.natural_ci95_hz == pytest.approx(t95(17) * 0.02)
+    assert result.damping_ci95 == pytest.approx(t95(17) * 1e-4)
+    assert result.gain_ci95_nm_a == pytest.approx(
+        t95(17) * result.gain_nm_a * 1e-3
+    )
+    # Audit F90: the headline then names the mode with its intervals.
+    headline = CradleResonanceTest().headline(result)
+    assert headline.startswith("Resonance 39.990 ± 0.042 Hz, damping ratio")
+    assert "flat within 5% to 8.8 Hz" in headline

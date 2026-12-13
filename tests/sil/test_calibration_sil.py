@@ -56,6 +56,10 @@ def test_a_cradles_gain_and_hysteresis_are_found() -> None:
         expected = 2.0 * HYSTERESIS_NM / (first_nm - 2.0 * HYSTERESIS_NM)
         assert side.reversibility[0] == pytest.approx(expected, rel=0.05)
     assert result.uncertainty > 2.0 * expected / (2.0 * 3.0**0.5)
+    # Audit F89: and below 1.2 times the reversibility. The divisors of
+    # EURAMET cg-14 Table 2 give about 0.89 here; without them, as
+    # before F65, W was at least twice the reversibility.
+    assert result.uncertainty < 1.2 * expected
 
 
 def test_a_perfect_cradle_leaves_the_references_uncertainty() -> None:

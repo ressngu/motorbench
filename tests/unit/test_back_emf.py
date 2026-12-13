@@ -31,6 +31,7 @@ from motorbench.interfaces import (
     TorqueSensor,
     VoltageSeries,
 )
+from motorbench.intervals import t95
 from motorbench.motors import BOTWHEEL as BOTWHEEL_MOTOR
 from motorbench.params import ParamField
 from motorbench.procedure import Rig
@@ -327,3 +328,21 @@ def test_motor_specific_speed_cap_protects_higher_kt_motor() -> None:
     slow_absorber = replace(ABSORBER_LIMITS, max_speed_rad_s=10.0)
     capped_slow = BackEmfTest().absorber_safety_limits(slow_absorber)
     assert capped_slow.max_speed_rad_s == 10.0
+
+
+def test_the_interval_is_students_t_on_the_slopes_standard_error() -> None:
+    # Audit F89 (M04): the slope's standard error written out (any
+    # regression text, such as Montgomery and Runger, Sec. 11-4), with
+    # Student's t for the 8 averages less 2. The forward slope is 1.10
+    # and the reverse 1.09, so the averages scatter about one line.
+    result = fit_back_emf(line_trials(1.10, 1.09))
+    x = np.array([5.0, 10.0, 15.0, 20.0] * 2)
+    y = np.concatenate([1.10 * x[:4], 1.09 * x[:4]])
+    sxx = float(np.sum((x - x.mean()) ** 2))
+    slope = float(np.sum((x - x.mean()) * (y - y.mean())) / sxx)
+    residual = y - y.mean() - slope * (x - x.mean())
+    standard_error = math.sqrt(float(residual @ residual) / 6.0 / sxx)
+    assert result.ke_ci95_v_s_rad == pytest.approx(t95(6) * standard_error)
+    assert result.kt_ci95_nm_a == pytest.approx(
+        math.sqrt(3.0) / 2.0 * t95(6) * standard_error
+    )
