@@ -3,7 +3,8 @@
 The run folders are written by hand, with made-up summaries, so each
 check knows the answer.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import json
@@ -23,6 +24,7 @@ from motorbench.datasheet import (
     en_number,
     latest_runs,
     main,
+    with_cradle,
     write_datasheet,
 )
 from motorbench.rounding import with_interval
@@ -693,3 +695,47 @@ def test_values_converted_from_the_makers_conventions_are_listed(
         " Torque constant from 0.951 N·m/A per rms amp."
     ) in sheet
     assert "Converted" not in made_from(tmp_path)  # the BotWheel's file
+
+
+def test_cradle_quantization_step_widens_cogging_amplitude_interval(
+    tmp_path: Path,
+) -> None:
+    # Audit F30 (decision 019, note of 2026-12-12; GUM Sec. 4.3.7):
+    # only the rig file's quantization step delta adds delta / sqrt(3)
+    # (k = 2 expanded half-width of u_q = delta / (2*sqrt(3))) in
+    # quadrature to cogging_amplitude_nm, and flows into
+    # cogging_less_drag. Older runs lacking resolution_nm default to 0.
+    quantized = {**CRADLE, "uncertainty_pct": 0.1, "resolution_nm": 0.002}
+    save_run(tmp_path, "cogging", COGGING, minute=1, cradle=quantized)
+    save_run(tmp_path, "torque_constant", KT, minute=2, cradle=quantized)
+    runs = {run.test: run for run in latest_runs(tmp_path)}
+    cog_row = next(
+        r
+        for r in CoggingTest.datasheet_rows(COGGING)
+        if r.key == "cogging_amplitude_nm"
+    )
+    widened = with_cradle(runs["cogging"], cog_row)
+    assert widened.u95 == pytest.approx(
+        math.hypot(
+            COGGING["dominant_ci95_nm"],
+            0.001 * COGGING["dominant_amplitude_nm"],
+            0.002 / math.sqrt(3.0),
+        )
+    )
+    # Torque constant gets only relative W, not cogging's additive step.
+    kt_row = TorqueConstantTest.datasheet_rows(KT)[0]
+    widened_kt = with_cradle(runs["torque_constant"], kt_row)
+    assert widened_kt.u95 == pytest.approx(
+        math.hypot(KT["kt_ci95_nm_a"], 0.001 * KT["kt_nm_a"])
+    )
+    # Older run.json without resolution_nm defaults to 0.0.
+    legacy_dir = tmp_path / "legacy"
+    save_run(legacy_dir, "cogging", COGGING, minute=1, cradle=CRADLE)
+    legacy_run = latest_runs(legacy_dir)[0]
+    legacy_widened = with_cradle(legacy_run, cog_row)
+    assert legacy_widened.u95 == pytest.approx(
+        math.hypot(
+            COGGING["dominant_ci95_nm"],
+            0.01 * COGGING["dominant_amplitude_nm"],
+        )
+    )

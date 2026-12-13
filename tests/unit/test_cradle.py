@@ -123,3 +123,34 @@ def test_cradle_calibration_rejects_invalid_uncertainty(bad_u: float) -> None:
     # Audit F67: uncertainty_pct must be finite and non-negative.
     with pytest.raises(ValueError, match="uncertainty"):
         CradleCalibration("r", 1.0, 1.0, bad_u, 1.0, 10.0)
+
+
+@pytest.mark.parametrize("bad_r", [math.nan, -0.001, math.inf])
+def test_cradle_calibration_rejects_invalid_resolution(bad_r: float) -> None:
+    # Audit F30: quantization step resolution_nm must be finite and
+    # non-negative.
+    with pytest.raises(ValueError, match="resolution"):
+        CradleCalibration("r", 1.0, 1.0, 0.1, 1.0, 10.0, resolution_nm=bad_r)
+
+
+def test_from_run_uses_quantization_step_not_fluctuation() -> None:
+    # Audit F30 (decision 3.6): from_run() takes the rig file's
+    # quantization step (default 0.0), not calibration's fluctuation r.
+    settings = {
+        "top_mass_kg": 5.0,
+        "gravity_m_s2": 9.81,
+        "arm_mm": 150.0,
+        "steps": 5,
+    }
+    summary = {
+        "sensitivity_pos": 1.01,
+        "sensitivity_neg": 0.99,
+        "uncertainty_pct": 0.2,
+        "resolution_nm": 0.00018,
+    }
+    default = CradleCalibration.from_run("run_a", settings, summary)
+    assert default.resolution_nm == 0.0
+    quantized = CradleCalibration.from_run(
+        "run_a", settings, summary, resolution_nm=0.002
+    )
+    assert quantized.resolution_nm == pytest.approx(0.002)

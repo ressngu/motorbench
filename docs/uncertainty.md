@@ -11,7 +11,7 @@ What each reported interval holds, and what it leaves out (audit items UNC-1 and
 | Phase | R and L | Mean of 5 trials (4) | – | The drive's method; the thermistor in the 25 °C correction |
 | Back-EMF | ke, and Kt, Kv and Ke from it | Line through 16 speeds (14) | – | The voltage probe's ratio and the AD3's gain, which the datasheet's notes name |
 | Back-EMF | THD | None | – | Harmonics above the one it names (F3) |
-| Cogging | Dominant order's amplitude, as read | Mean of 3 trials (2) | W | The viscous drag on the speed ripple, 0.9% low on the simulator, which the datasheet adds back (below); the angle bins, 0.07 to 0.09% low on the simulator and up to 0.18% at an even speed (decision 008, F12); the cradle's resolution, which W covers only over the range calibrated (UNC-4) |
+| Cogging | Dominant order's amplitude, as read | Mean of 3 trials (2) | W, plus the rig file's cradle quantization step δ as δ / √3 (k = 2 from u_q = δ / (2√3), GUM Sec. 4.3.7; decision 019, audit F30) | The viscous drag on the speed ripple, 0.9% low on the simulator, which the datasheet adds back (below); the angle bins, 0.07 to 0.09% low on the simulator and up to 0.18% at an even speed (decision 008, F12); cradle nonlinearity below the calibrated range (calibration's fluctuation-based r is excluded to avoid double-counting white noise already in the trial scatter) |
 | Cogging | The speed ripple at that order, in phase and in quadrature | Mean of 3 trials (2), in phase | – | The encoder's counts, 0.002% on the corrected amplitude (UNC-4) |
 | Shorted drag | Damping, L/R | Fit through 12 speeds (10) | W, on the damping | Copper's coefficient in the temperature correction |
 | Thermal | Thermal resistances and capacities, continuous and 20 s currents | Fit's covariance (readings less the fitted parameters); the currents from it | – | The thermistor's accuracy; the two-node model's form |
@@ -19,14 +19,14 @@ What each reported interval holds, and what it leaves out (audit items UNC-1 and
 | Inertia and friction | J; Coulomb and viscous friction | J: mean of 3 sweeps (2). Friction: fit through 48 holds (46) | – | The Kt setting's error: J and both frictions scale with it (F29) |
 | Disturbance | Lowest stiffness, VRI | Mean of 3 trials (2) | – | The absorber's torque constant, from its data sheet |
 | Efficiency map | Points, nominal speed, its torque, peak efficiency | None | – | Everything: these carry no interval (F24) |
-| Cradle calibration | Sensitivities S+ and S−; W | S: fit through the steps. W: EURAMET cg-14's terms | W: the masses (OIML R 111 class M1), arm length, local g, resolution, hysteresis | Temperature drift between calibration and use |
-| Cradle resonance | Natural frequency, damping, gain | Fit's covariance | W, on the gain | The torque ripple at the lock angle, on the gain (decision 027) |
+| Cradle calibration | Sensitivities S+ and S−; W | S: fit through the steps. W: EURAMET cg-14 v2.0 Table 2 and GUM Sec. 4.3.7 divisors (b′/√2, r/(2√3) twice, f₀/√3, f_a/√6, h/(2√3); F65) | W: the masses (OIML R 111 class M1), arm length, local g, unloaded sub-window resolution floored by rig quantization step δ, hysteresis | Temperature drift between calibration and use |
+| Cradle resonance | Natural frequency, damping, gain | Fit's covariance when a mode lies within the kept band; direct kept-gain mean CI when no mode is seen (F68) | W, on the gain | The torque ripple at the lock angle, on the gain (decision 027) |
 | Current step | Bandwidth, rise time; torque per amp at each level | Mean of 5 trials (4) | W, on the torque per amp | The probe's gain and bandwidth; the torque ripple at the lock angle, on the torque per amp (decision 027) |
 | Current step | Each level's torque per amp over the smallest's | Both means' relative intervals in quadrature (GUM 5.1.6) | – (W and the ripple cancel in the ratio) | – |
 | Datasheet | Km from Kt and R | Kt's and R's relative intervals in quadrature, R's at half weight (GUM 5.1.6) | As its inputs | – |
 | Datasheet | Km from the shorted drag | Half the damping's relative interval | W | – |
 | Datasheet | BWPI and UBUL | None | – | Everything (F24) |
-| Datasheet | Cogging less the drag on its speed ripple | The reading's interval, b's times the ripple and the ripple's times b, in quadrature (GUM 5.1.2) | W, through the reading | The ripple's quadrature part, taken as exact; b's Kt setting (F29) |
+| Datasheet | Cogging less the drag on its speed ripple | The reading's interval, b's times the ripple and the ripple's times b, in quadrature (GUM 5.1.2) | W and cradle quantization step δ / √3, through the reading (F30) | The ripple's quadrature part, taken as exact; b's Kt setting (F29) |
 
 ## Monte Carlo spot checks
 
@@ -59,4 +59,4 @@ E_n takes its two results as independent. Where one input moves both, the differ
 
 Two runs under different calibrations are taken as independent. They still share the masses and the arm, whose tolerances are part of each W, so that part of E_n stays slightly low; running the cradle tests on one calibration, as rig day's order does, avoids it.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.

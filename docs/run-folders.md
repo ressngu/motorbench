@@ -34,7 +34,7 @@ Names without a unit are counts, ratios or flags: `r_squared`, `fit_r2`, `min_fi
 | `limits`, `absorber_limits`, `current_convention` | The safety limits in force, and how currents are stated |
 | `motorbench_version`, `git_commit`, `python_version`, `packages` | What made the run; the commit ends in `+dirty` if the code had changes |
 | `motor_file`, `rig_file` | Each file's name and SHA-256; the rig file also records the cradle's arm and load cells, and `positive`, the way positive turns, when the file gives it |
-| `cradle_calibration` | The calibration run the cradle's readings went through, or null |
+| `cradle_calibration` | The calibration run the cradle's readings went through (including the rig file's quantization step `resolution_nm` since v1.1.0, defaulting to 0.0 for older runs; audit F30), or null |
 | `started`, `finished` | ISO 8601 times with the computer's offset |
 | `outcome` | `completed`, `stopped:` and the reason, or `interrupted` |
 | `timing` | `ticks`, `late_max_ms`, `late_p9999_ms` and `late_over_period`: how late the run's periodic loops woke (decision 029) |
@@ -128,9 +128,10 @@ Each test lists the keys of its `summary.json` and the columns of its `trials.cs
 ### `rig_check_locked`
 
 - Always: `clock_wait_s`, `drive_lag_s`, `cradle_rate_hz`, `cradle_lag_s`, `cradle_span_s`, `cradle_zero_nm`, `drive_current_pos_a`, `torque_per_amp_pos_nm_a`, `drive_current_neg_a`, `torque_per_amp_neg_nm_a`, `failed`
+- Since v1.1.0 (audit F86): `drive_temp_c`
 
 ### `rig_check_driven`
 
 - Always: `clock_wait_s`, `drive_lag_s`, `absorber_lag_s`, `absorber_speed_rad_s`, `motor_speed_rad_s`, `encoder_speed_rad_s`, `encoder_rate_hz`, `encoder_lag_s`, `encoder_span_s`, `voltage_amplitude_v`, `voltage_rate_hz`, `voltage_lag_s`, `voltage_span_s`, `failed`
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.

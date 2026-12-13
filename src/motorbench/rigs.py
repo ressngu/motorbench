@@ -8,10 +8,12 @@ turns. A run records the file's name, its SHA-256, the cradle's setup
 and the direction, so a run folder says which setup made it. The
 simulated bench's file ships in the package.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import hashlib
+import math
 import tomllib
 from dataclasses import dataclass, replace
 from importlib.resources import files
@@ -41,12 +43,29 @@ class CradleSetup:
         load_cells: The pair's model and serial numbers.
         full_scale_nm: The cells' full scale as a torque at that arm.
         recalibrate_days: How old a calibration may be and still apply.
+        resolution_nm: The cradle indicator's digital quantization step
+            in N·m, 0.0 when negligible or unquantized (audit F65, F30).
     """
 
     arm_mm: float
     load_cells: str
     full_scale_nm: float
     recalibrate_days: float
+    resolution_nm: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Check that the quantization step is finite and non-negative.
+
+        Raises:
+            ValueError: If ``resolution_nm`` is negative or non-finite.
+        """
+        if not (
+            math.isfinite(self.resolution_nm) and self.resolution_nm >= 0.0
+        ):
+            raise ValueError(
+                "A cradle's quantization step must be finite and"
+                f" non-negative, not {self.resolution_nm}."
+            )
 
     def identity(self) -> dict[str, object]:
         """Return what a calibration must share to apply."""
@@ -117,7 +136,10 @@ SIMULATED_FILE: Traversable = (
 """The simulated bench's rig file, which ships with motorbench."""
 
 CRADLE_ENTRIES = ("arm_mm", "load_cells", "full_scale_nm", "recalibrate_days")
-"""The ``[cradle]`` table's entries, all of them and no others."""
+"""The ``[cradle]`` table's required entries."""
+
+CRADLE_OPTIONAL = ("resolution_nm",)
+"""Optional ``[cradle]`` entries (audit F65 and F30)."""
 
 DIRECTIONS = ("counterclockwise", "clockwise")
 """What ``positive`` may say: the turn seen from the shaft's end."""
@@ -161,7 +183,14 @@ def _rig_from(data: dict[str, Any]) -> RigFile:
             '\'positive\' must be "counterclockwise" or "clockwise",'
             " the way positive speed turns the shaft seen from its end"
         )
-    cradle = _table(data, "cradle", CRADLE_ENTRIES)
+    cradle = _table(data, "cradle", CRADLE_ENTRIES, CRADLE_OPTIONAL)
+    resolution_nm = (
+        float(number(cradle["resolution_nm"], "'resolution_nm'"))
+        if "resolution_nm" in cradle
+        else 0.0
+    )
+    if not (math.isfinite(resolution_nm) and resolution_nm >= 0.0):
+        raise RigFileError("'resolution_nm' must be finite and zero or above")
     setup = CradleSetup(
         arm_mm=float(number(cradle["arm_mm"], "'arm_mm'")),
         load_cells=text(cradle, "load_cells"),
@@ -171,6 +200,7 @@ def _rig_from(data: dict[str, Any]) -> RigFile:
         recalibrate_days=float(
             number(cradle["recalibrate_days"], "'recalibrate_days'")
         ),
+        resolution_nm=resolution_nm,
     )
     for key in ("arm_mm", "full_scale_nm", "recalibrate_days"):
         if getattr(setup, key) <= 0.0:
@@ -209,16 +239,19 @@ def _rig_from(data: dict[str, Any]) -> RigFile:
 
 
 def _table(
-    data: dict[str, Any], key: str, entries: tuple[str, ...]
+    data: dict[str, Any],
+    key: str,
+    entries: tuple[str, ...],
+    optional: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """Return a table that must hold exactly ``entries``."""
+    """Return a table holding ``entries`` and any of ``optional``."""
     table = data.get(key)
     if not isinstance(table, dict):
         raise RigFileError(f"it has no [{key}] table")
     missing = [name for name in entries if name not in table]
     if missing:
         raise RigFileError(f"[{key}] misses {', '.join(missing)}")
-    extra = sorted(set(table) - set(entries))
+    extra = sorted(set(table) - set(entries) - set(optional))
     if extra:
         raise RigFileError(f"[{key}] has unknown {', '.join(extra)}")
     return table

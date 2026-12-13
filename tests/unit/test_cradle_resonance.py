@@ -3,10 +3,12 @@
 The analysis is checked against a random current put through a known
 mode; the protocol, on a short run of the simulator.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -21,7 +23,14 @@ from motorbench.cradle_resonance import (
     mode_gain,
 )
 from motorbench.events import DriveStates, ListSink, Progress, TorqueSamples
-from motorbench.interfaces import DriveState
+from motorbench.interfaces import (
+    Clock,
+    DriveState,
+    Ticker,
+    TorqueSensor,
+    TorqueSeries,
+)
+from motorbench.intervals import t95
 from motorbench.procedure import Configuration
 from motorbench.safety import BOTWHEEL_LIMITS
 from motorbench.sim import SimBench, cradle_mode
@@ -158,3 +167,155 @@ def test_it_runs_locked_with_the_speed_held_down() -> None:
     assert CradleResonanceTest.calibrated_cradle
     limits = CradleResonanceTest().safety_limits(BOTWHEEL_LIMITS)
     assert limits.max_speed_rad_s == 2.0
+
+
+class CountingClock(Clock):
+    """Forwards every call and counts how many tickers are created."""
+
+    def __init__(self, inner: Clock) -> None:
+        super().__init__()
+        self.inner = inner
+        self.tickers = 0
+
+    @property
+    def real_time(self) -> bool:
+        return self.inner.real_time
+
+    def now_s(self) -> float:
+        return self.inner.now_s()
+
+    def wait(self, duration_s: float) -> None:
+        self.inner.wait(duration_s)
+
+    def ticker(self, period_s: float) -> Ticker:
+        self.tickers += 1
+        return self.inner.ticker(period_s)
+
+
+class OverlappingTorque(TorqueSensor):
+    """Returns older samples on each read to test deduplication."""
+
+    def __init__(self, inner: TorqueSensor) -> None:
+        self.inner = inner
+
+    def tare(self) -> None:
+        self.inner.tare()
+
+    def read_block(self, duration_s: float) -> TorqueSeries:
+        return self.inner.read_block(duration_s + 0.05)
+
+
+def test_execute_uses_one_continuous_ticker_and_deduplicates_torque() -> None:
+    # Audit F68: one continuous Ticker across settling and recording
+    # avoids per-chunk phase resets, and overlapping torque blocks are
+    # deduplicated so torque_t_s stays strictly monotonic.
+    test = CradleResonanceTest(CradleResonanceSettings(record_s=10.0))
+    bench = SimBench(seed=1)
+    clock = CountingClock(bench.clock)
+    rig = replace(
+        bench.rig(), clock=clock, torque=OverlappingTorque(bench.torque_sensor)
+    )
+    run = test.execute(rig, ListSink())
+    assert clock.tickers == 1
+    assert np.all(np.diff(run.torque_t_s) > 0.0)
+    assert run.torque_nm.size == 10_000
+
+
+def test_analyze_resonance_resamples_across_seams_and_duplicate_times() -> (
+    None
+):
+    # Audit F68: periodic 4 ms seams in drive timestamps and duplicate
+    # torque timestamps are deduplicated and resampled onto a uniform
+    # 1 ms grid before Welch, preserving coherence and damping accuracy.
+    clean = through_mode(40.0, 0.05)
+    t_full = clean.record.t_s
+    # Drop 4 samples at every 1 s chunk boundary to simulate 4 ms USB
+    # read_block stalls while torque keeps continuous (plus duplicated)
+    # timestamps.
+    keep = (np.arange(t_full.size) % 1000) < 996
+    states = tuple(
+        s for s, k in zip(clean.record.states, keep, strict=True) if k
+    )
+    gapped_record = Record(t_full[keep], clean.record.command[keep], states)
+    dup_t = np.concatenate([clean.torque_t_s[:10], clean.torque_t_s])
+    dup_y = np.concatenate([clean.torque_nm[:10], clean.torque_nm])
+    gapped = CradleResonanceRun(gapped_record, dup_t, dup_y, clean.band_hz)
+    result = analyze_resonance(gapped)
+    assert result.kept.mean() > 0.95
+    assert result.natural_hz == pytest.approx(40.0, rel=3e-3)
+    assert result.damping_ratio == pytest.approx(0.05, rel=0.05)
+
+
+def test_fewer_than_four_coherent_frequencies_raise_runtime_error() -> None:
+    # Audit F68: zero torque (0 coherent bins) or 3 coherent bins must
+    # raise a clear RuntimeError instead of argmax ValueError or
+    # ZeroDivisionError.
+    clean = through_mode(0.0, 0.0)
+    zero_torque = replace(clean, torque_nm=np.zeros_like(clean.torque_nm))
+    with pytest.raises(RuntimeError, match="coherence"):
+        analyze_resonance(zero_torque)
+
+    # Band of 1.5 Hz leaves exactly 3 bins (0.488, 0.977, 1.465 Hz),
+    # below the 4 needed for 3 parameters plus 1 degree of freedom.
+    three_bins = replace(clean, band_hz=1.5)
+    with pytest.raises(RuntimeError, match="coherence"):
+        analyze_resonance(three_bins)
+
+
+def test_failed_fit_or_refit_falls_back_to_flat_gain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Audit F68: check fit.success and re-evaluate seen after refit so a
+    # non-converged fit or out-of-band refit never reports a bogus mode.
+    import motorbench.cradle_resonance as module
+
+    clean = through_mode(40.0, 0.05)
+    real_fit = module.fit_mode
+
+    def failed_fit(
+        frequencies_hz: np.ndarray,
+        gains: np.ndarray,
+        guess: np.ndarray,
+        bounds: tuple[list[float], list[float]],
+    ) -> tuple[np.ndarray, np.ndarray, int, bool]:
+        params, cov, dof, _ = real_fit(frequencies_hz, gains, guess, bounds)
+        return params, cov, dof, False
+
+    monkeypatch.setattr(module, "fit_mode", failed_fit)
+    failed = analyze_resonance(clean)
+    assert math.isnan(failed.natural_hz)
+
+    calls = 0
+
+    def out_of_band_refit(
+        frequencies_hz: np.ndarray,
+        gains: np.ndarray,
+        guess: np.ndarray,
+        bounds: tuple[list[float], list[float]],
+    ) -> tuple[np.ndarray, np.ndarray, int, bool]:
+        nonlocal calls
+        calls += 1
+        params, cov, dof, ok = real_fit(frequencies_hz, gains, guess, bounds)
+        if calls == 2:
+            params = params.copy()
+            params[1] = 250.0  # above fk[-1]
+        return params, cov, dof, ok
+
+    monkeypatch.setattr(module, "fit_mode", out_of_band_refit)
+    refit_out = analyze_resonance(clean)
+    assert calls == 2
+    assert math.isnan(refit_out.natural_hz)
+
+
+def test_rigid_cradle_uses_direct_kept_gain_ci() -> None:
+    # Audit F68: when no resonance lies inside the kept band, gain CI
+    # comes directly from the kept flat gains rather than the
+    # ill-conditioned 3-parameter covariance (1.87x inflated before).
+    test = CradleResonanceTest()
+    bench = SimBench(seed=1)
+    result = test.analyze(test.execute(bench.rig(), ListSink()))
+    assert math.isnan(result.natural_hz)
+    hk = np.abs(result.response[result.kept])
+    direct_ci = t95(hk.size - 1) * float(hk.std(ddof=1)) / math.sqrt(hk.size)
+    assert result.gain_ci95_nm_a == pytest.approx(direct_ci, rel=1e-6)
+    assert result.gain_ci95_nm_a < 0.00016

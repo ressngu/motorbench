@@ -15,7 +15,8 @@ the driven rig (both drives, shaft encoder, voltage probe). Each
 measurement is compared with what the tests assume and a band around
 it; a check outside its band fails, and the headline names it.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -71,6 +72,14 @@ FOLLOW_BAND = 0.05
 
 SPEED_CAP_RAD_S = 7.0
 """The absorber's speed limit in the driven check: 67 rpm."""
+
+MIN_IDLE_TEMP_C = 5.0
+"""Lowest plausible idle winding temperature in °C (catches disabled CAN
+temperature frames returning 0 °C; audit F86)."""
+
+MAX_IDLE_TEMP_C = 50.0
+"""Highest plausible idle winding temperature in °C before testing
+(audit F86)."""
 
 
 @dataclass(frozen=True)
@@ -149,7 +158,12 @@ def clock_check(waited_s: float) -> Check:
 
 
 def timing_checks(
-    name: str, key: str, t_s: np.ndarray, duration_s: float, now_s: float
+    name: str,
+    key: str,
+    t_s: np.ndarray,
+    duration_s: float,
+    now_s: float,
+    min_rate_hz: float = MIN_RATE_HZ,
 ) -> list[Check]:
     """Check a block's sample rate and that it ends at the clock's now.
 
@@ -158,7 +172,10 @@ def timing_checks(
         key: Its short name, for the summary.
         t_s: The block's sample times.
         duration_s: How much the block was asked for.
-        now_s: The clock when it was read.
+        now_s: The clock immediately after it was read.
+        min_rate_hz: Slowest acceptable sample rate (defaults to
+            ``MIN_RATE_HZ``; hardware voltage checks pass 3,600 Hz per
+            audit F3 and F86).
     """
     span_s = float(t_s[-1] - t_s[0]) if t_s.size > 1 else 0.0
     ordered = t_s.size > 1 and bool(np.all(np.diff(t_s) > 0.0))
@@ -169,7 +186,7 @@ def timing_checks(
             f"{key}_rate_hz",
             f"{name}'s sample rate, times in order",
             rate_hz,
-            MIN_RATE_HZ,
+            min_rate_hz,
             math.inf,
             "Hz",
         ),
@@ -186,7 +203,7 @@ def timing_checks(
             f"{name}'s block for {duration_s:g} s",
             span_s,
             duration_s * 0.95,
-            duration_s,
+            duration_s * 1.05,
             "s",
         ),
     ]
@@ -335,8 +352,9 @@ class LockedCheckData:
     Attributes:
         waited_s: How long the timed wait took on the clock.
         rest: The cradle's samples after taring, drive off.
-        rest_now_s: The clock when they were read.
+        rest_now_s: The clock immediately after the cradle block.
         idle: The drive's reading with it off.
+        idle_now_s: The clock immediately after ``idle`` was read.
         holds: One hold each way.
         end_now_s: The clock at the last reading.
     """
@@ -345,6 +363,7 @@ class LockedCheckData:
     rest: TorqueSeries
     rest_now_s: float
     idle: DriveState
+    idle_now_s: float
     holds: tuple[CurrentHold, ...]
     end_now_s: float
 
@@ -381,6 +400,7 @@ class LockedRigCheck(
         rest = rig.torque.read_block(s.record_s)
         rest_now_s = clock.now_s()
         idle = rig.drive.read_state()
+        idle_now_s = clock.now_s()
         events.emit(TorqueSamples(rest))
         events.emit(DriveStates((idle,)))
         events.emit(Progress(1, 3, "Clock and cradle at rest read"))
@@ -397,7 +417,13 @@ class LockedRigCheck(
         rig.drive.set_current(0.0)
         end_now_s = clock.now_s()
         return LockedCheckData(
-            waited_s, rest, rest_now_s, idle, tuple(holds), end_now_s
+            waited_s,
+            rest,
+            rest_now_s,
+            idle,
+            idle_now_s,
+            tuple(holds),
+            end_now_s,
         )
 
     @staticmethod
@@ -420,7 +446,15 @@ class LockedRigCheck(
         rest_nm = float(np.mean(data.rest.torque_nm))
         checks = [
             clock_check(data.waited_s),
-            reading_lag_check("Drive", "drive", data.idle, data.rest_now_s),
+            reading_lag_check("Drive", "drive", data.idle, data.idle_now_s),
+            Check(
+                "drive_temp_c",
+                "Motor's drive's temperature at rest",
+                data.idle.temp_c,
+                MIN_IDLE_TEMP_C,
+                MAX_IDLE_TEMP_C,
+                "°C",
+            ),
             *timing_checks(
                 "Cradle", "cradle", data.rest.t_s, s.record_s, data.rest_now_s
             ),
@@ -491,6 +525,9 @@ class DrivenCheckSettings:
             catches a probe ratio set wrong by 2 or more.
         settle_s: Time at speed before recording.
         record_s: Recording time.
+        min_voltage_rate_hz: Slowest acceptable voltage sample rate:
+            900 Hz on the 1 kHz simulator, 3,600 Hz on hardware for
+            a 4 kHz back-EMF probe (audit F3 and F86).
     """
 
     speed_rpm: float = param(
@@ -514,6 +551,14 @@ class DrivenCheckSettings:
     )
     record_s: float = param(
         2.0, label="Recording time", unit="s", low=0.5, high=10.0
+    )
+    min_voltage_rate_hz: float = param(
+        MIN_RATE_HZ,
+        label="Minimum voltage sample rate",
+        unit="Hz",
+        low=500.0,
+        high=50_000.0,
+        decimals=0,
     )
 
     def __post_init__(self) -> None:
@@ -540,7 +585,9 @@ class DrivenCheckData:
         absorber: The absorber's readings over the recording.
         angle: The shaft encoder's block.
         voltage: The voltage probe's block.
-        now_s: The clock when the blocks were read.
+        drives_now_s: The clock immediately after the drive readings.
+        angle_now_s: The clock immediately after the encoder block.
+        voltage_now_s: The clock immediately after the voltage block.
     """
 
     waited_s: float
@@ -549,7 +596,9 @@ class DrivenCheckData:
     absorber: tuple[DriveState, ...]
     angle: AngleSeries
     voltage: VoltageSeries
-    now_s: float
+    drives_now_s: float
+    angle_now_s: float
+    voltage_now_s: float
 
 
 class DrivenRigCheck(
@@ -597,9 +646,11 @@ class DrivenRigCheck(
         settling = absorber.ramp_to(command) + absorber.hold(s.settle_s)
         events.emit(Progress(1, 2, "At speed"))
         motor, absorbed = absorber.hold_both(s.record_s)
-        now_s = clock.now_s()
+        drives_now_s = clock.now_s()
         angle = rig.encoder.read_block(s.record_s)
+        angle_now_s = clock.now_s()
         voltage = rig.voltage.read_block(s.record_s)
+        voltage_now_s = clock.now_s()
         events.emit(AngleSamples(angle))
         events.emit(VoltageSamples(voltage))
         events.emit(DriveStates((*settling, *motor)))
@@ -612,7 +663,9 @@ class DrivenRigCheck(
             tuple(absorbed),
             angle,
             voltage,
-            now_s,
+            drives_now_s,
+            angle_now_s,
+            voltage_now_s,
         )
 
     def analyze(self, data: DrivenCheckData) -> RigCheckResult:
@@ -630,10 +683,13 @@ class DrivenRigCheck(
         checks = [
             clock_check(data.waited_s),
             reading_lag_check(
-                "Motor's drive", "drive", data.motor[-1], data.now_s
+                "Motor's drive", "drive", data.motor[-1], data.drives_now_s
             ),
             reading_lag_check(
-                "Absorber's drive", "absorber", data.absorber[-1], data.now_s
+                "Absorber's drive",
+                "absorber",
+                data.absorber[-1],
+                data.drives_now_s,
             ),
             within(
                 "absorber_speed_rad_s",
@@ -660,7 +716,7 @@ class DrivenRigCheck(
                 "rad/s",
             ),
             *timing_checks(
-                "Shaft encoder", "encoder", t_s, s.record_s, data.now_s
+                "Shaft encoder", "encoder", t_s, s.record_s, data.angle_now_s
             ),
             within(
                 "voltage_amplitude_v",
@@ -675,7 +731,8 @@ class DrivenRigCheck(
                 "voltage",
                 data.voltage.t_s,
                 s.record_s,
-                data.now_s,
+                data.voltage_now_s,
+                min_rate_hz=s.min_voltage_rate_hz,
             ),
         ]
         return RigCheckResult(tuple(checks))

@@ -15,7 +15,8 @@ Later runs apply the result (decision 019), through ``cradle.py``:
 ``CalibratedTorqueSensor`` divides the cradle's readings by the
 sensitivity of their sign.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -25,6 +26,7 @@ from pathlib import Path
 
 import numpy as np
 from matplotlib.figure import Figure
+from numpy.typing import NDArray
 
 from motorbench.events import (
     DriveStates,
@@ -59,6 +61,11 @@ GRAVITY_REL_U = 1e-4 / math.sqrt(3.0)
 A value known to 0.01%, such as from a gravity formula for the rig's
 latitude, taken as rectangular.
 """
+
+RESOLUTION_WINDOWS = 5
+"""Sub-windows per unloaded zero block for measuring indication
+fluctuation without load cycles between readings (five 1 s means over
+the default 5 s block; Weidinger and Foyer, 2019; audit F65)."""
 
 
 @dataclass(frozen=True)
@@ -149,12 +156,16 @@ class Series:
         falling_nm: The readings on the way down, at each step below
             the top, from the lowest.
         zero_after_nm: The reading at the end, with nothing hung.
+        zero_fluctuation_nm: Largest unloaded indication fluctuation
+            (half-span of sub-window means inside an unloaded zero
+            block, with no load cycle between them; audit F65).
     """
 
     zero_nm: float
     rising_nm: tuple[float, ...]
     falling_nm: tuple[float, ...]
     zero_after_nm: float
+    zero_fluctuation_nm: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -180,11 +191,14 @@ class CalibrationRun:
         sides: The positive side, then the negative.
         reference_rel_u: The masses' torque's relative uncertainty.
         temps_c: The motor's temperature at each reading.
+        quantization_nm: The cradle indicator's digital quantization
+            step from the rig file, 0.0 when unquantized (audit F65).
     """
 
     sides: tuple[Side, ...]
     reference_rel_u: float
     temps_c: tuple[float, ...]
+    quantization_nm: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -203,7 +217,8 @@ class SideResult:
             falling; zero at the top.
         fit_error: f_a at each step: the mean's deviation from the fit.
         zero_error_nm: f_0: the largest change of zero over a series.
-        resolution_nm: r: half the span of the zero readings.
+        resolution_nm: r: unloaded sub-window indication fluctuation,
+            floored by the indicator's quantization step.
         uncertainty: W at each step, with k = 2.
     """
 
@@ -301,7 +316,7 @@ class CalibrationTest(
 
         def read(
             direction: int, number: int, mass_kg: float, rising: bool
-        ) -> float:
+        ) -> tuple[float, float]:
             nonlocal done
             rig.clock.wait(s.record_s)
             block = rig.torque.read_block(s.record_s)
@@ -310,6 +325,7 @@ class CalibrationTest(
             events.emit(DriveStates((state,)))
             temps.append(state.temp_c)
             reading = float(np.mean(block.torque_nm))
+            fluctuation = unloaded_fluctuation_nm(block.torque_nm)
             reference = direction * mass_kg * s.gravity_m_s2 * arm_m
             events.emit(
                 TrialRow(
@@ -326,7 +342,7 @@ class CalibrationTest(
             )
             done += 1
             events.emit(Progress(done, total, "Reading"))
-            return reading
+            return reading, fluctuation
 
         sides = []
         for direction in DIRECTIONS:
@@ -337,23 +353,24 @@ class CalibrationTest(
             series = []
             for number in range(1, SERIES + 1):
                 rig.clock.wait(s.settle_s)
-                zero = read(direction, number, 0.0, True)
+                zero, zero_fluct = read(direction, number, 0.0, True)
                 rising = []
                 for mass in masses:
                     hang(mass, side_arm_m)
-                    rising.append(read(direction, number, mass, True))
+                    rising.append(read(direction, number, mass, True)[0])
                 falling = []
                 for mass in reversed(masses[:-1]):
                     hang(mass, side_arm_m)
-                    falling.append(read(direction, number, mass, False))
+                    falling.append(read(direction, number, mass, False)[0])
                 hang(0.0, side_arm_m)
-                zero_after = read(direction, number, 0.0, False)
+                zero_after, after_fluct = read(direction, number, 0.0, False)
                 series.append(
                     Series(
                         zero,
                         tuple(rising),
                         tuple(reversed(falling)),
                         zero_after,
+                        max(zero_fluct, after_fluct),
                     )
                 )
             sides.append(
@@ -365,7 +382,12 @@ class CalibrationTest(
                     tuple(series),
                 )
             )
-        return CalibrationRun(tuple(sides), s.reference_rel_u, tuple(temps))
+        return CalibrationRun(
+            tuple(sides),
+            s.reference_rel_u,
+            tuple(temps),
+            rig.cradle_resolution_nm,
+        )
 
     def analyze(self, data: CalibrationRun) -> CalibrationResult:
         """Find each side's sensitivity and uncertainty."""
@@ -441,19 +463,41 @@ class CalibrationTest(
         plot_calibration(result, path)
 
 
-def analyze_side(side: Side, reference_rel_u: float) -> SideResult:
-    """Calibrate one side, as DIN 51309 and EURAMET cg-14 do.
+def unloaded_fluctuation_nm(torque_nm: NDArray[np.float64]) -> float:
+    """Return half the span of sub-window means inside one zero block.
+
+    Splitting an unloaded block into ``RESOLUTION_WINDOWS`` equal
+    sub-windows measures indication fluctuation with no load cycle
+    between readings, so zero drift f_0 is not counted again as
+    resolution (Weidinger and Foyer, 2019; audit F65).
+    """
+    if torque_nm.size < RESOLUTION_WINDOWS:
+        return 0.0
+    means = [
+        float(np.mean(part))
+        for part in np.array_split(torque_nm, RESOLUTION_WINDOWS)
+    ]
+    return (max(means) - min(means)) / 2.0
+
+
+def analyze_side(
+    side: Side, reference_rel_u: float, quantization_nm: float = 0.0
+) -> SideResult:
+    """Calibrate one side, as EURAMET cg-14 and DIN 51309 do.
 
     Each reading is zeroed by its series' zero. The sensitivity S is
     the least-squares slope of the rising readings against the
     reference, with no constant term (cg-14, 4.4.6.7). Relative to each
     step's mean reading X: repeatability b' = |X1 - X2|, reversibility
-    h = the series' mean |falling - rising|, fit error f_a = X - S M;
+    h = the series' mean |falling - rising|, fit error f_a = |X - S M|;
     the zero error f_0 is relative to the top step, and the resolution
-    r to each step. W = 2 sqrt(b'^2 + 2 r^2 + f_0^2 + f_a^2 + (h /
-    (2 sqrt 3))^2 + w_ref^2), DIN 51309's combination (Weidinger et al.
-    2023, Eq. 26) with the reversibility added as a rectangular
-    half-width, since the motor tests step torque both ways.
+    r (unloaded sub-window fluctuation floored by ``quantization_nm``)
+    to each step. Standard uncertainties follow EURAMET cg-14 v2.0
+    Sec. 5.4 Table 2 and GUM Sec. 4.3.7: w_b' = b'/sqrt(2),
+    w_r = r/(2 sqrt 3) entered twice for loaded minus zero,
+    w_0 = f_0/sqrt(3) (DIN 51309 / Weidinger et al. 2023, Eq. 26),
+    w_fa = f_a/sqrt(6), w_h = h/(2 sqrt 3), and w_ref; expanded with
+    k = 2 (decision 018, note of 2026-12-12; audit F65).
     """
     reference = np.array(side.reference_nm)
     rising = np.array([np.array(s.rising_nm) - s.zero_nm for s in side.series])
@@ -473,15 +517,22 @@ def analyze_side(side: Side, reference_rel_u: float) -> SideResult:
     below_top = np.abs(falling - rising[:, :-1]).mean(axis=0) / size[:-1]
     reversibility = np.append(below_top, 0.0)
     fit_error = np.abs(mean - sensitivity * reference) / size
-    zeros = [z for s in side.series for z in (s.zero_nm, s.zero_after_nm)]
     zero_error_nm = max(abs(s.zero_after_nm - s.zero_nm) for s in side.series)
-    resolution_nm = (max(zeros) - min(zeros)) / 2.0
+    resolution_nm = max(
+        quantization_nm,
+        *(s.zero_fluctuation_nm for s in side.series),
+    )
+    w_repeatability = repeatability / math.sqrt(2.0)
+    w_resolution = resolution_nm / size / (2.0 * math.sqrt(3.0))
+    w_zero = zero_error_nm / size[-1] / math.sqrt(3.0)
+    w_fit = fit_error / math.sqrt(6.0)
+    w_reversibility = reversibility / (2.0 * math.sqrt(3.0))
     uncertainty = 2.0 * np.sqrt(
-        repeatability**2
-        + 2.0 * (resolution_nm / size) ** 2
-        + (zero_error_nm / size[-1]) ** 2
-        + fit_error**2
-        + (reversibility / (2.0 * math.sqrt(3.0))) ** 2
+        w_repeatability**2
+        + 2.0 * w_resolution**2
+        + w_zero**2
+        + w_fit**2
+        + w_reversibility**2
         + reference_rel_u**2
     )
     return SideResult(
@@ -502,7 +553,10 @@ def analyze_side(side: Side, reference_rel_u: float) -> SideResult:
 
 def analyze_calibration(run: CalibrationRun) -> CalibrationResult:
     """Calibrate both sides, and note the temperature range."""
-    sides = tuple(analyze_side(s, run.reference_rel_u) for s in run.sides)
+    sides = tuple(
+        analyze_side(s, run.reference_rel_u, run.quantization_nm)
+        for s in run.sides
+    )
     temps = run.temps_c
     return CalibrationResult(sides, max(temps) - min(temps))
 

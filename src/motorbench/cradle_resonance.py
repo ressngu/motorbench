@@ -13,7 +13,8 @@ the low-frequency gain, the way sensors state their frequency range.
 Every reading is sent out as events, so the run folder keeps them
 (decision 005).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -26,7 +27,8 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from scipy import optimize, signal
 
-from motorbench.events import EventSink, Progress, TorqueSamples
+from motorbench.events import DriveStates, EventSink, Progress, TorqueSamples
+from motorbench.interfaces import DriveState, TorqueSeries
 from motorbench.intervals import t95
 from motorbench.params import (
     check_params,
@@ -39,7 +41,7 @@ from motorbench.procedure import (
     TestWithSettings,
 )
 from motorbench.rounding import with_interval
-from motorbench.sweep import PERIOD_S, Record, drive
+from motorbench.sweep import PERIOD_S, Record
 
 MIN_COHERENCE = 0.85
 """Lee et al.'s (2019, Sec. II-B-2) threshold for a kept frequency."""
@@ -74,6 +76,14 @@ SETTLE_S = 1.0
 
 CHUNK_S = 1.0
 """The recording is driven in pieces this long, for the progress bar."""
+
+READ_MARGIN_S = 0.05
+"""Extra history requested on each torque read so no samples are missed
+between chunks, with overlap removed by timestamp (audit F68)."""
+
+MIN_COHERENT_BINS = 4
+"""Minimum coherent frequencies required to fit the three mode
+parameters with at least one degree of freedom (audit F68)."""
 
 
 @dataclass(frozen=True)
@@ -237,10 +247,11 @@ class CradleResonanceTest(
     def execute(self, rig: Rig, events: EventSink) -> CradleResonanceRun:
         """Tare, then drive the random current and record the cradle.
 
-        The current is sent and the drive read every 1 ms, in 1 s
-        pieces, so the progress bar moves; the cradle's samples are
-        read after each piece, so no buffer need hold the whole
-        recording.
+        One continuous ``Ticker`` drives the entire settling and
+        recording run at 1 ms without per-chunk resets (audit F68). The
+        cradle's samples are read each second with timestamp
+        deduplication so no buffer need hold the whole recording and no
+        samples are dropped or duplicated across chunk boundaries.
         """
         s = self.settings
         current = s.current_a()
@@ -248,34 +259,57 @@ class CradleResonanceTest(
         rig.drive.enable()
         send = rig.drive.set_current
 
-        def piece(start: int) -> Record:
-            def command(t_s: float) -> float:
-                index = min(start + round(t_s / PERIOD_S), current.size - 1)
-                return float(current[index])
-
-            return drive(rig, events, send, command, CHUNK_S, PERIOD_S)
-
         settle = round(SETTLE_S / PERIOD_S)
-        drive(
-            rig,
-            events,
-            send,
-            lambda t_s: float(current[min(round(t_s / PERIOD_S), settle)]),
-            SETTLE_S,
-            PERIOD_S,
-        )
-        pieces, blocks = [], []
         total = math.ceil(s.record_s / CHUNK_S)
+        chunk_ticks = round(CHUNK_S / PERIOD_S)
+        start_s = rig.clock.now_s()
+        ticker = rig.clock.ticker(PERIOD_S)
+
+        settle_states: list[DriveState] = []
+        for _ in range(settle):
+            now_s = rig.clock.now_s()
+            index = min(round((now_s - start_s) / PERIOD_S), settle)
+            send(float(current[index]))
+            ticker.wait()
+            settle_states.append(rig.drive.read_state())
+        events.emit(DriveStates(tuple(settle_states)))
+
+        times: list[float] = []
+        commands: list[float] = []
+        all_states: list[DriveState] = []
+        blocks: list[TorqueSeries] = []
+        torque_since_s = rig.clock.now_s()
         for done in range(total):
-            pieces.append(piece(settle + round(done * CHUNK_S / PERIOD_S)))
-            blocks.append(rig.torque.read_block(CHUNK_S))
-            events.emit(TorqueSamples(blocks[-1]))
+            chunk_states: list[DriveState] = []
+            for _ in range(chunk_ticks):
+                now_s = rig.clock.now_s()
+                index = min(
+                    round((now_s - start_s) / PERIOD_S), current.size - 1
+                )
+                value = float(current[index])
+                send(value)
+                times.append(now_s)
+                commands.append(value)
+                ticker.wait()
+                chunk_states.append(rig.drive.read_state())
+            events.emit(DriveStates(tuple(chunk_states)))
+            all_states.extend(chunk_states)
+            now_s = rig.clock.now_s()
+            raw = rig.torque.read_block(
+                max(CHUNK_S, now_s - torque_since_s + READ_MARGIN_S)
+            )
+            keep = raw.t_s > torque_since_s
+            block = TorqueSeries(raw.t_s[keep], raw.torque_nm[keep])
+            if block.t_s.size:
+                torque_since_s = float(block.t_s[-1])
+            blocks.append(block)
+            events.emit(TorqueSamples(block))
             events.emit(Progress(done + 1, total, "Recording", "s"))
         send(0.0)
         record = Record(
-            np.concatenate([p.t_s for p in pieces]),
-            np.concatenate([p.command for p in pieces]),
-            tuple(state for p in pieces for state in p.states),
+            np.array(times, dtype=np.float64),
+            np.array(commands, dtype=np.float64),
+            tuple(all_states),
         )
         return CradleResonanceRun(
             record,
@@ -374,12 +408,23 @@ class CradleResonanceTest(
         plot_resonance(result, path)
 
 
+def _deduplicate(
+    t_s: NDArray[np.float64], values: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return samples sorted with strictly increasing timestamps."""
+    unique_t, index = np.unique(t_s, return_index=True)
+    return (
+        np.asarray(unique_t, dtype=np.float64),
+        np.asarray(values[index], dtype=np.float64),
+    )
+
+
 def fit_mode(
     frequencies_hz: NDArray[np.float64],
     gains: NDArray[np.float64],
     guess: NDArray[np.float64],
     bounds: tuple[list[float], list[float]],
-) -> tuple[NDArray[np.float64], NDArray[np.float64], int]:
+) -> tuple[NDArray[np.float64], NDArray[np.float64], int, bool]:
     """Fit the mode's magnitude on a log scale by least squares.
 
     Args:
@@ -389,7 +434,8 @@ def fit_mode(
         bounds: Their lower and upper bounds.
 
     Returns:
-        The parameters, their covariance and the degrees of freedom.
+        The parameters, their covariance, the degrees of freedom, and
+        whether the optimizer converged.
     """
 
     def residuals(p: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -402,23 +448,44 @@ def fit_mode(
     variance = float(fit.fun @ fit.fun) / dof
     jac = np.asarray(fit.jac, dtype=float)  # dense: no sparsity given
     cov = np.linalg.pinv(jac.T @ jac) * variance
-    return np.asarray(fit.x, dtype=float), cov, dof
+    return np.asarray(fit.x, dtype=float), cov, dof, bool(fit.success)
 
 
 def analyze_resonance(run: CradleResonanceRun) -> CradleResonanceResult:
     """Estimate H1 and the coherence, then fit the cradle's mode.
 
-    The cradle's samples are interpolated to the drive's reading times,
-    and both lose their means. Welch's method, with Hann windows of
-    SEGMENT samples overlapping by half, gives the spectra. The
-    magnitude is fitted on a log scale by least squares, with
-    intervals from the covariance and Student's t. If the mode lies
-    within the kept frequencies, it is fitted again up to FIT_SPAN
-    times its natural frequency.
+    Duplicate timestamps are removed and, when the drive's timestamps
+    depart from a uniform 1 ms grid, both current and torque are
+    resampled onto one before Welch's method (audit F68). Welch's
+    method, with Hann windows of SEGMENT samples overlapping by half,
+    gives the spectra. The magnitude is fitted on a log scale by least
+    squares, with intervals from the covariance and Student's t when a
+    mode lies within the kept frequencies; otherwise the low-frequency
+    gain and its 95% interval come directly from the flat kept gains.
+
+    Raises:
+        RuntimeError: If fewer than ``MIN_COHERENT_BINS`` frequencies
+            reach ``MIN_COHERENCE``.
     """
-    t_s = np.array([state.t_s for state in run.record.states])
-    current = np.array([state.iq_a for state in run.record.states])
-    torque = np.interp(t_s, run.torque_t_s, run.torque_nm)
+    raw_t = np.array([state.t_s for state in run.record.states], dtype=float)
+    raw_i = np.array([state.iq_a for state in run.record.states], dtype=float)
+    t_s, current = _deduplicate(raw_t, raw_i)
+    torque_t_s, torque_nm = _deduplicate(run.torque_t_s, run.torque_nm)
+    uniform = (
+        t_s.size > 1
+        and np.allclose(np.diff(t_s), PERIOD_S, rtol=0.0, atol=1e-6)
+        and float(t_s[0]) >= float(torque_t_s[0]) - 1e-9
+        and float(t_s[-1]) <= float(torque_t_s[-1]) + 1e-9
+    )
+    if uniform:
+        torque = np.interp(t_s, torque_t_s, torque_nm)
+    else:
+        start_t = max(float(t_s[0]), float(torque_t_s[0]))
+        end_t = min(float(t_s[-1]), float(torque_t_s[-1]))
+        count = math.floor((end_t - start_t) / PERIOD_S) + 1
+        grid = start_t + np.arange(count, dtype=np.float64) * PERIOD_S
+        current = np.interp(grid, t_s, current)
+        torque = np.interp(grid, torque_t_s, torque_nm)
     current = current - current.mean()
     torque = torque - torque.mean()
     fs = 1.0 / PERIOD_S
@@ -427,10 +494,26 @@ def analyze_resonance(run: CradleResonanceRun) -> CradleResonanceResult:
     _, pxy = signal.csd(current, torque, fs, nperseg=SEGMENT)
     in_band = (f > 0.0) & (f <= run.band_hz)
     f, pxx, pyy, pxy = f[in_band], pxx[in_band], pyy[in_band], pxy[in_band]
-    response = pxy / pxx
-    coherence = np.abs(pxy) ** 2 / (pxx * pyy)
-    kept = coherence >= MIN_COHERENCE
+    response = np.divide(pxy, pxx, out=np.zeros_like(pxy), where=pxx > 0.0)
+    denom = pxx * pyy
+    coherence = np.divide(
+        np.abs(pxy) ** 2,
+        denom,
+        out=np.zeros_like(denom),
+        where=denom > 0.0,
+    )
+    kept = (
+        (coherence >= MIN_COHERENCE)
+        & np.isfinite(response)
+        & (np.abs(response) > 0.0)
+    )
     fk, hk = f[kept], np.abs(response[kept])
+    if fk.size < MIN_COHERENT_BINS:
+        raise RuntimeError(
+            f"Only {fk.size} frequencies reached coherence {MIN_COHERENCE:g}"
+            f" (at least {MIN_COHERENT_BINS} are needed to fit the cradle"
+            " mode): check that the cradle reads torque and current flows."
+        )
 
     # Starting points: the gain of the lowest twentieth of the kept
     # frequencies, the peak's frequency and a light damping ratio. The
@@ -442,22 +525,43 @@ def analyze_resonance(run: CradleResonanceRun) -> CradleResonanceResult:
     )
     guess[1] = max(guess[1], 1.5 * float(fk[0]))
     bounds = ([-np.inf, float(fk[0]), 1e-3], [np.inf, 5.0 * run.band_hz, 2.0])
-    params, cov, dof = fit_mode(fk, hk, guess, bounds)
-    seen = params[1] < float(fk[-1])
+    params, cov, dof, ok = fit_mode(fk, hk, guess, bounds)
+    seen = ok and float(params[1]) < float(fk[-1])
     if seen:
         # Again, up to FIT_SPAN times the natural frequency only.
-        near = fk <= FIT_SPAN * params[1]
-        params, cov, dof = fit_mode(fk[near], hk[near], params, bounds)
-    t_95 = t95(dof)
-    gain = math.exp(float(params[0]))
-    natural, damping = float(params[1]), float(params[2])
+        near = fk <= FIT_SPAN * float(params[1])
+        if int(near.sum()) >= MIN_COHERENT_BINS:
+            refit_params, refit_cov, refit_dof, refit_ok = fit_mode(
+                fk[near], hk[near], params, bounds
+            )
+            if refit_ok:
+                params, cov, dof = refit_params, refit_cov, refit_dof
+                seen = float(params[1]) < float(fk[-1])
+            else:
+                seen = False
     if seen:
+        t_95 = t95(dof)
+        gain = math.exp(float(params[0]))
+        gain_ci95 = t_95 * gain * math.sqrt(cov[0, 0])
+        natural, damping = float(params[1]), float(params[2])
+        natural_ci95 = t_95 * math.sqrt(cov[1, 1])
+        damping_ci95 = t_95 * math.sqrt(cov[2, 2])
         flat = flat_ratio(damping) * natural
         bound = False
     else:
+        ref_gain = math.exp(float(params[0])) if ok else float(np.median(low))
+        within = np.abs(hk / ref_gain - 1.0) <= FLAT_SHARE
+        flat_gains = hk[within] if int(within.sum()) >= 2 else hk
+        gain = float(flat_gains.mean())
+        gain_ci95 = (
+            t95(flat_gains.size - 1)
+            * float(flat_gains.std(ddof=1))
+            / math.sqrt(flat_gains.size)
+        )
         within = np.abs(hk / gain - 1.0) <= FLAT_SHARE
         flat = float(fk[-1] if within.all() else fk[np.argmin(within)])
         bound = bool(within.all())
+        natural = natural_ci95 = damping = damping_ci95 = math.nan
     rms = float(np.sqrt(np.mean(current**2)))
     return CradleResonanceResult(
         frequencies_hz=f,
@@ -465,11 +569,11 @@ def analyze_resonance(run: CradleResonanceRun) -> CradleResonanceResult:
         coherence=coherence,
         kept=kept,
         gain_nm_a=gain,
-        gain_ci95_nm_a=t_95 * gain * math.sqrt(cov[0, 0]),
-        natural_hz=natural if seen else math.nan,
-        natural_ci95_hz=t_95 * math.sqrt(cov[1, 1]) if seen else math.nan,
-        damping_ratio=damping if seen else math.nan,
-        damping_ci95=t_95 * math.sqrt(cov[2, 2]) if seen else math.nan,
+        gain_ci95_nm_a=gain_ci95,
+        natural_hz=natural,
+        natural_ci95_hz=natural_ci95,
+        damping_ratio=damping,
+        damping_ci95=damping_ci95,
         flat_hz=flat,
         flat_is_lower_bound=bound,
         rms_current_a=rms,

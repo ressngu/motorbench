@@ -28,7 +28,7 @@ Each adapter implements its interface in `interfaces.py` and gets a contract tes
 ## 3. Before rig day
 
 1. **Timing (RT-5).** On the rig's computer, with the window open and a browser running: `uv run python scripts/measure_timing.py --seconds 600`. Decision 029's budget: 99.99% of 1 ms ticks within one period, none later than 0.5 s. If it is not met, the 1 ms waveforms move to the hub.
-2. **The rig file.** Copy `rig_files/simulated.toml` and give the real arm, load cells and serial numbers, full scale, supply window and absorber limits, with `interlocks = true` and the 100 ms `reading_timeout_s` (decisions 031 and 032). Start the window with `--rig` and the file.
+2. **The rig file.** Copy `rig_files/simulated.toml` and give the real arm, load cells and serial numbers, full scale, optional indicator quantization step `resolution_nm` (audit F65 and F30), supply window and absorber limits, with `interlocks = true` and the 100 ms `reading_timeout_s` (decisions 031 and 032). Start the window with `--rig` and the file.
 3. **The motor file.** The BotWheel's ships with motorbench; another motor needs its own, with each published value's convention (decision 030).
 4. **Clocks (RT-6).** With the hub, the drives and the AD3 connected, align their time stamps to the hub's, as the rig plan says, and measure the offset left. It must be under one period, 1 ms; the rig checks catch only a stream more than 50 ms behind.
 5. **STOP (RT-10).** With the hub's heartbeat at 100 ms or less, time how long the drives take to turn off after STOP is pressed, and after the USB cable is pulled. Write both in `failure-modes.md`.
@@ -39,12 +39,12 @@ The window lists the tests in this order (decision 026). Each step needs the one
 
 1. **Interlocks.** With the drives unpowered, start a locked test with the shaft lock out, then a free test with the guard open: each must be refused, saying which switch to set.
 2. **Direction (F19).** After ODrive's calibration, command a slow positive speed from `odrivetool` and watch the shaft from its end. Record the observed direction in the rig file as `positive = "counterclockwise"` or `"clockwise"`; every run then records it, and the datasheet states it.
-3. **Rig check, locked.** All 10 checks pass: each stream's clock and rate, the cradle's zero, and its torque per amp in sign and scale. Keep "Signals…" open while it runs: the arrows of the ODrive's and the hub's links should light as commands go out and readings come back through their adapters (decisions 033 and 034).
+3. **Rig check, locked.** All 11 checks pass: each stream's clock and rate, the drive's idle temperature (5 to 50 °C, confirming `Get_Temperature` CAN frames are enabled; audit F86), the cradle's zero, and its torque per amp in sign and scale. Keep "Signals…" open while it runs: the arrows of the ODrive's and the hub's links should light as commands go out and readings come back through their adapters (decisions 033 and 034).
 4. **Cradle calibration.** Then compare its resolution with the 25 mN·m cogging the BotWheel should show; if the resolution is not well below it, use the smaller load-cell pair for the cogging test (F30).
 5. **Cradle resonance.** The flat band must cover what the torque tests read; a mode near 500 Hz needs F25's filter first.
 6. **The locked and free tests,** top to bottom in the window. The thermal test ends the locked group because it leaves the motor hot.
-7. **Rig check, driven,** once the absorber is coupled. All 13 checks pass: the encoder's and the voltage probe's rate, clock, sign and scale.
-8. **The absorber's tests,** turning and then loading the motor, and then the datasheet.
+7. **Rig check, driven,** once the absorber is coupled. Set `Minimum voltage sample rate` to 3,600 Hz to enforce the 4 kHz back-EMF probe rate on hardware (audit F3 and F86). All 13 checks pass: the encoder's and the voltage probe's rate, clock, sign and scale.
+8. **The absorber's tests,** turning and then loading the motor, and then the datasheet. A dedicated loaded commissioning check verifying `ibus_a` polarity and absorber Kt against the cradle is deferred to this hardware phase alongside F34 (decision 025, note of 2026-12-12).
 
 ## 5. What carries over from the simulator
 
@@ -52,7 +52,7 @@ On the rig no result has a known truth, so the software-in-the-loop tolerances g
 
 | Check | On the simulator (v0.25.0) | On the rig, passes when |
 | --- | --- | --- |
-| Rig checks | All 10 and all 13 pass | All pass |
+| Rig checks | All 11 and all 13 pass | All pass |
 | Kt from torque against Kt from back-EMF | E_n = 0.14 | \|E_n\| ≤ 1 |
 | Km from Kt and R against Km from the shorted drag | E_n = 0.38 | \|E_n\| ≤ 1 |
 | Kt against ODrive's published 0.951 N·m/A | +0.0099% | Reported, not judged: ODrive calls its figures approximate |

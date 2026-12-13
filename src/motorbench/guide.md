@@ -2,7 +2,7 @@
 
 The "?" button beside the test in the window opens this guide at the chosen test ([decision 033](../../docs/decisions/033-setup-choice-guide-and-signals.md)). The guide begins with three general pages, which describe the purpose of motorbench, the rig-day workflow and the Signals view. Each setup then follows in the window's order, together with the pages of its tests. Every simulated result below comes from the simulated BotWheel at the default settings and seed 1, and it is compared with the values built into the simulator.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.
 
 ## About motorbench
 
@@ -64,23 +64,24 @@ The check describes the rig rather than the motor. A reversed cradle, a wrongly 
 
 ### Procedure
 
-The check times the clock over a 0.5 s wait. It confirms that the drive's readings and the cradle's samples carry the run's clock, that the cradle samples at 1 kHz, and that the cradle reads zero after taring. The drive then holds 1 A in each direction. The drive's current must follow the command within 5%, and the cradle's torque divided by the current must equal the expected torque constant, with the same sign, within 30%. Each of the ten checks reports its measured value and the band it had to fall within. The check takes about 10 seconds.
+The check times the clock over a 0.5 s wait. It confirms that the drive's readings and the cradle's samples carry the run's clock, that the drive reports a plausible idle temperature between 5 and 50 °C, that the cradle samples at 1 kHz, and that the cradle reads zero after taring. The drive then holds 1 A in each direction. The drive's current must follow the command within 5%, and the cradle's torque divided by the current must equal the expected torque constant, with the same sign, within 30%. Each of the eleven checks reports its measured value and the band it had to fall within. The check takes about 10 seconds.
 
 ### Rig setup and signals
 
-The rotor is locked and the absorber is uncoupled. The program sends a tare to the cradle, and it sends enable, ±1 A and disable to the motor's drive. It reads the drive's current and the cradle's torque samples.
+The rotor is locked and the absorber is uncoupled. The program sends a tare to the cradle, and it sends enable, ±1 A and disable to the motor's drive. It reads the drive's current and temperature and the cradle's torque samples.
 
 ### Simulated result
 
-All ten checks pass, with the values below. The unit tests build one fault for each check, such as a clock whose waits run long or a cradle that was never tared, and each fault fails its own check and no other ([the audit](../../docs/audit.md), TST-4).
+All eleven checks pass, with the values below. The unit tests build one fault for each check, such as a clock whose waits run long, a drive whose temperature reads 0 °C, or a cradle that was never tared, and each fault fails its own check and no other ([the audit](../../docs/audit.md), TST-4).
 
 | Check | Simulated value | Accepted band |
 | --- | --- | --- |
 | The clock over a 0.5 s wait | 0.5 s | 0.495 to 0.55 s |
 | Drive's reading before the clock's now | 0 s | 0 to 0.05 s |
+| Motor's drive's temperature at rest | 24.89 °C | 5 to 50 °C |
 | Cradle's sample rate, times in order | 1000 Hz | at least 900 Hz |
 | Cradle's newest sample before the clock's now | 0 s | 0 to 0.05 s |
-| Cradle's block for 1 s | 0.999 s | 0.95 to 1 s |
+| Cradle's block for 1 s | 0.999 s | 0.95 to 1.05 s |
 | Cradle at rest after taring | 0.0004848 N·m | −0.04755 to 0.04755 N·m |
 | Drive's current at +1 A | 0.9919 A | 0.95 to 1.05 A |
 | Cradle's torque per amp at +1 A | 0.94 N·m/A | 0.6657 to 1.236 N·m/A |
@@ -109,7 +110,7 @@ The shaft is free, both drives are off, and the calibration arm is fixed to the 
 
 ### Simulated result
 
-The sensitivity is 0.999994 ± 0.000017 for positive torque and 1.00000 ± 0.00001 for negative torque, against 1 in the simulator, and W is 0.084%.
+The sensitivity is 0.999994 ± 0.000017 for positive torque and 1.00000 ± 0.00001 for negative torque, against 1 in the simulator, and W is 0.081%.
 
 ![Cradle calibration, simulated run](guide_figures/calibration.png)
 
@@ -140,7 +141,7 @@ The rotor is locked and the absorber is uncoupled. The program sends a new curre
 
 ### Simulated result
 
-The simulated cradle is rigid by default, so no resonance appears. The response is flat within 5% to at least 199.7 Hz, with a low-frequency gain of 0.93180 ± 0.00082 N·m/A, which is K<sub>t</sub> at that single rotor angle.
+The simulated cradle is rigid by default, so no resonance appears. The response is flat within 5% to at least 199.7 Hz, with a low-frequency gain of 0.93187 ± 0.00076 N·m/A, which is K<sub>t</sub> at that single rotor angle.
 
 ![Cradle resonance, simulated run](guide_figures/cradle_resonance.png)
 
@@ -391,7 +392,7 @@ Like the locked check, this check describes the rig rather than the motor. A pro
 
 ### Procedure
 
-The motor's drive stays off while the absorber turns the shaft forward at 30 rpm. The absorber's speed must follow its command within 5%. The motor's drive and the shaft encoder must report the same speed, with the same sign, within 5%. The voltage's amplitude must equal the expected back-EMF constant times the speed within 30%. The encoder and the probe must sample at 1 kHz on the run's clock. The check has thirteen parts and takes about 10 seconds.
+The motor's drive stays off while the absorber turns the shaft forward at 30 rpm. The absorber's speed must follow its command within 5%. The motor's drive and the shaft encoder must report the same speed, with the same sign, within 5%. The voltage's amplitude must equal the expected back-EMF constant times the speed within 30%. The encoder must sample at 1 kHz on the run's clock, and the voltage probe must meet the configured minimum voltage sample rate (900 Hz on the simulator, or 3,600 Hz on hardware for a 4 kHz back-EMF probe). The check has thirteen parts and takes about 10 seconds.
 
 ### Rig setup and signals
 
@@ -411,11 +412,11 @@ All thirteen checks pass, with the values below, and each has a fault of its own
 | Shaft encoder's speed against the absorber's | 3.142 rad/s | 2.985 to 3.299 rad/s |
 | Shaft encoder's sample rate, times in order | 1000 Hz | at least 900 Hz |
 | Shaft encoder's newest sample before the clock's now | 0 s | 0 to 0.05 s |
-| Shaft encoder's block for 2 s | 1.999 s | 1.9 to 2 s |
+| Shaft encoder's block for 2 s | 1.999 s | 1.9 to 2.1 s |
 | Voltage's amplitude against k<sub>e</sub> times speed | 3.456 V | 2.414 to 4.483 V |
 | Voltage probe's sample rate, times in order | 1000 Hz | at least 900 Hz |
 | Voltage probe's newest sample before the clock's now | 0 s | 0 to 0.05 s |
-| Voltage probe's block for 2 s | 1.999 s | 1.9 to 2 s |
+| Voltage probe's block for 2 s | 1.999 s | 1.9 to 2.1 s |
 
 ### References
 

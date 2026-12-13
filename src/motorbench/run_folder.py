@@ -400,7 +400,15 @@ class Run[DataT, ResultT]:
             torque = CalibratedTorqueSensor(torque, self.calibration)
         self.folder: Path | None = None
         self._rig = replace(
-            rig, drive=self.drive, absorber=absorber, torque=torque
+            rig,
+            drive=self.drive,
+            absorber=absorber,
+            torque=torque,
+            cradle_resolution_nm=(
+                rig.cradle_resolution_nm
+                if cradle is None
+                else cradle.resolution_nm
+            ),
         )
         self._root = root
         self._rig_info = dict(rig_info)
@@ -691,7 +699,10 @@ def latest_calibration(
             if too_old:
                 return None
             return CradleCalibration.from_run(
-                run.folder.name, run.info["settings"], run.summary
+                run.folder.name,
+                run.info["settings"],
+                run.summary,
+                resolution_nm=0.0 if cradle is None else cradle.resolution_nm,
             )
     return None
 
