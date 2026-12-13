@@ -10,7 +10,8 @@ part of torque over speed that leads by 90° is the inertia's: ωJ
 (decision 013). Every reading is sent out as events, so the run
 folder keeps them (decision 005).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
+reviewed and edited by me.
 """
 
 import math
@@ -388,7 +389,7 @@ def inertia_at(record: Record, frequency_hz: float, kt_nm_a: float) -> float:
     keep = fitted_periods(t_s, frequency_hz, start_s)
     speed_x, speed_r2 = sine_fit(t_s[keep], speed[keep], frequency_hz)
     current_x, current_r2 = sine_fit(t_s[keep], current[keep], frequency_hz)
-    if min(speed_r2, current_r2) < MIN_FIT_R2:
+    if min(speed_r2, current_r2) < MIN_FIT_R2 or speed_x == 0j:
         return math.nan
     impedance = kt_nm_a * current_x / speed_x
     return impedance.imag / (2.0 * math.pi * frequency_hz)

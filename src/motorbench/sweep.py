@@ -8,7 +8,8 @@ noise and harmonics at other frequencies: the stepped-sine method
 (Pintelon and Schoukens, 2012, Sec. 5.2.2). The ratio of the two fitted
 sines is the frequency response at that frequency (decision 012).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
+reviewed and edited by me.
 """
 
 import math
@@ -44,6 +45,14 @@ MIN_FIT_R2 = 0.85
 
 By analogy with the coherence above 0.85 that Lee et al. (2019, Sec.
 II-B-2) required.
+"""
+
+ZERO_SIGNAL_REL_TOL = 1e-12
+"""Relative standard-deviation floor below which a reading is constant.
+
+Signals whose centered standard deviation is at or below this share of
+max(1, |mean|) carry only floating-point rounding dust and return
+(0j, 0.0) instead of a false R² = 1.0 fit (audit F58).
 """
 
 
@@ -158,14 +167,25 @@ def sine_fit(
     """Fit values with an offset plus a sine at frequency_hz.
 
     Returns the sine's phasor X, so that values ≈ c + Re(X e^(jωt)),
-    and the share of the values' variance the fit explains (R²).
+    and the share of the values' variance the fit explains (R²). A
+    constant or zero-motion signal returns (0j, 0.0) (audit F58).
     """
+    if values.size == 0:
+        return 0j, 0.0
+    mean = float(values.mean())
+    centered = values - mean
+    scale = max(1.0, abs(mean))
+    if (
+        float(np.ptp(values)) == 0.0
+        or float(np.var(centered)) <= (ZERO_SIGNAL_REL_TOL * scale) ** 2
+    ):
+        return 0j, 0.0
     w = 2.0 * math.pi * frequency_hz * t_s
     basis = np.column_stack([np.ones_like(w), np.cos(w), np.sin(w)])
     coef, *_ = np.linalg.lstsq(basis, values, rcond=None)
     spread = float(np.var(values))
     residual = float(np.var(values - basis @ coef))
-    r_squared = 1.0 - residual / spread if spread > 0.0 else 1.0
+    r_squared = 1.0 - residual / spread if spread > 0.0 else 0.0
     return complex(coef[1], -coef[2]), r_squared
 
 
@@ -193,4 +213,6 @@ def response(
     t_s, values = record.reading(field)
     keep = fitted_periods(t_s, frequency_hz, start_s)
     output, r_squared = sine_fit(t_s[keep], values[keep], frequency_hz)
+    if command == 0j:
+        return 0j, 0.0
     return output / command, r_squared

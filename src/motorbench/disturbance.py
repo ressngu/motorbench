@@ -9,7 +9,8 @@ angle it causes. Its lowest value is where a disturbance moves the
 shaft most (decision 015). Every reading of both drives is sent out
 as events, so the run folder keeps them (decision 005).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
+reviewed and edited by me.
 """
 
 import math
@@ -140,21 +141,34 @@ class DisturbanceResult:
     error_t_s: NDArray[np.float64]
     error_rad: NDArray[np.float64]
 
-    def lowest(self) -> tuple[list[float], list[float]]:
-        """Return each trial's lowest stiffness and its frequency.
+    def _lowest_trials(self) -> tuple[list[float], list[float], bool]:
+        """Return each trial's lowest stiffness, frequency and flag.
 
-        Both are NaN if no frequency's fits reach MIN_FIT_R2.
+        The flag is True when every trial was interpolated at an
+        interior minimum (audit F63).
         """
         if not self.kept.any():
             nan = [math.nan] * len(self.vri_rad)
-            return nan, nan
+            return nan, nan, False
         f = self.frequencies_hz[self.kept]
         magnitude = np.abs(self.stiffness[:, self.kept])
-        at = magnitude.argmin(axis=1)
+        found = [_quadratic_minimum(f, row) for row in magnitude]
         return (
-            [float(row[i]) for row, i in zip(magnitude, at, strict=True)],
-            [float(f[i]) for i in at],
+            [k for k, _, _ in found],
+            [freq for _, freq, _ in found],
+            all(interp for _, _, interp in found),
         )
+
+    def lowest(self) -> tuple[list[float], list[float]]:
+        """Return each trial's lowest stiffness and its frequency.
+
+        Interior minima are interpolated with a local 3-point quadratic
+        in (log f, log |K|); endpoints fall back to the grid point
+        (audit F63, decision 015 note of 2026-12-12). Both are NaN if
+        no frequency's fits reach MIN_FIT_R2.
+        """
+        lowest_k, at_hz, _ = self._lowest_trials()
+        return lowest_k, at_hz
 
 
 class DisturbanceTest(
@@ -224,12 +238,17 @@ class DisturbanceTest(
                 )
                 records.append(record)
                 stiffness, r_squared = stiffness_at(record, frequency_hz)
+                stiffness_mag = abs(stiffness)
                 events.emit(
                     TrialRow(
                         {
                             "trial": number,
                             "frequency_hz": frequency_hz,
-                            "stiffness_db": 20.0 * math.log10(abs(stiffness)),
+                            "stiffness_db": (
+                                20.0 * math.log10(stiffness_mag)
+                                if stiffness_mag > 0.0
+                                else math.nan
+                            ),
                             "fit_r2": r_squared,
                         }
                     )
@@ -259,19 +278,26 @@ class DisturbanceTest(
     def summary(self, result: DisturbanceResult) -> dict[str, float]:
         """Return the VRI and the lowest stiffness, with intervals.
 
-        A value is left out if any trial lacks it.
+        A value is left out if any trial lacks it. If any trial's lowest
+        stiffness falls at an endpoint of the kept frequencies, no
+        quadratic interpolation occurs and the frequency interval is
+        omitted (audit F63).
         """
         out: dict[str, float] = {}
-        lowest, at_hz = result.lowest()
+        lowest, at_hz, interpolated = result._lowest_trials()
         for name, unit, values in (
             ("vri", "rad", list(result.vri_rad)),
             ("min_stiffness", "nm_rad", lowest),
-            ("min_stiffness_freq", "hz", at_hz),
         ):
             stat = mean_ci(list(values))
             if stat is not None:
                 out[f"{name}_{unit}"] = stat[0]
                 out[f"{name}_ci95_{unit}"] = stat[1]
+        freq_stat = mean_ci(at_hz)
+        if freq_stat is not None:
+            out["min_stiffness_freq_hz"] = freq_stat[0]
+            if interpolated:
+                out["min_stiffness_freq_ci95_hz"] = freq_stat[1]
         out["frequencies_used"] = float(result.kept.sum())
         out["min_fit_r2"] = float(result.fit_r2.min())
         return out
@@ -297,7 +323,7 @@ class DisturbanceTest(
                 label,
                 summary[f"{name}_{suffix}"],
                 unit,
-                summary[f"{name}_ci95_{suffix}"],
+                summary.get(f"{name}_ci95_{suffix}"),
             )
             for name, suffix, label, unit in rows
             if f"{name}_{suffix}" in summary
@@ -324,19 +350,63 @@ class DisturbanceTest(
         plot_disturbance(result, path)
 
 
+def _quadratic_minimum(
+    f: NDArray[np.float64], magnitude: NDArray[np.float64]
+) -> tuple[float, float, bool]:
+    """Locate one trial's stiffness minimum in (log f, log |K|).
+
+    Fits a local 3-point quadratic in log space for strictly interior
+    minima (audit F63, decision 015 note of 2026-12-12) and falls back
+    to the discrete grid point at endpoints or flat curves.
+    """
+    i = int(np.argmin(magnitude))
+    if 0 < i < f.size - 1:
+        triple_k = magnitude[i - 1 : i + 2]
+        if np.all(np.isfinite(triple_k) & (triple_k > 0.0)):
+            x = np.log(f[i - 1 : i + 2])
+            y = np.log(triple_k)
+            h0 = float(x[1] - x[0])
+            h2 = float(x[2] - x[1])
+            dy0 = float(y[0] - y[1])
+            dy2 = float(y[2] - y[1])
+            denom = h0 * h2 * (h0 + h2)
+            a = (h2 * dy0 + h0 * dy2) / denom
+            b = (h0 * h0 * dy2 - h2 * h2 * dy0) / denom
+            if a > 0.0:
+                dx = -b / (2.0 * a)
+                if dx == 0.0:
+                    return float(magnitude[i]), float(f[i]), True
+                if -h0 < dx < h2:
+                    y_min = float(y[1]) + 0.5 * b * dx
+                    return (
+                        math.exp(y_min),
+                        math.exp(float(x[1]) + dx),
+                        True,
+                    )
+    return float(magnitude[i]), float(f[i]), False
+
+
 def stiffness_at(record: Record, frequency_hz: float) -> tuple[complex, float]:
     """Return the dynamic stiffness from one sine, and the poorer R².
 
-    The torque is the absorber's current times its Kt. The angle's
-    sine is the speed's over jω: the speed resolves far smaller
-    motions than the encoder's counts.
+    The torque is the absorber's current times its Kt, fitted against
+    the absorber's own timestamps (audit F62). The angle's sine is the
+    speed's over jω: the speed resolves far smaller motions than the
+    encoder's counts. Returns (0j, 0.0) if the shaft does not move
+    (audit F58).
     """
     start_s = float(record.t_s[0])
     t_s, speed = record.reading("speed_rad_s")
+    abs_t_s = np.array([state.t_s for state in record.absorber])
     current = np.array([state.iq_a for state in record.absorber])
     keep = fitted_periods(t_s, frequency_hz, start_s)
+    abs_keep = fitted_periods(abs_t_s, frequency_hz, start_s)
     speed_x, speed_r2 = sine_fit(t_s[keep], speed[keep], frequency_hz)
-    current_x, current_r2 = sine_fit(t_s[keep], current[keep], frequency_hz)
+    current_x, current_r2 = sine_fit(
+        abs_t_s[abs_keep], current[abs_keep], frequency_hz
+    )
+    if speed_x == 0j or speed_r2 == 0.0:
+        return 0j, 0.0
     w = 2.0 * math.pi * frequency_hz
     angle_x = speed_x / complex(0.0, w)
     return ABSORBER_KT_NM_A * current_x / angle_x, min(speed_r2, current_r2)
@@ -390,32 +460,32 @@ def plot_disturbance(result: DisturbanceResult, path: Path) -> None:
     magnitude = np.abs(result.stiffness[:, result.kept])
     fig = Figure(figsize=(6.4, 7.2), layout="constrained")
     top, bottom = fig.subplots(2, 1)
-    top.errorbar(
-        f,
-        magnitude.mean(axis=0),
-        yerr=mean_half_widths(magnitude),
-        color="C0",
-        marker="o",
-        ms=3,
-        lw=1.2,
-        capsize=2,
-    )
     mean = magnitude.mean(axis=0)
     if mean.size:
-        lowest = int(np.argmin(mean))
+        top.errorbar(
+            f,
+            mean,
+            yerr=mean_half_widths(magnitude),
+            color="C0",
+            marker="o",
+            ms=3,
+            lw=1.2,
+            capsize=2,
+        )
+        lowest_k, lowest_f = result.lowest()
+        min_k = float(np.mean(lowest_k))
+        min_f = float(np.mean(lowest_f))
         top.plot(
-            f[lowest],
-            mean[lowest],
+            min_f,
+            min_k,
             "o",
             color="C3",
             ms=8,
-            label=(
-                f"Lowest: {mean[lowest]:.2f} N·m/rad at {f[lowest]:.2f} Hz"
-            ),
+            label=f"Lowest: {min_k:.2f} N·m/rad at {min_f:.2f} Hz",
         )
         top.legend(loc="upper left")
-    top.set_xscale("log")
-    top.set_yscale("log")
+        top.set_xscale("log")
+        top.set_yscale("log")
     top.set_xlabel("Frequency [Hz]")
     top.set_ylabel("Dynamic stiffness [N·m/rad]")
     top.set_title("Torque over the angle it causes (mean, 95% bars)")

@@ -597,7 +597,7 @@ The absorber is coupled and both drives are on. The program sends "hold this ang
 
 ### Simulated result
 
-The lowest stiffness is 7.1748 ± 0.0029 N·m/rad at 2.64 Hz, and the Vibration Rejection Index is 0.1335 rad.
+The lowest stiffness is 7.1732 ± 0.0029 N·m/rad at 2.68345 ± 0.00094 Hz, and the Vibration Rejection Index is 0.1335 rad.
 
 ![Disturbance rejection, simulated run](guide_figures/disturbance.png)
 

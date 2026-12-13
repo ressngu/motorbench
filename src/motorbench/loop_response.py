@@ -10,7 +10,8 @@ the open loop L = T / (1 - T), its Nyquist plot and stability margins
 (decision 012). Every reading is sent out as events, so the run
 folder keeps them (decision 005).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
+reviewed and edited by me.
 """
 
 import math
@@ -520,6 +521,9 @@ class LoopResult:
         steps: Each trial's step.
         loads: Each trial's response to the load coming on, if the
             protocol has that.
+        outside_delay_s: Delay outside the loop, taken out of the
+            response before computing the margins and Nyquist curve
+            (audit F11, F60).
     """
 
     frequencies_hz: NDArray[np.float64]
@@ -530,16 +534,23 @@ class LoopResult:
     margins: tuple[Margins, ...]
     steps: tuple[StepResponse, ...]
     loads: tuple[LoadStep, ...] = ()
+    outside_delay_s: float = 0.0
 
     @property
     def gain_db(self) -> NDArray[np.float64]:
         """Return the gain of T, in dB, as ``response``."""
-        return 20.0 * np.log10(np.abs(self.response))
+        return _gain_db(self.response)
 
     @property
     def phase_deg(self) -> NDArray[np.float64]:
-        """Return the phase of T, unwrapped along each trial."""
-        return np.degrees(np.unwrap(np.angle(self.response), axis=1))
+        """Return the phase of T, unwrapped along kept frequencies."""
+        raw = np.angle(self.response)
+        out: NDArray[np.float64] = np.degrees(raw)
+        if self.kept.any():
+            out[:, self.kept] = np.degrees(
+                np.unwrap(raw[:, self.kept], axis=1)
+            )
+        return out
 
 
 class LoopResponseTest[SettingsT: DataclassInstance](
@@ -666,12 +677,17 @@ class LoopResponseTest[SettingsT: DataclassInstance](
             )
             sines.append((frequency_hz, record))
             t, r_squared = response(record, frequency_hz, self.field)
+            gain_mag = abs(t)
             events.emit(
                 TrialRow(
                     {
                         "trial": number,
                         "frequency_hz": frequency_hz,
-                        "gain_db": 20.0 * math.log10(abs(t)),
+                        "gain_db": (
+                            20.0 * math.log10(gain_mag)
+                            if gain_mag > 0.0
+                            else math.nan
+                        ),
                         "phase_deg": math.degrees(np.angle(t)),
                         "fit_r2": r_squared,
                     }
@@ -788,8 +804,12 @@ class LoopResponseTest[SettingsT: DataclassInstance](
                 " Hz (95%)"
             ]
         elif result.kept.any():
-            top_hz = result.frequencies_hz[result.kept].max()
-            parts = [f"Bandwidth above {top_hz:.3g} Hz"]
+            kept_f = result.frequencies_hz[result.kept]
+            first_gain = result.gain_db[:, result.kept][:, 0]
+            if (first_gain < BAND_DB).any():
+                parts = [f"Bandwidth below {kept_f.min():.3g} Hz"]
+            else:
+                parts = [f"Bandwidth above {kept_f.max():.3g} Hz"]
         else:
             parts = [f"No frequency fitted with R² of {MIN_FIT_R2} or more"]
         if "phase_margin_deg" in s:
@@ -1013,6 +1033,16 @@ def _load(plan: LoopPlan, elapsed_s: float) -> Callable[[float], float] | None:
     return lambda t: current_a if t >= on_s else 0.0
 
 
+def _gain_db(values: NDArray[np.complex128]) -> NDArray[np.float64]:
+    """Return 20 log10(|values|), with NaN where |values| is zero."""
+    mag = np.abs(values)
+    with np.errstate(divide="ignore"):
+        db: NDArray[np.float64] = np.where(
+            mag > 0.0, 20.0 * np.log10(mag), math.nan
+        )
+    return db
+
+
 def analyze_loop(run: LoopRun) -> LoopResult:
     """Find each trial's frequency response, margins and step.
 
@@ -1039,8 +1069,7 @@ def analyze_loop(run: LoopRun) -> LoopResult:
         fit_r2=r2,
         kept=kept,
         bandwidths_hz=tuple(
-            bandwidth_hz(f_kept, 20.0 * np.log10(np.abs(row[kept])))
-            for row in t
+            bandwidth_hz(f_kept, _gain_db(row[kept])) for row in t
         ),
         margins=tuple(margins(f_kept, row[kept]) for row in undelayed),
         steps=tuple(step_response(trial, run.field) for trial in run.trials),
@@ -1049,6 +1078,7 @@ def analyze_loop(run: LoopRun) -> LoopResult:
             for trial in run.trials
             if trial.load is not None
         ),
+        outside_delay_s=run.outside_delay_s,
     )
 
 
@@ -1085,26 +1115,36 @@ def margins(
     With unity feedback, T = L / (1 + L), so L follows from T. The
     phase margin is read where the gain of L first falls through 1,
     and the gain margin where its phase then falls through -180°
-    (Åström and Murray, 2008, Sec. 9.3).
+    (Åström and Murray, 2008, Sec. 9.3). Points where T == 1 are
+    omitted, and phase unwrapping starts at the gain crossover in
+    (-360°, 0°] so low-frequency noise near T = 1 or Type-2 start
+    phases cannot shift margins by 360° (audit F60).
     """
+    valid = np.isfinite(closed) & (closed != 1.0)
+    frequencies_hz = frequencies_hz[valid]
+    closed = closed[valid]
+    if frequencies_hz.size < 2:
+        return Margins(None, None, None, None)
     open_loop = closed / (1.0 - closed)
-    gain_db = 20.0 * np.log10(np.abs(open_loop))
-    phase_deg = np.degrees(np.unwrap(np.angle(open_loop)))
+    gain_db = _gain_db(open_loop)
     crossover = phase_margin = phase_crossover = gain_margin = None
     down = np.flatnonzero((gain_db[:-1] >= 0.0) & (gain_db[1:] < 0.0))
     if down.size:
-        i = slice(down[0], down[0] + 2)
+        k = int(down[0])
+        i = slice(k, k + 2)
+        phase_deg = np.degrees(np.unwrap(np.angle(open_loop[k:])))
+        if phase_deg[0] > 0.0:
+            phase_deg = phase_deg - 360.0
         crossover = _crossing(frequencies_hz[i], gain_db[i], 0.0)
-        phase_margin = 180.0 + _at(crossover, frequencies_hz[i], phase_deg[i])
+        phase_margin = 180.0 + _at(crossover, frequencies_hz[i], phase_deg[:2])
         after = np.flatnonzero(
-            (phase_deg[:-1] >= -180.0)
-            & (phase_deg[1:] < -180.0)
-            & (np.arange(len(phase_deg) - 1) >= down[0])
+            (phase_deg[:-1] >= -180.0) & (phase_deg[1:] < -180.0)
         )
         if after.size:
-            j = slice(after[0], after[0] + 2)
+            m = int(after[0])
+            j = slice(k + m, k + m + 2)
             phase_crossover = _crossing(
-                frequencies_hz[j], phase_deg[j], -180.0
+                frequencies_hz[j], phase_deg[m : m + 2], -180.0
             )
             gain_margin = -_at(phase_crossover, frequencies_hz[j], gain_db[j])
     return Margins(crossover, phase_margin, phase_crossover, gain_margin)
@@ -1151,7 +1191,7 @@ def step_response(trial: LoopTrial, field: str) -> StepResponse:
     initial = float(rest[rest.size // 2 :].mean())
     t_s, value = trial.step.reading(field)
     t_s = t_s - step_s
-    hold_s = len(trial.step.t_s) * (trial.step.t_s[1] - trial.step.t_s[0])
+    hold_s = float(t_s[-1])
     final_part = value[t_s > (1.0 - FINAL_SHARE) * hold_s]
     final = float(final_part.mean())
     if abs(final - initial) < 0.1 * abs(size):
@@ -1229,17 +1269,18 @@ def plot_loop(
         (mag, gain, "Gain [dB]"),
         (ph, phase, "Phase [°]"),
     ):
-        ax.errorbar(
-            f,
-            values.mean(axis=0),
-            yerr=mean_half_widths(values),
-            color="C0",
-            marker="o",
-            ms=3,
-            lw=1.2,
-            capsize=2,
-        )
-        ax.set_xscale("log")
+        if f.size:
+            ax.errorbar(
+                f,
+                values.mean(axis=0),
+                yerr=mean_half_widths(values),
+                color="C0",
+                marker="o",
+                ms=3,
+                lw=1.2,
+                capsize=2,
+            )
+            ax.set_xscale("log")
         ax.set_ylabel(label)
         ax.grid(alpha=0.3, which="both")
     mag.axhline(BAND_DB, color="0.5", ls="--", lw=0.8, label="-3 dB")
@@ -1256,7 +1297,10 @@ def plot_loop(
     ph.set_xlabel("Frequency [Hz]")
 
     closed = result.response[:, result.kept].mean(axis=0)
-    open_loop = closed / (1.0 - closed)
+    if result.outside_delay_s != 0.0:
+        closed = closed * np.exp(2j * math.pi * f * result.outside_delay_s)
+    valid = np.isfinite(closed) & (closed != 1.0)
+    open_loop = closed[valid] / (1.0 - closed[valid])
     circle = np.linspace(0.0, 2.0 * math.pi, 200)
     nyq.plot(np.cos(circle), np.sin(circle), color="0.7", lw=0.8)
     nyq.plot(open_loop.real, open_loop.imag, color="C0", marker="o", ms=3)
@@ -1268,8 +1312,13 @@ def plot_loop(
     nyq.set_xlabel("Re L")
     nyq.set_ylabel("Im L")
     margin = mean_ci([m.phase_margin_deg for m in result.margins])
+    delay_note = (
+        f" ({result.outside_delay_s * 1000.0:g} ms delay removed)"
+        if result.outside_delay_s > 0.0
+        else ""
+    )
     nyq.set_title(
-        "Open loop L = T / (1 - T)"
+        f"Open loop L = T / (1 - T){delay_note}"
         + (f": phase margin {margin[0]:.1f}°" if margin else "")
     )
     nyq.legend(loc="lower right")

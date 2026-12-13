@@ -99,7 +99,7 @@ Each test lists the keys of its `summary.json` and the columns of its `trials.cs
 ### `disturbance`
 
 - Always: `frequencies_used`, `min_fit_r2`
-- When every trial gives it: `vri_rad`, `vri_ci95_rad`, `min_stiffness_nm_rad`, `min_stiffness_ci95_nm_rad`, `min_stiffness_freq_hz`, `min_stiffness_freq_ci95_hz`
+- When every trial gives it: `vri_rad`, `vri_ci95_rad`, `min_stiffness_nm_rad`, `min_stiffness_ci95_nm_rad`, `min_stiffness_freq_hz`, and `min_stiffness_freq_ci95_hz` (the frequency interval is omitted when any trial's minimum falls on an endpoint of the kept frequencies; audit F63)
 - `trials.csv`: `trial`, `frequency_hz`, `stiffness_db`, `fit_r2`
 
 ### `efficiency_map`
@@ -120,8 +120,9 @@ Each test lists the keys of its `summary.json` and the columns of its `trials.cs
 
 ### `current_step`
 
-- Always: `smallest_step_a`, `bandwidth_hz`, `bandwidth_ci95_hz`, `torque_per_amp_nm_a`, `torque_per_amp_ci95_nm_a`, `largest_overshoot_pct`, `smallest_projection`
-- Each level `{n}` in amperes: `rise_time_ms_{n}a`, `rise_time_ci95_ms_{n}a`, `overshoot_pct_{n}a`, `settling_ms_{n}a`, `torque_per_amp_nm_a_{n}a`, `torque_per_amp_ci95_nm_a_{n}a`
+- Always: `smallest_step_a`, `torque_per_amp_nm_a`, `torque_per_amp_ci95_nm_a`, `largest_overshoot_pct`, `smallest_projection`
+- When raw steady-state normalized probe noise is at most 2% (SNR at least 50; audit F61): `bandwidth_hz`, `bandwidth_ci95_hz`, and per-level `rise_time_ms_{n}a`, `rise_time_ci95_ms_{n}a`
+- Each level `{n}` in amperes: `overshoot_pct_{n}a`, `settling_ms_{n}a`, `torque_per_amp_nm_a_{n}a`, `torque_per_amp_ci95_nm_a_{n}a`
 - Each level `{n}` above the smallest: `torque_per_amp_ratio_{n}a`, `torque_per_amp_ratio_ci95_{n}a`
 - `trials.csv`: `trial`, `level_a`, `command_s`, `rise_time_ms`, `overshoot_pct`, `settling_ms`, `bandwidth_hz`, `projection`, `current_a`, `torque_per_amp_nm_a`
 

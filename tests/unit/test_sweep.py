@@ -3,7 +3,8 @@
 The fit is checked against sines of known amplitude and phase, and the
 response against a known gain and delay.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
+reviewed and edited by me.
 """
 
 import math
@@ -52,10 +53,25 @@ def test_the_fit_leaves_out_harmonics_and_reports_them() -> None:
     assert r_squared == pytest.approx(1.0 / 1.25)  # power 0.5 of 0.625
 
 
-def test_a_constant_fits_with_no_sine() -> None:
-    phasor, r_squared = sine_fit(T_S, np.full(T_S.size, 4.0), 5.0)
-    assert abs(phasor) == pytest.approx(0.0, abs=1e-12)
-    assert r_squared == 1.0
+@pytest.mark.parametrize("level", [0.0, math.pi, 4.0, 100.0])
+def test_a_constant_fits_with_no_sine(level: float) -> None:
+    # Audit F58: a constant or zero-motion signal has no sine component
+    # and must report R² = 0.0 rather than 1.0 or cancellation noise.
+    phasor, r_squared = sine_fit(T_S, np.full(T_S.size, level), 5.0)
+    assert phasor == 0j
+    assert r_squared == 0.0
+
+
+def test_response_on_a_constant_reading_has_zero_r_squared() -> None:
+    # Audit F58: zero shaft motion yields zero phasor and R² = 0.0.
+    f = 10.0
+    w = 2.0 * math.pi * f
+    t_s = np.arange(0.0, (SETTLE_PERIODS + PERIODS) / f, 0.001)
+    command = np.sin(w * t_s)
+    record = Record(t_s, command, states(t_s + 0.001, np.full(t_s.size, 3.0)))
+    t, r_squared = response(record, f, "speed_rad_s")
+    assert t == 0j
+    assert r_squared == 0.0
 
 
 def test_the_fitted_periods_follow_the_settling_periods() -> None:

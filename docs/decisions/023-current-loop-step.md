@@ -51,7 +51,7 @@ The rig's limits:
   - The drive is read every 10 ms. After each hold, the probe's samples from 5 ms before the command to the end of the hold are read, and so are the cradle's over the hold.
 - **Each step.** The probe's start is its mean before the command, and its final value its mean over the last 20% of the hold.
   - Rise, overshoot and settling are as Åström and Murray (2008, Sec. 5.3) define them.
-  - The rise is read from the samples. Overshoot and settling are read from their moving mean over 0.25 ms, and overshoot counts only past five of that mean's standard deviations. Otherwise noise reads as overshoot: 1.5% at 5 A.
+  - The rise is read from the samples. Overshoot and settling are read from their moving mean over 0.25 ms, and overshoot counts only past five of that mean's standard deviations. Otherwise noise reads as overshoot: 1.5% at 5 A. (Added 2026-12-12: the unsmoothed 10–90% rise time is kept so default runs remain unchanged, while three guards handle readback latency and low signal-to-noise steps under audit F61. First, `execute()` widens the probe read with a 50 ms margin whenever readback latency clips the 5 ms pre-step window, and `measure_step()` slices drive states and cradle torque against their own end times and rejects missing or non-finite baselines. Second, `settling_s` returns `NaN` when five times the smoothed steady-state noise reaches or exceeds the 2% settling band. Third, unsmoothed rise time and bandwidth are omitted when raw steady-state normalized probe noise exceeds 2%, corresponding to a signal-to-noise ratio below 50.)
   - The bandwidth is 0.35 over the rise.
   - The probe's share is its step over the drive's steady current. If that share is under 0.3, the test stops and asks for the rotor to be locked a few degrees on.
   - The cradle's torque over the drive's current checks the torque, as LR-1 compares the torque made with the torque estimated.
@@ -104,4 +104,4 @@ The rig's limits:
 
 ---
 
-AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude and Gemini 4 Neon in Antigravity; I made the decisions and reviewed the text.
