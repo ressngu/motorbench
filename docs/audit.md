@@ -91,6 +91,7 @@ The run folders and datasheet of this baseline are the reference for every later
 | F46 | RES, DOC | S3 | P0 | Fixed (PR 19): the fitted ripple drawn through the lock angles, later removed (F47); R's and L's 95% intervals; the Nyquist panel filled, its margin to 0.1°; the friction legend clear of the points; the resonance's band and coherence limit named; the lowest stiffness marked; the efficiency map drawn on its measured grid (decision 034) | Each plot checked against its source's presentation and its own fit: the Kt panel had no fitted ripple, R and L showed no interval, the Nyquist panel was smaller than the others, a legend covered a point, and the efficiency map's triangulation made a false notch near the envelope |
 | F47 | RES, DOC | S3 | P0 | Fixed (PR 20): the curve removed; the panel shows each angle's Kt and the Kt reported, each with its interval, and decision 027's note says what three angles can and cannot show | Found in the review of v0.32.0: PR 19 drew Kt₀ + a cos 6θ + b sin 6θ through the three lock angles' Kt. Three terms pass through any three points, so the curve showed the model rather than a test of it, and made the reported Kt, nearly the angles' mean, look like the product of a fit the data could check |
 | F48 | DOC | S4 | P2 | Open: after v1.0.0 | Found in the review of v0.32.0: the decision records predate decision 034's formal register (F41), and 33 of the 34 contain contractions, 172 in all, with an informal tone in places. They are to be reviewed against it. The decisions README says that an accepted record is not rewritten, so the review must first settle whether editorial changes that leave every decision as it stands are allowed |
+| F92 | COM, DOC | S4 | P0 | Fixed (PR 21) | `docs/audit.md` mislabelled `COM-2` `D1` as built `LR-2` instead of built `LR-1` and deferred `LR-2` (decision 023 and `README.md`), `DOC-3` and `DOC-5` used off-scope venture wording contrary to `AGENTS.md` Rule 7, and `.gitignore` omitted `.agents/private/` |
 
 ## Results by item
 
@@ -108,7 +109,7 @@ The run folders and datasheet of this baseline are the reference for every later
 | B6, inertia and friction | Built by Lee et al.'s sines, not the two-slope method | Decision 013 |
 | C1 and C2, efficiency and envelope | Built, at the bus the motor runs from, which every row names; the 24 V map dropped | Decisions 020 and 028 |
 | C3, thermal | Built | Decision 011 |
-| D1, current loop (LR-2) | Built on the simulator; its rig half waits for the probe | Decision 023 |
+| D1, current loop (LR-1 / LR-2) | Built differently: LR-1 current steps built on the simulator (its rig half waits for the probe); LR-2 frequency sweep waits for hardware | Decision 023 |
 | D2, speed and position loops | Built | Decision 012 |
 | D3, disturbance (DL-1) | Built | Decision 015 |
 | E1, cart emulation | Not built | F17 |
@@ -232,7 +233,7 @@ Every goal has code, a decision, tests and a sample run. `scripts/run_every_test
 
 ### DOC-3 and DOC-5: form, AI usage and releases
 
-- Every file in the repository carries an AI usage line, except `py.typed`, which must stay empty. Two early decisions word theirs differently, and accurately, so they stay as written. No file names the startup.
+- Every file in the repository carries an AI usage line, except `py.typed`, which must stay empty. Two early decisions word theirs differently, and accurately, so they stay as written. Every file keeps the repository's scope to the course project and continued development after graduation.
 - `sim.py`'s line said "Claude (Anthropic)"; it now matches the other code files.
 - Releases: see COM-3. A changelog file isn't needed: each release's pull request and GitHub release say what changed.
 
@@ -341,12 +342,12 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 | --- | --- | --- |
 | Unit | 512 in 35 files | Each module alone, with test doubles |
 | Window | 29 in `test_app.py` | The window, on real Qt in CI |
-| Documents | 10 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table |
+| Documents | 12 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table, audit scope and `COM-2` `D1` |
 | Architecture | 7 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
 | Scripts | 4 in `test_scripts.py` | The scripts run as documented |
 | Software in the loop | 70 in 18 files | Each test's analysis on the simulator against the model |
 
-Counted on 2026-12-10, after PR 20: 632 test functions; with parameters, pytest collects 906 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 22 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-12, after PR 21: 634 test functions; with parameters, pytest collects 908 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 22 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI for v0.18.0 is 98% overall (5,038 statements, 750 branches). Three modules are under 95%:
 
@@ -507,5 +508,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-10, PR 19: F44 to F46, found in the review of v0.31.0, fixed: the shaft's angle shown within its turn, the guide's figures at one scale with the rig checks as tables, and each plot checked against its source and its fit (decisions 004 and 034; v0.32.0).
 - 2026-12-10, PR 20: F47, found in the review of v0.32.0, fixed: the torque constant's panel of lock angles without the curve that three angles cannot test (decision 027; v0.33.0). F48 found and left open until after v1.0.0: the decision records' register.
 - v1.0.0: GUI-2, TST-2 and DOC-2 done; the exit criteria met: no S1 finding; every S2 finding fixed (10), checked (F11) or documented with its plan and date (F32, F34); the tests passing on Ubuntu and Windows ten times in a row; every citation checked or found as cited; the documents walked through against the window on Windows; the report's numbers traced to run folders.
+- 2026-12-12, PR 21: F92 fixed. Corrected `COM-2` `D1` to distinguish built `LR-1` from deferred `LR-2`, reworded `DOC-3` and `DOC-5` to course-project scope and continued development after graduation, added `.agents/private/` to `.gitignore`, committed repository agent rules and skills, updated `README.md` AI usage wording, and added two documentation tests in `test_docs.py`.
 
-AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude and Gemini 4 Neon in Antigravity; I made the decisions and reviewed the text.

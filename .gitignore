@@ -1,3 +1,5 @@
+# AI usage: drafted with Gemini 4 Neon in Antigravity; reviewed and edited by me.
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -224,3 +226,6 @@ __marimo__/
 
 # Run folders (decision 005)
 runs/
+
+# Local private agent notes and working files (never committed)
+.agents/private/

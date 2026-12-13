@@ -73,4 +73,6 @@ Every change goes through a feature branch and a pull request, and CI runs these
 
 ## AI usage
 
-I use Claude to research options, explain trade-offs and draft some files and decision records. I make the design decisions, review every change in a pull request, and note AI involvement at the top of each file.
+I use Claude and Antigravity to research options, explain trade-offs and draft some files and decision records. I make the design decisions, review every change in a pull request, and note AI involvement at the end of each Python module docstring, on the last line of each Markdown document, and in a comment at the top of other files.
+
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.
