@@ -467,13 +467,13 @@ Kt, Kv, R and L each state their convention, and motorbench converts them to its
 
 ## Without the window
 
-A script can run a test and save it the same way:
+A script can run a test and save it the same way, with the BotWheel's motor file, the simulated rig's file and the latest cradle calibration in its folder, `runs` unless another is given:
 
 ```
 uv run python scripts/kt_demo.py
 ```
 
-Another runs every test at its defaults on the simulator, as fast as the computer allows, then writes the datasheet. It takes a few minutes; `--only` and test names, such as `--only torque_constant back_emf`, run fewer:
+Another runs every test at its defaults on the simulator, as fast as the computer allows, then writes the datasheet. The tests run in the order of the window's setups, so the cradle calibration comes before every test that uses it, and running again into the same folder gives the same results. It takes a few minutes; `--only` and test names, such as `--only torque_constant back_emf`, run fewer:
 
 ```
 uv run python scripts/run_every_test.py

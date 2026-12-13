@@ -4,6 +4,9 @@ AI usage: drafted with Claude; reviewed and edited by me.
 """
 
 import math
+import warnings
+from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 import pytest
@@ -12,6 +15,7 @@ from motorbench.intervals import (
     combined_u95,
     mean_ci,
     mean_half_widths,
+    propagated_u95,
     t95,
 )
 
@@ -67,4 +71,51 @@ def test_a_whole_number_of_degrees_of_freedom_survives_rounding() -> None:
     assert (2 * u * u) ** 2 / (2 * u**4 / 9) < 18
     assert combined_u95([(u, 9), (u, 9)]) == pytest.approx(
         t95(18) * math.sqrt(2) * u
+    )
+
+
+def test_fewer_than_two_values_have_no_interval() -> None:
+    # Audit F73: no values divided by zero, and one value gave NaN with
+    # a warning; neither has a spread to give an interval.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert mean_ci([]) is None
+        assert mean_ci([5.0]) is None
+
+
+def speed_bwpi(x: Any) -> Any:
+    """The speed loop's BWPI, in percent, with a 15 A peak current.
+
+    Torres et al. (2026), Eqs. 2 to 4 and 7; the inputs are J, τ_k, b,
+    Kt, the nominal speed in rpm and the bandwidth.
+    """
+    j, tau_k, b, kt, nominal_rpm, bandwidth = x
+    w = nominal_rpm * 2.0 * math.pi / 60.0
+    return (
+        100.0 * bandwidth * 0.8 * j * w / (0.35 * (15.0 * kt - tau_k - b * w))
+    )
+
+
+def test_a_propagated_interval_agrees_with_a_monte_carlo() -> None:
+    # GUM Sec. 5.1.3, Note 2, against GUM Supplement 1's Monte Carlo
+    # (JCGM 101:2008) for the simulated BotWheel's speed-loop BWPI, each
+    # input normal with its 95% half-width (audit F24).
+    values = [0.0039942, 0.05989, 0.002511, 0.9511, 180.381, 12.7538]
+    u95s = [0.0000045, 0.00079, 0.000060, 0.0011, 0.024, 0.0002]
+    rng = np.random.default_rng(1)
+    draws = rng.normal(values, np.array(u95s) / 1.96, size=(400_000, 6))
+    spread = 1.96 * float(np.std(speed_bwpi(draws.T)))
+    assert propagated_u95(speed_bwpi, values, u95s) == pytest.approx(
+        spread, rel=0.01
+    )
+
+
+def test_a_propagated_interval_is_nan_where_its_model_is_not() -> None:
+    # A moved input that leaves no spare torque gives no interval.
+    def inverse(x: Sequence[float]) -> float:
+        return math.nan if x[0] <= 0.0 else 1.0 / x[0]
+
+    assert math.isnan(propagated_u95(inverse, [0.5], [1.0]))
+    assert propagated_u95(inverse, [2.0], [0.1]) == pytest.approx(
+        0.5 * (1.0 / 1.9 - 1.0 / 2.1)
     )

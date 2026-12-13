@@ -3,6 +3,7 @@
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import json
 import runpy
 from collections.abc import Callable
 from pathlib import Path
@@ -20,20 +21,73 @@ def main_of(name: str) -> Callable[[list[str]], int]:
     return found
 
 
+def run_info(root: Path, test: str) -> dict[str, object]:
+    """Return the ``run.json`` of the one run of a test under root."""
+    (path,) = root.glob(f"*_{test}/run.json")
+    info: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
+    return info
+
+
 def test_run_every_test_saves_each_run_and_the_datasheet(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     main = main_of("run_every_test")
-    assert main([str(tmp_path), "--only", "rig_check_locked", "phase"]) == 0
+    assert main([str(tmp_path), "--only", "phase", "rig_check_locked"]) == 0
     folders = sorted(p.name for p in tmp_path.iterdir() if p.is_dir())
-    assert [name.split("_", 2)[2] for name in folders] == [
+    assert sorted(name.split("_", 2)[2] for name in folders) == [
         "phase",
         "rig_check_locked",
     ]
     assert (tmp_path / "datasheet.md").is_file()
     printed = capsys.readouterr().out
-    assert "Phase resistance and inductance, " in printed
+    # Commissioning order: the locked rig check comes first (audit F49).
+    assert (
+        0
+        <= printed.index("Rig check, locked, ")
+        < printed.index("Phase resistance and inductance, ")
+    )
     assert "Datasheet: " in printed
+
+
+def test_run_every_test_calibrates_the_cradle_before_the_tests_using_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Audit F49: in the window's datasheet order the torque constant ran
+    # before the calibration, so an empty folder gave it none, and a
+    # second run into the same folder gave it one.
+    main = main_of("run_every_test")
+    assert (
+        main([str(tmp_path), "--only", "torque_constant", "calibration"]) == 0
+    )
+    calibration = run_info(tmp_path, "calibration")
+    corrected = run_info(tmp_path, "torque_constant")["cradle_calibration"]
+    assert isinstance(corrected, dict)
+    (folder,) = tmp_path.glob("*_calibration")
+    assert corrected["run"] == folder.name
+    assert calibration["outcome"] == "completed"
+    printed = capsys.readouterr().out
+    assert printed.index("Cradle calibration, ") < printed.index(
+        "Torque constant, "
+    )
+
+
+def test_kt_demo_records_its_files_and_the_cradles_calibration(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Audit F94: the demonstration left out the motor and rig files, so
+    # its run had no provenance and ignored the folder's calibration.
+    assert (
+        main_of("run_every_test")([str(tmp_path), "--only", "calibration"])
+        == 0
+    )
+    assert main_of("kt_demo")([str(tmp_path)]) == 0
+    info = run_info(tmp_path, "torque_constant")
+    assert isinstance(info["motor_file"], dict)
+    assert isinstance(info["rig_file"], dict)
+    assert isinstance(info["cradle_calibration"], dict)
+    printed = capsys.readouterr().out
+    assert "True Kt = " in printed
+    assert "Saved to " in printed
 
 
 def test_guide_figures_copies_each_tests_newest_plot(

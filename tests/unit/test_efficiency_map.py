@@ -15,12 +15,15 @@ from typing import Any
 import matplotlib.figure as mpl_figure
 import numpy as np
 import pytest
+from scipy import stats
 
 from motorbench.driven import rpm
 from motorbench.efficiency_map import (
+    BLOCKS,
     EfficiencyMapRun,
     EfficiencyMapSettings,
     EfficiencyMapTest,
+    MapBlock,
     MapPoint,
     analyze_map,
     map_grid,
@@ -36,6 +39,7 @@ from motorbench.events import (
     TrialRow,
 )
 from motorbench.interfaces import DriveState, TorqueSeries
+from motorbench.intervals import t95
 from motorbench.motors import BOTWHEEL as BOTWHEEL_MOTOR
 from motorbench.procedure import Configuration
 from motorbench.sim import SimBench
@@ -180,6 +184,122 @@ def test_its_datasheet_lines_carry_the_cradles_calibration() -> None:
         "Nominal speed (continuous current at the voltage limit)"
     )
     assert EfficiencyMapTest.calibrated_cradle
+
+
+def test_its_datasheet_lines_carry_their_saved_intervals() -> None:
+    # Audit F24; a run from before it has none to carry.
+    old = {
+        "nominal_speed_rpm": 180.3,
+        "nominal_torque_nm": 4.65,
+        "peak_efficiency_pct": 84.7,
+        "peak_efficiency_speed_rpm": 220.5,
+        "peak_efficiency_torque_nm": 1.684,
+    }
+    new = old | {
+        "nominal_speed_ci95_rpm": 0.024,
+        "nominal_torque_ci95_nm": 0.0013,
+        "peak_efficiency_ci95_pct": 0.23,
+    }
+    assert [r.u95 for r in EfficiencyMapTest.datasheet_rows(new)] == [
+        0.024,
+        0.0013,
+        0.23,
+    ]
+    assert [r.u95 for r in EfficiencyMapTest.datasheet_rows(old)] == [
+        None,
+        None,
+        None,
+    ]
+
+
+def test_each_points_efficiency_interval_comes_from_its_sub_windows() -> None:
+    # Audit F24: readings within a hold are correlated in time, so the
+    # interval comes from 5 contiguous sub-windows' means (GUM 4.2.7;
+    # Flyvbjerg and Petersen 1989), with Student's t for 4 degrees of
+    # freedom.
+    ibus = [2.5, 2.5, 2.6, 2.6, 2.5, 2.5, 2.4, 2.4, 2.5, 2.5]
+    states = [state(4.0, 5.0, i) for i in ibus]
+    samples = np.array([4.0, 4.0, 4.1, 4.1, 3.9, 3.9, 4.0, 4.0, 4.05, 4.05])
+    torque = TorqueSeries(np.linspace(0.0, 0.009, 10), samples)
+    p = measure_point(5.0, 5.0, states, torque)
+    assert len(p.blocks) == BLOCKS
+    each = [
+        t * 5.0 / (36.0 * i)
+        for t, i in zip(samples[::2], ibus[::2], strict=True)
+    ]
+    half = t95(4) * float(np.std(each, ddof=1)) / math.sqrt(5)
+    assert p.efficiency_ci95 == pytest.approx(half)
+    assert p.row()["efficiency_ci95_pct"] == pytest.approx(100.0 * half)
+    assert "blocks" not in p.row()
+    # Too few readings to split give no interval.
+    short = measure_point(5.0, 5.0, states[:2], torque)
+    assert short.blocks == ()
+    assert math.isnan(short.row()["efficiency_ci95_pct"])
+
+
+def with_blocks(p: MapPoint, currents: list[float]) -> MapPoint:
+    """The point with a sub-window at each current, 0.9 N*m per amp."""
+    blocks = tuple(
+        MapBlock(p.speed_rad_s, i, 0.9 * i, p.input_w) for i in currents
+    )
+    return replace(p, blocks=blocks)
+
+
+def test_the_nominal_point_carries_its_sub_windows_spread() -> None:
+    # Audit F24: the crossing is found again from each sub-window's
+    # means. The 200 rpm point's current moves 0.01 A a sub-window; at
+    # 180, 200 and 220 rpm the means lie on a line, so the straight
+    # interpolation adds nothing and only the spread counts, with
+    # Student's t for 4 degrees of freedom.
+    moved = [4.48, 4.49, 4.5, 4.51, 4.52]
+    edge = (
+        with_blocks(point(160.0, 6.0, 6.0), [6.0] * 5),
+        with_blocks(point(180.0, 6.0, 5.5), [5.5] * 5),
+        with_blocks(point(200.0, 6.0, 4.5), moved),
+        with_blocks(point(220.0, 6.0, 3.5), [3.5] * 5),
+    )
+    result = analyze_map(EfficiencyMapRun(edge, 5.0))
+    assert result.nominal_speed_rad_s == pytest.approx(rpm(190.0))
+    speeds = [rpm(180.0 + 20.0 * 0.5 / (5.5 - i)) for i in moved]
+    torques = [0.9 * (5.5 + 0.5 / (5.5 - i) * (i - 5.5)) for i in moved]
+    for found, each in (
+        (result.nominal_speed_ci95_rad_s, speeds),
+        (result.nominal_torque_ci95_nm, torques),
+    ):
+        spread = float(np.std(each, ddof=1)) / math.sqrt(5)
+        assert found == pytest.approx(t95(4) * spread)
+    summary = EfficiencyMapTest().summary(result)
+    assert summary["nominal_speed_ci95_rpm"] == pytest.approx(
+        result.nominal_speed_ci95_rad_s / rpm(1.0)
+    )
+    assert summary["nominal_torque_ci95_nm"] == pytest.approx(
+        result.nominal_torque_ci95_nm
+    )
+    assert "peak_efficiency_ci95_pct" in summary
+
+
+def test_a_curved_envelope_adds_its_interpolation_error() -> None:
+    # Audit F24: with no spread, the interval is the gap between the
+    # straight line's crossing and the parabola's through three
+    # saturated points, the half-width of a rectangular distribution
+    # (GUM 4.3.7) at k = 1.96.
+    edge = tuple(
+        with_blocks(point(speed, 6.0, iq), [iq] * 5)
+        for speed, iq in ((180.0, 5.5), (200.0, 4.5), (220.0, 3.7))
+    )
+    result = analyze_map(EfficiencyMapRun(edge, 5.0))
+    speeds = [p.speed_rad_s for p in edge]
+    parabola = np.polyval(np.polyfit([5.5, 4.5, 3.7], speeds, 2), 5.0)
+    gap = abs(float(parabola) - rpm(190.0))
+    assert gap > 0.0
+    assert result.nominal_speed_ci95_rad_s == pytest.approx(
+        float(stats.norm.ppf(0.975)) * gap / math.sqrt(3.0)
+    )
+    # Without sub-windows there is no interval at all.
+    bare = tuple(replace(p, blocks=()) for p in edge)
+    assert math.isnan(
+        analyze_map(EfficiencyMapRun(bare, 5.0)).nominal_speed_ci95_rad_s
+    )
 
 
 def test_a_short_run_ramps_each_current_at_each_speed() -> None:

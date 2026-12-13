@@ -107,7 +107,8 @@ Each test lists the keys of its `summary.json` and the columns of its `trials.cs
 
 - Always: `points`, `envelope_points`, `top_torque_nm`, `temp_range_c`, `bus_v`, `bus_range_v`
 - When the map reaches it: `nominal_speed_rpm`, `nominal_torque_nm`, `peak_efficiency_pct`, `peak_efficiency_speed_rpm`, `peak_efficiency_torque_nm`
-- `trials.csv`: `command_rad_s`, `command_a`, `speed_rad_s`, `iq_a`, `torque_nm`, `input_w`, `output_w`, `temp_c`, `bus_v`, `efficiency_pct`, `saturated` (1 or 0)
+- When the points' sub-windows give them (audit F24; runs before v1.1.0 have none): `nominal_speed_ci95_rpm`, `nominal_torque_ci95_nm`, `peak_efficiency_ci95_pct`
+- `trials.csv`: `command_rad_s`, `command_a`, `speed_rad_s`, `iq_a`, `torque_nm`, `input_w`, `output_w`, `temp_c`, `bus_v`, `efficiency_pct`, `efficiency_ci95_pct` (added in v1.1.0, audit F24; NaN for a recording too short to split), `saturated` (1 or 0)
 
 ### `calibration`
 

@@ -12,6 +12,12 @@ envelope. The nominal speed is where that limit cuts the continuous
 current: the rated working point, in maxon's terms. Every reading is
 sent out as events, so the run folder keeps them (decision 005).
 
+Each point's efficiency, the peak efficiency, the nominal speed and its
+torque carry 95% intervals from the means of contiguous sub-windows of
+each hold, the blocking method for readings correlated in time (GUM,
+Sec. 4.2.7; Flyvbjerg and Petersen 1989); the nominal point adds its
+linear interpolation's error (audit F24).
+
 AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
 and edited by me.
 """
@@ -19,7 +25,7 @@ and edited by me.
 import itertools
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 import numpy as np
@@ -35,6 +41,7 @@ from motorbench.events import (
     TrialRow,
 )
 from motorbench.interfaces import DriveState, TorqueSeries
+from motorbench.intervals import combined_u95, mean_ci
 from motorbench.motors import MotorValues
 from motorbench.params import (
     FromMotor,
@@ -78,6 +85,42 @@ MIN_INPUT_W = 1.0
 
 Dividing by almost nothing would magnify the noise.
 """
+
+BLOCKS = 5
+"""Sub-windows each point's recording is split into for its interval.
+
+The cradle's and the drive's readings within one hold are correlated in
+time, so their scatter about the mean understates the mean's
+uncertainty (GUM, Sec. 4.2.7). The means of contiguous blocks much
+longer than the correlation time are close to independent, and their
+scatter gives the mean's (Flyvbjerg and Petersen 1989): five blocks of
+0.2 s at the defaults, against the speed loop's 12.8 Hz bandwidth, with
+4 degrees of freedom (audit F24).
+"""
+
+
+@dataclass(frozen=True)
+class MapBlock:
+    """One sub-window's means at a point (audit F24).
+
+    Attributes:
+        speed_rad_s: The mean speed the motor's drive read.
+        iq_a: The mean current it reached.
+        torque_nm: The cradle's mean torque.
+        input_w: Mean bus voltage times bus current.
+    """
+
+    speed_rad_s: float
+    iq_a: float
+    torque_nm: float
+    input_w: float
+
+    @property
+    def efficiency(self) -> float:
+        """Output over input, or NaN below ``MIN_INPUT_W``."""
+        if self.input_w < MIN_INPUT_W:
+            return math.nan
+        return self.torque_nm * self.speed_rad_s / self.input_w
 
 
 @dataclass(frozen=True)
@@ -186,6 +229,8 @@ class MapPoint:
         temp_c: The winding's temperature at the end.
         bus_v: The mean bus voltage: the map holds for it (decision
             028).
+        blocks: The means of each of ``BLOCKS`` sub-windows, for the
+            intervals; none for a recording too short to split.
     """
 
     command_rad_s: float
@@ -197,6 +242,7 @@ class MapPoint:
     output_w: float
     temp_c: float
     bus_v: float
+    blocks: tuple[MapBlock, ...] = ()
 
     @property
     def efficiency(self) -> float:
@@ -206,15 +252,30 @@ class MapPoint:
         return self.output_w / self.input_w
 
     @property
+    def efficiency_ci95(self) -> float:
+        """Half of the efficiency's 95% interval, or NaN without one.
+
+        Student's t over the sub-windows' efficiencies (audit F24).
+        """
+        found = mean_ci([block.efficiency for block in self.blocks])
+        return math.nan if found is None else found[1]
+
+    @property
     def saturated(self) -> bool:
         """Whether the voltage limit held the current down."""
         return self.iq_a < SATURATED * self.command_a
 
     def row(self) -> dict[str, float]:
         """Return the point as a row of ``trials.csv``."""
+        values = {
+            f.name: getattr(self, f.name)
+            for f in fields(self)
+            if f.name != "blocks"
+        }
         return {
-            **asdict(self),
+            **values,
             "efficiency_pct": 100.0 * self.efficiency,
+            "efficiency_ci95_pct": 100.0 * self.efficiency_ci95,
             "saturated": float(self.saturated),
         }
 
@@ -245,6 +306,37 @@ def measure_point(
         output_w=torque_nm * speed,
         temp_c=states[-1].temp_c,
         bus_v=float(np.mean([s.vbus_v for s in states])),
+        blocks=split_blocks(states, torque),
+    )
+
+
+def split_blocks(
+    states: Sequence[DriveState], torque: TorqueSeries
+) -> tuple[MapBlock, ...]:
+    """Return the means over each of ``BLOCKS`` contiguous sub-windows.
+
+    The drive's readings and the cradle's samples are each split into
+    blocks of equal count, which cover the same times since each is
+    sampled evenly over the recording. A recording with fewer readings
+    than blocks gives none (audit F24).
+    """
+    if len(states) < BLOCKS or torque.torque_nm.size < BLOCKS:
+        return ()
+    by_state = np.array(
+        [(s.speed_rad_s, s.iq_a, s.vbus_v * s.ibus_a) for s in states]
+    )
+    return tuple(
+        MapBlock(
+            speed_rad_s=float(part[:, 0].mean()),
+            iq_a=float(part[:, 1].mean()),
+            torque_nm=float(samples.mean()),
+            input_w=float(part[:, 2].mean()),
+        )
+        for part, samples in zip(
+            np.array_split(by_state, BLOCKS),
+            np.array_split(torque.torque_nm, BLOCKS),
+            strict=True,
+        )
     )
 
 
@@ -277,6 +369,9 @@ class EfficiencyMapResult:
         bus_v: The points' mean bus voltage, which the map holds for
             (decision 028).
         bus_range_v: Highest less lowest bus voltage at the points.
+        nominal_speed_ci95_rad_s: Half of the nominal speed's 95%
+            interval; NaN without one (audit F24).
+        nominal_torque_ci95_nm: The same for the torque there.
     """
 
     points: tuple[MapPoint, ...]
@@ -288,6 +383,8 @@ class EfficiencyMapResult:
     temp_range_c: float
     bus_v: float
     bus_range_v: float
+    nominal_speed_ci95_rad_s: float = math.nan
+    nominal_torque_ci95_nm: float = math.nan
 
 
 class EfficiencyMapTest(
@@ -410,9 +507,19 @@ class EfficiencyMapTest(
         }
         if math.isfinite(r.nominal_speed_rad_s):
             summary["nominal_speed_rpm"] = r.nominal_speed_rad_s / rpm(1.0)
+            if math.isfinite(r.nominal_speed_ci95_rad_s):
+                summary["nominal_speed_ci95_rpm"] = (
+                    r.nominal_speed_ci95_rad_s / rpm(1.0)
+                )
             summary["nominal_torque_nm"] = r.nominal_torque_nm
+            if math.isfinite(r.nominal_torque_ci95_nm):
+                summary["nominal_torque_ci95_nm"] = r.nominal_torque_ci95_nm
         if r.peak is not None:
             summary["peak_efficiency_pct"] = 100.0 * r.peak.efficiency
+            if math.isfinite(r.peak.efficiency_ci95):
+                summary["peak_efficiency_ci95_pct"] = (
+                    100.0 * r.peak.efficiency_ci95
+                )
             summary["peak_efficiency_speed_rpm"] = r.peak.speed_rad_s / rpm(
                 1.0
             )
@@ -426,7 +533,9 @@ class EfficiencyMapTest(
         """Return the bus, the nominal point and the peak efficiency.
 
         Each row names the bus voltage it holds for (decision 028);
-        runs from before it have no bus row and keep their labels.
+        runs from before it have no bus row and keep their labels. The
+        nominal point and the peak carry their intervals, which runs
+        from before audit F24 lack.
         """
         rows = []
         at = ""
@@ -448,12 +557,14 @@ class EfficiencyMapTest(
                     " voltage limit)",
                     summary["nominal_speed_rpm"],
                     "rpm",
+                    summary.get("nominal_speed_ci95_rpm"),
                 ),
                 DatasheetRow(
                     "nominal_torque_nm",
                     f"Torque at the nominal speed{at}",
                     summary["nominal_torque_nm"],
                     "N·m",
+                    summary.get("nominal_torque_ci95_nm"),
                     from_cradle=True,
                 ),
             ]
@@ -467,6 +578,7 @@ class EfficiencyMapTest(
                     f" rpm, {torque:.2f} N·m)",
                     summary["peak_efficiency_pct"],
                     "%",
+                    summary.get("peak_efficiency_ci95_pct"),
                     from_cradle=True,
                 )
             )
@@ -513,6 +625,7 @@ def analyze_map(run: EfficiencyMapRun) -> EfficiencyMapResult:
             envelope[point.command_rad_s] = point
     edge = tuple(envelope[speed] for speed in sorted(envelope))
     speed, torque = nominal_point(edge, run.continuous_current_a)
+    speed_ci95, torque_ci95 = nominal_interval(edge, run.continuous_current_a)
     rated = [p for p in run.points if math.isfinite(p.efficiency)]
     temps = [p.temp_c for p in run.points]
     buses = [p.bus_v for p in run.points]
@@ -526,15 +639,20 @@ def analyze_map(run: EfficiencyMapRun) -> EfficiencyMapResult:
         temp_range_c=max(temps) - min(temps),
         bus_v=float(np.mean(buses)),
         bus_range_v=max(buses) - min(buses),
+        nominal_speed_ci95_rad_s=speed_ci95,
+        nominal_torque_ci95_nm=torque_ci95,
     )
 
 
 def nominal_point(
-    envelope: Sequence[MapPoint], continuous_a: float
+    envelope: Sequence[MapPoint],
+    continuous_a: float,
+    saturated: Sequence[bool] | None = None,
 ) -> tuple[float, float]:
     """Return where the voltage-saturated envelope reaches continuous_a.
 
-    Uses at least two voltage-saturated points (``p.saturated``)
+    Uses at least two voltage-saturated points (``p.saturated``, or
+    the flags given, as for one sub-window's means)
     so unsaturated command-clamped points neither trigger false noise
     crossings when ``top_current_a == continuous_current_a`` nor pull
     the crossing low on coarse speed grids (decision 020, note of
@@ -549,16 +667,32 @@ def nominal_point(
         The speed and the torque there, or NaN for both if the
         voltage-saturated envelope does not define the crossing.
     """
-    saturated = [p for p in envelope if p.saturated]
-    if len(saturated) < 2:
-        return math.nan, math.nan
-    for a, b in itertools.pairwise(saturated):
+    found = crossing(envelope, continuous_a, saturated)
+    return (math.nan, math.nan) if found is None else found[:2]
+
+
+def crossing(
+    envelope: Sequence[MapPoint],
+    continuous_a: float,
+    saturated: Sequence[bool] | None = None,
+) -> tuple[float, float, int] | None:
+    """Return ``nominal_point()``'s speed and torque, and where it was.
+
+    The index is that of the first of the two saturated points the
+    crossing was found from, counted among the saturated points; None
+    if there is no crossing.
+    """
+    flags = [p.saturated for p in envelope] if saturated is None else saturated
+    tail = [p for p, flag in zip(envelope, flags, strict=True) if flag]
+    if len(tail) < 2:
+        return None
+    for k, (a, b) in enumerate(itertools.pairwise(tail)):
         if a.iq_a >= continuous_a >= b.iq_a and a.iq_a > b.iq_a:
             share = (a.iq_a - continuous_a) / (a.iq_a - b.iq_a)
             speed = a.speed_rad_s + share * (b.speed_rad_s - a.speed_rad_s)
             torque = a.torque_nm + share * (b.torque_nm - a.torque_nm)
-            return speed, torque
-    first, second = saturated[0], saturated[1]
+            return speed, torque, k
+    first, second = tail[0], tail[1]
     if first.iq_a < continuous_a and first.iq_a > second.iq_a:
         share = (first.iq_a - continuous_a) / (first.iq_a - second.iq_a)
         speed = first.speed_rad_s + share * (
@@ -566,16 +700,87 @@ def nominal_point(
         )
         before = [
             p
-            for p in envelope
-            if not p.saturated and p.speed_rad_s < first.speed_rad_s
+            for p, flag in zip(envelope, flags, strict=True)
+            if not flag and p.speed_rad_s < first.speed_rad_s
         ]
         low_speed = before[-1].speed_rad_s if before else 0.0
         if low_speed <= speed <= first.speed_rad_s and speed > 0.0:
             torque = first.torque_nm + share * (
                 second.torque_nm - first.torque_nm
             )
-            return speed, torque
-    return math.nan, math.nan
+            return speed, torque, 0
+    return None
+
+
+def nominal_interval(
+    envelope: Sequence[MapPoint], continuous_a: float
+) -> tuple[float, float]:
+    """Return half of the nominal speed's and torque's 95% intervals.
+
+    Type A: the crossing is found again from each sub-window's means,
+    with the whole recording's saturated points, and the spread of the
+    ``BLOCKS`` crossings gives the mean's standard uncertainty with
+    ``BLOCKS - 1`` degrees of freedom (GUM, Sec. 4.2.7; Flyvbjerg and
+    Petersen 1989). Type B: the straight line between two envelope
+    points stands in for a curve. The crossing found instead on the
+    parabola through three saturated points, the two used and their
+    neighbour, differs from it by at most the linear interpolation's
+    error, taken as the half-width of a rectangular distribution (GUM,
+    Sec. 4.3.7); with only two saturated points it is left out. The
+    two combine with the effective degrees of freedom (GUM, Sec.
+    G.4.1; audit F24).
+
+    Returns:
+        NaN for both if there is no crossing, or a point lacks its
+        sub-windows or a sub-window finds no crossing.
+    """
+    found = crossing(envelope, continuous_a)
+    if found is None or any(len(p.blocks) != BLOCKS for p in envelope):
+        return math.nan, math.nan
+    speed, torque, k = found
+    flags = [p.saturated for p in envelope]
+    by_block = []
+    for b in range(BLOCKS):
+        again = crossing(
+            [
+                replace(
+                    p,
+                    speed_rad_s=p.blocks[b].speed_rad_s,
+                    iq_a=p.blocks[b].iq_a,
+                    torque_nm=p.blocks[b].torque_nm,
+                )
+                for p in envelope
+            ],
+            continuous_a,
+            flags,
+        )
+        if again is None:
+            return math.nan, math.nan
+        by_block.append(again[:2])
+    spread = np.array(by_block).std(axis=0, ddof=1) / math.sqrt(BLOCKS)
+    tail = [p for p in envelope if p.saturated]
+    curved = [0.0, 0.0]
+    three = tail[min(k, len(tail) - 3) :][:3]
+    currents = [p.iq_a for p in three]
+    if len(three) == 3 and len(set(currents)) == 3:
+        speeds = [p.speed_rad_s for p in three]
+        torques = [p.torque_nm for p in three]
+        curved = [
+            abs(parabola_at(currents, speeds, continuous_a) - speed),
+            abs(parabola_at(currents, torques, continuous_a) - torque),
+        ]
+    speed_u95, torque_u95 = (
+        combined_u95(
+            [(float(u), BLOCKS - 1), (bound / math.sqrt(3.0), math.inf)]
+        )
+        for u, bound in zip(spread, curved, strict=True)
+    )
+    return speed_u95, torque_u95
+
+
+def parabola_at(x: Sequence[float], y: Sequence[float], at: float) -> float:
+    """Return the parabola through three points, evaluated at ``at``."""
+    return float(np.polyval(np.polyfit(x, y, 2), at))
 
 
 def map_grid(
