@@ -3,7 +3,8 @@
 The friction fit and the inertia are checked against readings made
 from known values; the protocol, on a short run of the simulator.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
+reviewed and edited by me.
 """
 
 import math
@@ -118,6 +119,15 @@ def test_the_inertia_is_torque_over_speed_leading_by_90_degrees(
 
 def test_a_poor_fit_gives_no_inertia() -> None:
     assert math.isnan(inertia_at(sweep_record(5.0, noise_a=1.0), 5.0, KT))
+
+
+def test_a_stuck_shaft_gives_no_inertia() -> None:
+    # Audit F58: zero speed returns NaN instead of ZeroDivisionError.
+    frequency_hz = 5.0
+    t_s = np.arange(0.0, (SETTLE_PERIODS + PERIODS) / frequency_hz, 0.001)
+    current = np.sin(2.0 * math.pi * frequency_hz * t_s)
+    stuck = record(t_s, np.zeros(t_s.size), current)
+    assert math.isnan(inertia_at(stuck, frequency_hz, KT))
 
 
 def run_of(noise_a: float) -> InertiaFrictionRun:

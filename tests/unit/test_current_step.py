@@ -3,11 +3,13 @@
 The analysis is checked against steps made from known responses; the
 protocol, on a short run of the simulator.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
+reviewed and edited by me.
 """
 
 import math
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -19,6 +21,7 @@ from motorbench.current_step import (
     StepRecord,
     crossing_s,
     measure_step,
+    plot_steps,
 )
 from motorbench.events import (
     CurrentSamples,
@@ -27,7 +30,12 @@ from motorbench.events import (
     TorqueSamples,
     TrialRow,
 )
-from motorbench.interfaces import CurrentSeries, DriveState, TorqueSeries
+from motorbench.interfaces import (
+    CurrentProbe,
+    CurrentSeries,
+    DriveState,
+    TorqueSeries,
+)
 from motorbench.procedure import Configuration
 from motorbench.safety import BOTWHEEL_LIMITS
 from motorbench.sim import SimBench
@@ -225,3 +233,123 @@ def test_the_headline_gives_the_bandwidth_rises_and_torque_per_amp() -> None:
     assert " ms at 5 A, " in headline
     assert " ms at 15 A; " in headline
     assert headline.endswith(" 0.9500 N·m/A")
+
+
+def test_missing_pre_step_samples_raise_instead_of_bypassing_guards() -> None:
+    # Audit F61: a probe block starting after command_s must raise
+    # ValueError rather than letting NaN bypass MIN_PROJECTION.
+    base = record_of(first_order(times()))
+    late = base.probe.t_s >= base.command_s + 0.001
+    clipped = replace(
+        base,
+        probe=CurrentSeries(base.probe.t_s[late], base.probe.current_a[late]),
+    )
+    with pytest.raises(ValueError, match="before the step command"):
+        measure_step(clipped)
+
+
+def test_measure_step_slices_states_and_torque_against_their_own_ends() -> (
+    None
+):
+    # Audit F61: when the probe extends past the drive states and
+    # cradle samples on a 50 ms hold, each stream uses its own end.
+    t_s = 0.1 + np.arange(-100, 1260) / 20_000.0  # ends at +63 ms
+    shape = first_order(t_s - 0.1)
+    probe = CurrentSeries(t_s, 5.0 * shape)
+    torque_t = 0.1 + np.arange(1, 51) / 1000.0  # ends at +50 ms
+    torque = TorqueSeries(torque_t, np.full(50, 0.95 * 5.0))
+    states = tuple(
+        DriveState(0.1 + k / 100.0, 5.0, 0.0, 0.0, 36.0, 25.0, 0.0)
+        for k in range(1, 6)  # ends at +50 ms
+    )
+    step = measure_step(StepRecord(5.0, 1, 0.1, probe, torque, states))
+    assert math.isfinite(step.current_a)
+    assert step.current_a == pytest.approx(5.0)
+    assert step.projection == pytest.approx(1.0, rel=1e-2)
+    assert step.torque_per_amp_nm_a == pytest.approx(0.95)
+
+
+def test_plot_steps_handles_nan_rise_times(tmp_path: Path) -> None:
+    # Audit F61: plot_steps must not crash with NaN axis limits when
+    # rise_s is NaN.
+    rec = record_of(first_order(times()))
+    step = replace(measure_step(rec), rise_s=math.nan)
+    out = tmp_path / "steps.png"
+    plot_steps(CurrentStepResult((step, replace(step, trial=2)), (rec,)), out)
+    assert out.stat().st_size > 0
+
+
+def test_settling_is_nan_when_noise_fills_the_settling_band() -> None:
+    # Audit F61, decision 023 (note of 2026-12-12): when 5*sigma of the
+    # smoothed steady-state noise reaches the 2% band (such as 5 A at
+    # projection = 0.31 with 0.02 A probe noise), settling_s is NaN.
+    rng = np.random.default_rng(7)
+    t = times()
+    raw = 5.0 * 0.31 * first_order(t) + rng.normal(0.0, 0.02, t.size)
+    base = record_of(first_order(t), level=5.0, share=0.31)
+    noisy = replace(base, probe=CurrentSeries(base.probe.t_s, raw))
+    step = measure_step(noisy)
+    assert math.isnan(step.settling_s)
+    assert math.isfinite(step.rise_s)
+
+
+def test_low_snr_step_omits_bandwidth_instead_of_reporting_noise_bias() -> (
+    None
+):
+    # Audit F61, decision 023 (note of 2026-12-12): when raw probe
+    # noise exceeds 2% (SNR < 50), rise time and bandwidth are omitted
+    # instead of reporting noise-biased values.
+    rng = np.random.default_rng(1)
+    t = times()
+    steps = []
+    for trial in (1, 2):
+        raw = 0.2 * first_order(t) + rng.normal(0.0, 0.02, t.size)
+        base = record_of(first_order(t), level=0.2, share=1.0)
+        rec = replace(
+            base, trial=trial, probe=CurrentSeries(base.probe.t_s, raw)
+        )
+        steps.append(measure_step(rec))
+    assert all(math.isnan(s.rise_s) for s in steps)
+    assert all(math.isnan(s.bandwidth_hz) for s in steps)
+    test = CurrentStepTest(CurrentStepSettings(top_current_a=1.0, steps=5))
+    result = CurrentStepResult(tuple(steps), ())
+    summary = test.summary(result)
+    assert "bandwidth_hz" not in summary
+    assert "bandwidth_ci95_hz" not in summary
+    keys = [row.key for row in CurrentStepTest.datasheet_rows(summary)]
+    assert "current_loop_bandwidth_hz" not in keys
+    assert "step_torque_per_amp_nm_a" in keys
+    assert "omitted" in test.headline(result)
+
+
+def test_execute_widens_probe_read_when_latency_clips_pre_step_window() -> (
+    None
+):
+    # Audit F61: if readback latency pushes a 5 ms pre-step read past
+    # command_s, execute() re-reads with the wider margin and succeeds.
+    bench = SimBench()
+    rig = bench.rig()
+    inner = rig.current_probe
+    assert inner is not None
+    calls: list[float] = []
+
+    class DelayedProbe(CurrentProbe):
+        def __init__(self, probe: CurrentProbe) -> None:
+            self._probe = probe
+
+        def read_block(self, duration_s: float) -> CurrentSeries:
+            calls.append(duration_s)
+            series = self._probe.read_block(duration_s)
+            if len(calls) == 1:
+                # Simulate 10 ms readback latency clipping pre-step.
+                keep = series.t_s >= series.t_s[0] + 0.01
+                return CurrentSeries(series.t_s[keep], series.current_a[keep])
+            return series
+
+    wrapped = replace(rig, current_probe=DelayedProbe(inner))
+    test = CurrentStepTest(
+        CurrentStepSettings(top_current_a=5.0, steps=1, trials=2)
+    )
+    records = test.execute(wrapped, ListSink())
+    assert len(records) == 2
+    assert calls[1] > calls[0]

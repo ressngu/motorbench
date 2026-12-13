@@ -18,7 +18,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [012](012-loop-response-tests.md) | Speed-loop and position-loop tests | 2026-12-03 | 3 |
 | [013](013-inertia-and-friction.md) | Inertia and friction test | 2026-12-03 | 1 |
 | [014](014-loaded-tests.md) | Loaded configuration and load tests | 2026-12-04 | 4 |
-| [015](015-disturbance-and-load-robustness.md) | Disturbance rejection and load robustness | 2026-12-04 | 2 |
+| [015](015-disturbance-and-load-robustness.md) | Disturbance rejection and load robustness | 2026-12-04 | 3 |
 | [016](016-rig-dependent-tests.md) | Rig-dependent tests: the electrical model and the plan | 2026-12-04 | 7 |
 | [017](017-phase-resistance-and-inductance.md) | Phase resistance and inductance | 2026-12-04 | 2 |
 | [018](018-operator-steps-and-cradle-calibration.md) | Operator steps and cradle calibration | 2026-12-04 | 3 |
@@ -26,7 +26,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [020](020-efficiency-map-and-envelope.md) | Efficiency map and envelope | 2026-12-04 | |
 | [021](021-drag-with-the-phases-shorted.md) | Drag with the phases shorted | 2026-12-04 | 1 |
 | [022](022-cradle-resonance.md) | Cradle resonance | 2026-12-06 | |
-| [023](023-current-loop-step.md) | Current-loop step | 2026-12-06 | 1 |
+| [023](023-current-loop-step.md) | Current-loop step | 2026-12-06 | 2 |
 | [024](024-motor-files.md) | Motor files | 2026-12-07 | 1 |
 | [025](025-rig-checks.md) | Rig checks | 2026-12-07 | 3 |
 | [026](026-test-groups-in-the-window.md) | Test groups in the window | 2026-12-07 | 1 |

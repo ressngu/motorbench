@@ -3,15 +3,18 @@
 The analysis is checked against systems whose answers are known in
 closed form; the protocol, on a short run of the simulator.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
+reviewed and edited by me.
 """
 
 import math
 import re
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 from scipy import optimize
 
 from motorbench.driven import ABSORBER_KT_NM_A
@@ -33,6 +36,7 @@ from motorbench.loop_response import (
     bandwidth_hz,
     load_response,
     margins,
+    plot_loop,
     step_response,
 )
 from motorbench.procedure import Configuration
@@ -604,3 +608,164 @@ def test_the_loaded_tests_need_the_loaded_rig() -> None:
         LoadedPositionLoopTest().run(
             SimBench(configuration=Configuration.FREE).rig()
         )
+
+
+def test_small_amplitude_dead_frequencies_are_rejected_not_fabricated() -> (
+    None
+):
+    # Audit F58: zero-motion frequencies at small amplitude get R² = 0,
+    # leaving gain_margin_db absent and bandwidth uncorrupted.
+    test = PositionLoopTest(
+        PositionLoopSettings(
+            amplitude_deg=0.5, high_hz=30.0, points=10, trials=2
+        )
+    )
+    bench = SimBench(configuration=Configuration.FREE, seed=1)
+    result = test.analyze(test.execute(bench.rig(), ListSink()))
+    summary = test.summary(result)
+    assert not result.kept[result.frequencies_hz > 2.0].any()
+    assert "gain_margin_db" not in summary
+    assert summary["bandwidth_hz"] == pytest.approx(0.84, abs=0.05)
+
+
+def test_step_response_uses_actual_hold_duration_under_first_tick_jitter() -> (
+    None
+):
+    # Audit F59: Windows WallClock tick-0 jitter (> 1.25 ms) must not
+    # inflate hold_s past t_s[-1] and empty final_part.
+    rest_s = np.arange(0.0, 0.2, 0.001)
+    step_s = np.empty(200)
+    step_s[0] = 1.0
+    step_s[1] = 1.0016  # 1.6 ms first tick (would estimate hold_s = 0.32 s)
+    step_s[2:] = np.linspace(1.0026, 1.199, 198)
+    read_s = step_s + 0.001
+    value = 10.0 * (1.0 - np.exp(-(read_s - 1.0) / 0.02))
+    readings = tuple(
+        DriveState(float(t), 0.0, float(v), 0.0, 36.0, 25.0, 0.0)
+        for t, v in zip(read_s, value, strict=True)
+    )
+    trial = LoopTrial(
+        rest=record(rest_s, 0.0, np.zeros(rest_s.size)),
+        step=Record(step_s, np.full(step_s.size, 10.0), readings),
+        sines=(),
+    )
+    step = step_response(trial, "speed_rad_s")
+    assert math.isfinite(step.steady_error_pct)
+    assert math.isfinite(step.dss_pct)
+    assert abs(step.steady_error_pct) < 0.1
+
+
+def test_margins_handle_unit_closed_loop_low_f_noise_and_type_two_loops() -> (
+    None
+):
+    # Audit F60, Åström and Murray (2008, Sec. 9.3): T == 1, noisy T
+    # near 1 at low frequency, and Type-2 loops starting below -180°
+    # must not yield NaN or +360°-shifted phase margins.
+    s = 2j * math.pi * F_HZ
+    clean = closed_loop(2.0 / (s + 1.0) ** 3)
+    with_one = clean.copy()
+    with_one[0] = 1.0 + 0j
+    m1 = margins(F_HZ, with_one)
+    assert m1.phase_margin_deg == pytest.approx(67.8, abs=0.5)
+    assert m1.gain_margin_db == pytest.approx(12.04, abs=0.1)
+
+    freq = np.geomspace(0.5, 100.0, 20)
+    s2 = 2j * math.pi * freq
+    loop_50 = closed_loop(2.0 * math.pi * 50.0 / (s2 * (1.0 + s2 / 1000.0)))
+    noisy_50 = loop_50.copy()
+    noisy_50[0] = 1.003 + 0.002j
+    m_clean = margins(freq, loop_50)
+    m_noisy = margins(freq, noisy_50)
+    assert m_clean.phase_margin_deg is not None
+    assert m_noisy.phase_margin_deg == pytest.approx(
+        m_clean.phase_margin_deg, abs=0.1
+    )
+
+    # Type-2 loop whose phase at f[0] is below -180° (wraps near +177°).
+    freq_t2 = np.geomspace(0.1, 100.0, 200)
+    s3 = 2j * math.pi * freq_t2
+    type2_open = (
+        200.0 * (s3 + 10.0) / (s3**2 * (s3 + 40.0)) * np.exp(-0.005 * s3)
+    )
+    m_t2 = margins(freq_t2, closed_loop(type2_open))
+    assert m_t2.phase_margin_deg is not None
+    assert -180.0 < m_t2.phase_margin_deg < 180.0
+
+
+def test_phase_deg_unwraps_only_kept_frequencies() -> None:
+    # Audit F60: a rejected frequency must not inject a 360° phase jump
+    # into subsequent kept frequencies.
+    angles = np.radians([-10.0, -50.0, 130.0, -100.0, -140.0])
+    resp = np.vstack([np.exp(1j * angles), np.exp(1j * angles)])
+    kept = np.array([True, True, False, True, True])
+    step = StepResponse(
+        np.zeros(2), np.zeros(2), 1.0, 0.02, 5.0, 0.1, 0.0, 0.1
+    )
+    result = LoopResult(
+        frequencies_hz=np.geomspace(1.0, 16.0, 5),
+        response=resp,
+        fit_r2=np.where(kept, 0.99, 0.1) * np.ones((2, 5)),
+        kept=kept,
+        bandwidths_hz=(None, None),
+        margins=(Margins(None, None, None, None),) * 2,
+        steps=(step, step),
+    )
+    assert result.phase_deg[0, kept] == pytest.approx(
+        [-10.0, -50.0, -100.0, -140.0]
+    )
+
+
+def test_analyze_and_plot_loop_remove_outside_delay_on_nyquist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Audit F60 and F11: LoopResult stores outside_delay_s and
+    # plot_loop() removes it from the Nyquist curve to match the title.
+    test = SpeedLoopTest.from_params(
+        {**SHORT, "low_hz": 2.0, "high_hz": 20.0, "outside_delay_ms": 2.0}
+    )
+    bench = SimBench(configuration=Configuration.FREE, seed=1)
+    result = test.analyze(test.execute(bench.rig(), ListSink()))
+    assert result.outside_delay_s == pytest.approx(0.002)
+
+    captured: list[tuple[np.ndarray, np.ndarray, str]] = []
+    real_savefig = Figure.savefig
+
+    def spy_savefig(self: Figure, *args: object, **kwargs: object) -> None:
+        nyq = self.axes[1]
+        line = nyq.lines[1]
+        captured.append(
+            (
+                np.asarray(line.get_xdata(), dtype=float),
+                np.asarray(line.get_ydata(), dtype=float),
+                nyq.get_title(),
+            )
+        )
+        real_savefig(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Figure, "savefig", spy_savefig)
+    out = tmp_path / "loop.png"
+    plot_loop(result, out, test)
+    assert out.stat().st_size > 0
+    x, y, title = captured[0]
+    expected_closed = result.response[:, result.kept].mean(axis=0) * np.exp(
+        2j * math.pi * result.frequencies_hz[result.kept] * 0.002
+    )
+    expected_open = expected_closed / (1.0 - expected_closed)
+    assert x == pytest.approx(expected_open.real)
+    assert y == pytest.approx(expected_open.imag)
+    assert "2 ms" in title
+
+
+def test_headline_distinguishes_below_band_from_above_band() -> None:
+    # Audit F60: when gain starts below -3 dB across the whole band,
+    # headline() reports "Bandwidth below", not "Bandwidth above".
+    low_gain = 10.0 ** (-6.0 / 20.0)
+    below = replace(
+        fake_result(None),
+        frequencies_hz=np.array([0.5, 100.0]),
+        response=np.full((2, 2), low_gain, dtype=complex),
+        bandwidths_hz=(None, None),
+    )
+    text = SpeedLoopTest().headline(below)
+    assert "Bandwidth below 0.5 Hz" in text
+    assert "above" not in text
