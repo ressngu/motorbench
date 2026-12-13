@@ -1,6 +1,6 @@
 # Audit
 
-A full audit of motorbench before v1.0.0 and before the rig is built: is it complete against the rig plan, designed so it is easy to change, accurate to its sources, ready for other motors and for the hardware, and does it meet the course's goals. The audit plan lists every item; this page holds the baseline, the findings and each item's result. Findings are kept here, open or closed, so the report can cite them.
+A full audit of motorbench before v1.0.0 and before the rig is built: is it complete against the rig plan, designed so it is easy to change, accurate to its sources, ready for other motors and for the hardware, and does it meet the course's goals. The audit plan lists every item; this page holds the baseline, the findings and each item's result. Findings are kept here, open or closed, so the report can cite them. A second audit after v1.0.0, the post-release audit, continued the same scales and format: its findings F49 to F95 were fixed in v1.1.0 (PRs 21 to 33), and F96 records what its last documentation pass missed (PR 34).
 
 ## Scales
 
@@ -138,6 +138,7 @@ The run folders and datasheet of this baseline are the reference for every later
 | F93 | DOC, RIG, SAF | S3 | P1 | Fixed (PR 26) | `docs/user-manual.md` named only two of the six `calibrated_cradle` tests, stated that `[supply]` governed every drive rather than the motor drive alone, omitted `rig_check_driven` on `voltage_samples.csv` and `angle_samples.csv`, and lagged `docs/references.md` for Lee et al. (2023) and Taran et al. (2019); corrected all sections and added a check in `test_docs.py` |
 | F94 | DAT, DES, TST | S3 | P2 | Fixed (PR 27) | `scripts/kt_demo.py` called `record_run()` without the motor and rig files, so its run recorded neither, ran without the cradle's guard and the rig's interlocks, and ignored a calibration in its folder; it now passes both files and the motor's limits, as `run_every_test.py` does, takes the folder as an argument, and has a test in `test_scripts.py` |
 | F95 | DOC | S4 | P2 | Fixed (PR 32) | Stale bookkeeping in `audit.md` (RES-1's row count, RES-5's open F2 and F29, DES-1's F23, COM-3's commits and tags, COM-4's date, TST-1's coverage, F4's lecture), merge dates in `sprints.md` and the log, `references.md`'s missing POSITAL and Arguelles et al. and its Cited-in column, contractions in the top-level documents and docstrings, and the README's one long sentence; each is corrected, and tests hold the documents' register and RES-1's count |
+| F96 | DOC | S4 | P0 | Fixed (PR 34) | After v1.1.0, several documents still described the state before it: GUI-4 said the red error text fails on a dark theme, which F36 fixed; SAF-1 counted 24 failure modes, where `failure-modes.md` has had 26 since F75 and F81, and that page said the software checks the switches only at a test's start; DOC-6 dated the report's evidence map to v0.25.0; COM-3 and COM-4 stopped at v1.0.0; `sprints.md` gave the fix package as Dec 12 to 16 without GitHub's numbers and dated Ress's decision to merge it before the report to December 11, where `decisions.md` records it on December 12; the log's v1.1.0 line had no date; the README described the audit as the one before v1.0.0; and `AGENTS.md` and `.agents/rules/project-state.md` described v1.0.0 as current. Each is corrected, and a test holds SAF-1's count to the table |
 
 ## Results by item
 
@@ -263,8 +264,8 @@ Every goal has code, a decision, tests and a sample run. `scripts/run_every_test
 
 ### COM-3: the course's conditions
 
-- Every change since the repository was made went through a pull request: at v1.0.0, `main` held 67 commits, GitHub's initial commit and squash merges #1 to #66, numbered without a gap (checked 2026-12-12; audit F95).
-- Every version on `main` has its tag at the commit that set it, all 35 from v0.1.0 (lightweight) to v1.0.0, v0.26.0 having been withdrawn (checked 2026-12-12; audit F95).
+- Every change since the repository was made went through a pull request: at v1.0.0, `main` held 67 commits, GitHub's initial commit and squash merges #1 to #66, numbered without a gap (checked 2026-12-12; audit F95). At v1.1.0, `main` held 80 commits, through squash merge #79, still without a gap (checked 2026-12-13). This page numbers the pull requests it records from PR 1; its PRs 21 to 33 are GitHub's #67 to #79.
+- Every version on `main` has its tag at the commit that set it, all 35 from v0.1.0 (lightweight) to v1.0.0, v0.26.0 having been withdrawn (checked 2026-12-12; audit F95), and v1.1.0 at #79's merge commit, 36 in all (checked 2026-12-13).
 - Both CI checks are required by the ruleset on `main` (decision 003). On Dec 7, GitHub stopped starting pull-request workflows for about an hour; the checks ran once it recovered, and nothing merged without them.
 
 ### COM-4: deliverables for Dec 20
@@ -276,6 +277,7 @@ Every goal has code, a decision, tests and a sample run. `scripts/run_every_test
 | Screenshots or a recording of the window | Ress, on Windows | Before the report's draft |
 | Tags v0.17.1 and v0.18.0 | Ress | Done (checked 2026-12-09) |
 | v1.0.0, with release notes | Ress tags; Claude drafts the notes | Done 2026-12-10 |
+| v1.1.0, with release notes | Ress runs the merge script, which tags it; Claude drafts the notes | Done 2026-12-13 |
 
 ### DOC-3 and DOC-5: form, AI usage and releases
 
@@ -380,7 +382,7 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 ### SAF-1: failure modes
 
-`failure-modes.md` lists each failure with its detection, its reaction and the test that shows it; a documentation test fails if a named test disappears. It began with 16; the cradle's overload, the interlocks and a silent stream joined them in PRs 11 and 12 (F8, SAF-2 to SAF-4), making 24. Two are left to the hardware: a guard opened during a run, which the hub's enables stop, and the PC stopping altogether, which the hub's heartbeat and the drive's watchdog catch (`hardware-phase.md`).
+`failure-modes.md` lists each failure with its detection, its reaction and the test that shows it; a documentation test fails if a named test disappears. It began with 16; the cradle's overload, the interlocks and a silent stream joined them in PRs 11 and 12 (F8, SAF-2 to SAF-4), making 24, and PR 22 added two, a drive whose `disable()` fails during STOP or a trip (F75) and a switch left open after an operator step during a run (F81), making 26. Two are left to the hardware: a guard opened during a run, which the hub's enables stop, and the PC stopping altogether, which the hub's heartbeat and the drive's watchdog catch (`hardware-phase.md`).
 
 ### TST-1: tests by level
 
@@ -388,12 +390,12 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 | --- | --- | --- |
 | Unit | 635 in 35 files | Each module alone, with test doubles |
 | Window | 40 in `test_app.py` | The window, on real Qt in CI |
-| Documents | 17 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table, audit scope, `COM-2` `D1`, user-manual cradle, supply, CSV, and reference scope, the decision records' and documents' register, the manual's example headline and the references count |
+| Documents | 18 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table, audit scope, `COM-2` `D1`, user-manual cradle, supply, CSV, and reference scope, the decision records' and documents' register, the manual's example headline, and the references and failure-mode counts |
 | Architecture | 8 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
 | Scripts | 7 in `test_scripts.py` | The scripts run as documented, in commissioning order, with their files' provenance |
 | Software in the loop | 71 in 19 files | Each test's analysis on the simulator against the model, and both rig checks through a run folder |
 
-Counted on 2026-12-12, after PR 32: 778 test functions; with parameters, pytest collects 1107 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-13, after PR 34: 779 test functions; with parameters, pytest collects 1108 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI at v1.0.0 was 98.68% (6,413 statements, 1,114 branches), with no module under 95% (audit F95). At v0.18.0 it was 98% overall (5,038 statements, 750 branches), and three modules were under 95%:
 
@@ -517,7 +519,7 @@ Done with F11 in PR 8. The 1 ms hold is inside the loop, so the margins include 
 
 ### GUI-4: contrast and keyboard STOP
 
-Esc presses STOP, tested in `test_app.py`. The data's blue has 4.8:1 contrast on white and 3.5:1 on dark grey, above the 3:1 WCAG 2.2 asks of graphics (decision 004), and STOP's white on red has 5.6:1. Red error text passes on a light theme but not on a dark one (F36).
+Esc presses STOP, tested in `test_app.py`. The data's blue has 4.8:1 contrast on white and 3.5:1 on dark grey, above the 3:1 WCAG 2.2 asks of graphics (decision 004), and STOP's white on red has 5.6:1. Red error text passed on a light theme but not on a dark one (F36). Since PR 32 the window takes a light red, 6.2:1, wherever its own red would fall below WCAG 2.2's 4.5:1 for text.
 
 ### RIG-6: data volume
 
@@ -529,7 +531,7 @@ Every test at its defaults wrote 420 MB of run folders in all. The loaded speed 
 
 ### DOC-6: the report's evidence map
 
-Updated to v0.25.0 on 2026-12-09, outside the repository, with the report: for each part, what it can claim, the evidence and where it lives, its figures, and the numbers it quotes with their sources. The numbers come from `scripts/run_every_test.py`, which now runs each test with the BotWheel's motor file and the simulated rig's file, as the window does, so each `run.json` names both (DAT-4). The results are the same as before.
+Updated to v0.25.0 on 2026-12-09, to v1.0.0 on 2026-12-10 and to v1.1.0 on 2026-12-13, outside the repository, with the report: for each part, what it can claim, the evidence and where it lives, its figures, and the numbers it quotes with their sources. The numbers come from `scripts/run_every_test.py`, which now runs each test with the BotWheel's motor file and the simulated rig's file, as the window does, so each `run.json` names both (DAT-4). The results are the same as before. The v1.1.0 map takes its numbers from the 18 runs made on Windows on 2026-12-13, which give the same datasheet as the release branch's runs on Linux; their summaries agree to one part in a million.
 
 ### GUI-2, TST-2 and DOC-2: on Windows
 
@@ -584,6 +586,7 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-12, PR 30: F48, second part. Made the wording of decision records 012 to 022 formal under the same dated note: 50 contractions written out, with no decision, option, number, citation, quotation or published title changed, and the register test extended to records 001 to 022. All 18 run folders stayed byte-identical to PR 29.
 - 2026-12-12, PR 31: F48 fixed. Made the wording of decision records 023 to 033 formal under the same dated note: 47 contractions written out and two second-person phrases in 033 reworded, with no decision, option, number, citation, quotation or published title changed. The register test now covers every record, new ones included. All 18 run folders stayed byte-identical to PR 30.
 - 2026-12-12, PR 32: F72, F36, F50, F51, F57, F64, F71, F74, F80, F87, F91 and F95 fixed, and F14 recorded as deferred past v1.1.0. The simulated speed loop integrates an error that pulls it back from a limit (F72); the error text keeps 4.5:1 contrast on dark windows (F36); the guide's locked rig-check values, the manual's Kt headline, `timing.md`'s bandwidth and four RES-3 numbers match the runs (F50, F51); the cogging spectrum's Nyquist order, the torque constant's shortest recording, the back-EMF and current-step legends, `load_robustness()`'s step sizes, the thermal progress, the resonance's flat-band label, the simulated absorber's inductance, the shaft-lock message, `Ticker`'s period, `measure_timing.py`, the Signals view's devices in use, motor and rig files that are misspelt or not UTF-8, a calibration's positive direction and the progress text's minute are corrected (F57, F64, F71, F74, F80, F87); the architecture and guide register tests catch what they missed (F91); and the audit's, sprints' and references' bookkeeping, the documents' and docstrings' contractions and the README's long sentence are corrected, with tests for the documents' register and RES-1's count (F95). The guide's figures were refreshed from these runs. All 18 run folders kept their `summary.json` and every CSV byte-identical to PR 31; the back-EMF and cradle-resonance plots changed, the absorber's inductance in `run.json` halved, and every run's `rig_file.sha256` changed with `simulated.toml`'s comment.
-- v1.1.0 (PR 33): the post-release audit's fix package, PRs 21 to 32, released. All 47 of its findings (F49 to F95) are fixed, F85 in software; of the first audit's, F10, F17, F25, F28 and F35 stay open for after the course and F14 is deferred past v1.1.0, as `decisions.md` asks; and every result on the simulated defaults is explained against the plan's section 6.2 in its pull request. The version is 1.1.0 in `pyproject.toml`, `src/motorbench/__init__.py`, `uv.lock` and the README.
+- 2026-12-13, PR 33: v1.1.0, the post-release audit's fix package, PRs 21 to 32, released. All 47 of its findings (F49 to F95) are fixed, F85 in software; of the first audit's, F10, F17, F25, F28 and F35 stay open for after the course and F14 is deferred past v1.1.0, as `decisions.md` asks; and every result on the simulated defaults is explained against the plan's section 6.2 in its pull request. The version is 1.1.0 in `pyproject.toml`, `src/motorbench/__init__.py`, `uv.lock` and the README.
+- 2026-12-13, PR 34: F96 found and fixed: the audit's GUI-4, SAF-1, DOC-6, COM-3, COM-4 and TST-1, `failure-modes.md`, `sprints.md`, the README, `AGENTS.md` and `.agents/rules/project-state.md` brought up to v1.1.0, the README reorganized, and SAF-1's count held to `failure-modes.md` by a test. Only documents and one documentation test changed; every result is as at v1.1.0.
 
 AI usage: options researched and text drafted with Claude and Gemini 4 Neon in Antigravity; I made the decisions and reviewed the text.

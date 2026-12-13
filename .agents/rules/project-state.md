@@ -1,18 +1,18 @@
 ---
 trigger: model_decision
-description: The state of motorbench after v1.0.0 and the work that remains. Read when planning work, the post-release audit, the hardware phase or the course report.
+description: The state of motorbench after v1.1.0 and the work that remains. Read when planning work, the hardware phase or the course report.
 ---
 
-# State after v1.0.0
+# State after v1.1.0
 
-Updated 2026-12-12. `docs/audit.md` is the authority; update this file when a pull request changes what follows.
+Updated 2026-12-13. `docs/audit.md` is the authority; update this file when a pull request changes what follows.
 
 ## Where things stand
 
-- `main` is v1.0.0 (#66), with every earlier change squash-merged through #1 to #65 and each version tagged except v0.26.0, which was withdrawn.
-- 634 test functions, 908 collected with parameters; CI passes on Ubuntu and Windows.
-- 49 audit findings recorded in `docs/audit.md` (F1 to F48 plus F92 fixed in PR 21), none S1 on `main` yet. Of the 13 S2 findings at v1.0.0, 10 are fixed, F11 was checked and found right, and F32 and F34 are documented with their plans for the rig. F33 is accepted. Post-release audit findings F49 to F95 are addressed in the v1.1.0 fix package.
-- The MECH 410G report is due 2026-12-20 and is written outside the repository. The full v1.1.0 fix package merges before the report, overriding the earlier freeze that had limited pre-report changes to S1 and S2 fixes. The report describes v1.1.0 and the audit, verification, review and fixes that led to it.
+- `main` is v1.1.0 (#79, 2026-12-13), with every earlier change squash-merged through #1 to #78, followed by PR 34's documentation corrections (F96). Every version is tagged except v0.26.0, which was withdrawn.
+- 779 test functions, 1108 collected with parameters; CI passes on Ubuntu and Windows.
+- 96 audit findings in `docs/audit.md`. F1 to F48 come from the audit before v1.0.0. F49 to F95 come from the post-release audit and are all fixed in v1.1.0, F85 in software with its hardware adapters left for January. F96 is fixed in PR 34. Of the S2 findings, F11 was checked and found right, and F32 and F34 are documented with their plans for the rig. F33 is accepted.
+- The MECH 410G report is due 2026-12-20 and is written outside the repository. It describes v1.1.0 and the audit, verification, review and fixes that led to it, with its numbers from the runs of v1.1.0 (`scripts/run_every_test.py` into a new, empty folder).
 
 ## Open findings
 
@@ -29,7 +29,7 @@ The audit plan's items still open are in `docs/audit.md`, "Left open at v1.0.0":
 
 ## Order of work
 
-1. Before 2026-12-20, land the full v1.1.0 fix package (Batches 0 to 7, the three F48 decision-record wording pull requests, Batch 8, and the final "Release 1.1.0" pull request) and write the report describing v1.1.0 and the audit, verification, review and fixes that led to it. Any item left unfinished by the evening of 2026-12-15 waits for v1.2.0 after the report.
+1. Before 2026-12-20, the report.
 2. In January 2027, carry out the hardware phase in `docs/hardware-phase.md` in its order, deciding and buying first (F25, F32, F34), writing the adapters with contract tests, and then running the checks before rig day (RT-5, RT-6, RT-10) and rig day itself.
 
 AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.
