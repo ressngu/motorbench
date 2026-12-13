@@ -4,7 +4,7 @@ Each test subclasses ``TestProcedure`` and fills in its steps:
 ``execute()`` drives the rig and collects data, and ``analyze()``
 turns that data into a result. ``run()`` calls them in order and
 always disables the drive afterwards, even if something goes wrong.
-That's the template method pattern from Lecture 18.
+That is the template method pattern from Lecture 18.
 
 Each test also describes itself for the window: a title, a one-line
 method, its parameters and a live plot, so the window builds itself
@@ -231,7 +231,7 @@ class TestProcedure[DataT, ResultT](ABC):
     ``analyze()`` returns, so each test keeps its own precise types.
     """
 
-    __test__ = False  # tells pytest this isn't a test class
+    __test__ = False  # tells pytest this is not a test class
 
     name: ClassVar[str]
     """Short name for run folders, such as ``"torque_constant"``."""
@@ -258,12 +258,16 @@ class TestProcedure[DataT, ResultT](ABC):
     """Whether the test asks the operator to act (decision 018)."""
 
     turns_shaft: ClassVar[bool] = True
-    """Whether the shaft turns when the rig isn't locked, so the guard
+    """Whether the shaft turns when the rig is not locked, so the guard
     must be closed (decision 032); False for a test whose drives stay
     off, such as the cradle calibration."""
 
     needs_current_probe: ClassVar[bool] = False
     """Whether the test reads a phase's current fast (decision 023)."""
+
+    needs_torque: ClassVar[bool] = False
+    """Whether the test reads the cradle, so the Signals view draws it
+    in use (audit F87)."""
 
     calibrated_cradle: ClassVar[bool] = False
     """Whether the cradle's readings reach the test corrected.
@@ -283,7 +287,7 @@ class TestProcedure[DataT, ResultT](ABC):
     def check_limits(
         self, limits: SafetyLimits, motor: MotorValues | None = None
     ) -> None:
-        """Refuse settings the motor's limits don't allow.
+        """Refuse settings the motor's limits do not allow.
 
         A hook with a default, for a test without settings: nothing to
         check.
@@ -354,7 +358,7 @@ class TestProcedure[DataT, ResultT](ABC):
             events: Receives data as the test runs (decision 005).
 
         Raises:
-            ValueError: If the rig isn't set up for this test. Nothing
+            ValueError: If the rig is not set up for this test. Nothing
                 has moved.
         """
         self.check_rig(rig)
@@ -428,9 +432,10 @@ class TestProcedure[DataT, ResultT](ABC):
                 )
             return
         if switches.shaft_locked:
-            raise ValueError(
-                f"{self.title} turns the shaft. Remove the shaft lock."
-            )
+            # The cradle calibration keeps the shaft still but free
+            # (audit F80).
+            needs = "turns the shaft" if self.turns_shaft else "needs it free"
+            raise ValueError(f"{self.title} {needs}. Remove the shaft lock.")
         if self.turns_shaft and not switches.guard_closed:
             raise ValueError(f"{self.title} turns the shaft. Close the guard.")
 
@@ -464,7 +469,7 @@ class TestProcedure[DataT, ResultT](ABC):
         A hook with a default, like ``safety_limits()``. A test that
         spins the motor with the absorber tightens the speed here: the
         motor's own drive is disabled, and a disabled drive's readings
-        aren't checked (decision 006), so the absorber's are what
+        are not checked (decision 006), so the absorber's are what
         guard the shaft.
 
         Args:

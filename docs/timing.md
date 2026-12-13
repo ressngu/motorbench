@@ -17,7 +17,7 @@ The simulator samples every sensor at 1 kHz with no anti-aliasing filter. On the
 | Cogging | Torque against angle at 1 rpm | Order 270 at 4.5 Hz; orders kept up to the cradle's 10 Hz band | Cradle and encoder 1 kHz | Yes: 100 times the band. Above its natural frequency the cradle itself filters (decision 022) |
 | Shorted drag | Steady drag at each speed | Steady | Drive every 10 ms; cradle 1 kHz | Yes |
 | Thermal | Winding temperature | Time constants of 47 s and 32 min | Every 0.25 s | Yes: about 190 readings in the shorter time constant |
-| Speed loop | Setpoint and speed | Sines to 100 Hz; bandwidth 12.7 Hz | Setpoints and readings every 1 ms | Yes: 10 samples per period at 100 Hz, and 79 times the bandwidth. The sine fit uses only the known frequency, so harmonics below 500 Hz don't bias it |
+| Speed loop | Setpoint and speed | Sines to 100 Hz; bandwidth 12.8 Hz | Setpoints and readings every 1 ms | Yes: 10 samples per period at 100 Hz, and 78 times the bandwidth. The sine fit uses only the known frequency, so harmonics below 500 Hz do not bias it |
 | Position loop | Setpoint and angle | Sines to 30 Hz; bandwidth 4.0 Hz | Every 1 ms | Yes |
 | Inertia and friction | Current and speed | Sines 1 to 20 Hz; steady speeds | Sines every 1 ms; steady speeds every 10 ms | Yes |
 | Loop tests under load | As the loop tests, plus the absorber's current | As the loop tests | Every 1 ms, both drives | Yes |
@@ -32,7 +32,7 @@ The simulator samples every sensor at 1 kHz with no anti-aliasing filter. On the
 
 - **CAN rates.** ODrive sends the encoder's estimate every 10 ms by default (`encoder_msg_rate_ms`), and the q-axis current not at all (`iq_msg_rate_ms`). The 1 ms tests need both at 1 ms on the motor's drive (decisions 012, 013 and 016). The bus load this makes is below.
 - **Delay.** Each setpoint is held for 1 ms, which adds about half a period of delay, 18° of phase at 100 Hz (Lecture 20, slide 13). The hold is inside the loop, so the loop tests' margins rightly include it; a delay outside the loop is taken out by their "Delay outside the loop" setting (F11).
-- **The PC isn't real-time.** Windows is a general-purpose system, built for average performance rather than for meeting every deadline (Lecture 20, slide 9). Decision 029 keeps the periodic loops on the PC, waking at absolute times, with each tick's lateness in `run.json` and the files written by another thread.
+- **The PC is not real-time.** Windows is a general-purpose system, built for average performance rather than for meeting every deadline (Lecture 20, slide 9). Decision 029 keeps the periodic loops on the PC, waking at absolute times, with each tick's lateness in `run.json` and the files written by another thread.
 
 ## Bus load
 
@@ -51,7 +51,7 @@ Audit item RT-7. Lecture 21 (slide 10) keeps a shared link to 50 to 70% of its c
 
 Every payload fits in 8 bytes. With an 11-bit identifier and 8 data bytes, a frame is 111 bits, and up to 135 with the most stuff bits and the gap after it (Davis et al. 2007, Sec. 2.1.3, Eq. 2). The bus is 36 to 43% busy, inside the budget. A second ODrive on the same bus would make it 71 to 87%, over the budget, so a second drive on CAN needs its own bus.
 
-**The absorber: Modbus RTU over RS485.** Decision 014 commands and reads the absorber every 1 ms in the loaded loop tests and the disturbance test. The rig plan's absorber drive talks Modbus RTU, and the Modbus serial-line guide asks for 1.75 ms of silence after every frame at any rate above 19,200 baud (Modbus Organization 2006, Sec. 2.5.1.1). A command and a reading take two exchanges, four frames, so more than 7 ms; even function 23, which writes and reads in one exchange, takes more than 3.5 ms. The absorber can't keep a 1 ms period over Modbus (audit F34). The ways out, to choose with the absorber's drive before the rig:
+**The absorber: Modbus RTU over RS485.** Decision 014 commands and reads the absorber every 1 ms in the loaded loop tests and the disturbance test. The rig plan's absorber drive talks Modbus RTU, and the Modbus serial-line guide asks for 1.75 ms of silence after every frame at any rate above 19,200 baud (Modbus Organization 2006, Sec. 2.5.1.1). A command and a reading take two exchanges, four frames, so more than 7 ms; even function 23, which writes and reads in one exchange, takes more than 3.5 ms. The absorber cannot keep a 1 ms period over Modbus (audit F34). The ways out, to choose with the absorber's drive before the rig:
 
 - **An analog torque command,** from the hub or the AD3's waveform generator, with the drive's analog current monitor read by the hub at 1 kHz. Timed by hardware; the PC sets the waveform and reads the hub's frames.
 - **A drive with a faster fieldbus,** such as CANopen on a second CAN bus, or EtherCAT.

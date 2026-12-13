@@ -6,6 +6,7 @@ tick's lateness is recorded for run.json.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import math
 import threading
 import time
 
@@ -93,9 +94,11 @@ def test_only_a_paced_simulated_clock_keeps_real_time() -> None:
     assert WallClock().real_time
 
 
-def test_a_ticker_needs_a_positive_period() -> None:
-    with pytest.raises(ValueError, match="positive"):
-        sim_clock().ticker(0.0)
+@pytest.mark.parametrize("period_s", [0.0, math.nan, math.inf])
+def test_a_ticker_needs_a_positive_finite_period(period_s: float) -> None:
+    # Audit F80: NaN and infinity passed the old check.
+    with pytest.raises(ValueError, match="positive and finite"):
+        sim_clock().ticker(period_s)
 
 
 def test_the_wall_clock_wakes_on_its_ticks_and_records_how_late() -> None:

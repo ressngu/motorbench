@@ -536,3 +536,12 @@ def test_the_intervals_are_students_t_over_the_trials() -> None:
     assert result.speed_ripple_ci95_rad_s == pytest.approx(
         ripple_ci / 0.6 * abs(result.speed_ripple_rad_s), rel=0.05
     )
+
+
+def test_the_nyquist_order_is_not_doubled() -> None:
+    # Audit F57: with an even number of bins, the order at the Nyquist
+    # frequency has one bin of the spectrum, as the mean does, so a
+    # unit cosine there has amplitude 1, not 2.
+    alternating = np.cos(math.pi * np.arange(8192))
+    assert order_amplitudes(alternating)[-1] == pytest.approx(1.0)
+    assert order_amplitudes(np.full(8192, 0.5))[0] == pytest.approx(0.5)

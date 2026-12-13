@@ -45,7 +45,7 @@ Inside the code every quantity is in SI units: rad, rad/s, N·m, A, V, Ω, H and
 | Interval | 95%: Student's t with the result's degrees of freedom, from repeated trials or a fit's covariance, computed one way for every test (`intervals.py`) | 008, 012, 013 |
 | Combining | Relative uncertainties of a product of powers add in quadrature, weighted by the powers (GUM 5.1.6) | 017, 018 |
 | Rounding | The interval to two significant figures, the value to the interval's last digit (NIST GLP 9) | 009 |
-| Agreement with a published value | E_n = (measured − published) / √(U_m² + U_p²), agreeing when \|E_n\| ≤ 1 (ISO 13528 §9.7, as summarized by NIST) | 009, 019 |
+| Agreement between two tests that measure the same value | E_n = (a − b) / √(U_a² + U_b² − 2 cov), agreeing when \|E_n\| ≤ 1 (ISO 13528 §9.7, as summarized by NIST), the covariance of a shared cradle calibration taken out (GUM 5.2.2; audit UNC-3). A published value has no interval, so it is compared by its percent difference only (audit F74) | 009, 019 |
 | What an interval covers | Trial-to-trial scatter and fit residuals. Method biases are not in it; the audit lists the ones found (F12, F13) and what each interval holds (`uncertainty.md`) | audit |
 
 AI usage: drafted with Claude; reviewed and edited by me.

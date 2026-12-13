@@ -74,6 +74,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--gc-off", action="store_true", help="turn garbage collection off"
     )
     args = parser.parse_args(argv)
+    if not args.seconds > 0.0:
+        parser.error("--seconds must be more than 0 (audit F80).")
 
     period_s = args.period_ms / 1000.0
     block = DriveStates(
@@ -88,6 +90,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         with (Path(root) / "inline.csv").open("w", newline="") as inline:
             switch_s = sys.getswitchinterval()
             sys.setswitchinterval(args.switch_ms / 1000.0)
+            gc_was_on = gc.isenabled()
             if args.gc_off:
                 gc.collect()
                 gc.disable()
@@ -103,7 +106,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     inline,
                 )
             finally:
-                gc.enable()
+                # As it was, so a caller that turned it off keeps it off
+                # (audit F80).
+                if gc_was_on:
+                    gc.enable()
                 sys.setswitchinterval(switch_s)
                 folder.close()
     report(clock, gaps_s, args)

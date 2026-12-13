@@ -100,7 +100,7 @@ SWITCH_INTERVAL_S = 1e-4
 Python's default, 5 ms, lets the writer keep a waking test waiting
 that long: 1 ms ticks then woke up to 54 ms late. At 0.1 ms they woke
 no later than with nothing written (decision 029). A simulated run
-going as fast as it can keeps the default: its ticks can't be late,
+going as fast as it can keeps the default: its ticks cannot be late,
 and the extra switching would slow it.
 """
 
@@ -359,7 +359,7 @@ class Run[DataT, ResultT]:
                 ``run.json`` names it.
 
         Raises:
-            ValueError: If the rig isn't set up for the test, has an
+            ValueError: If the rig is not set up for the test, has an
                 absorber but no limits for it, or a setting is above the
                 motor's limits. No folder is made.
         """
@@ -434,7 +434,11 @@ class Run[DataT, ResultT]:
         self.calibration: CradleCalibration | None = None
         if procedure.calibrated_cradle:
             self.calibration = latest_calibration(
-                root, rig_info, cradle, datetime.now().astimezone()
+                root,
+                rig_info,
+                cradle,
+                datetime.now().astimezone(),
+                positive=None if rig_file is None else rig_file.positive,
             )
         torque = rig.torque
         if cradle is not None:
@@ -632,7 +636,7 @@ def package_versions() -> dict[str, str]:
 def git_commit() -> str:
     """Return the code's git commit, plus "+dirty" if files changed.
 
-    Returns "unknown" if git or the repository isn't available, for
+    Returns "unknown" if git or the repository is not available, for
     example when motorbench is installed from a package.
     """
     here = Path(__file__).parent
@@ -649,7 +653,7 @@ def _git(cwd: Path, *args: str) -> str | None:
         done = subprocess.run(
             ["git", *args], cwd=cwd, capture_output=True, text=True
         )
-    except OSError:  # git isn't installed
+    except OSError:  # git is not installed
         return None
     return done.stdout if done.returncode == 0 else None
 
@@ -692,7 +696,7 @@ def completed_runs(root: Path) -> list[SavedRun]:
     ``summary.json``.
 
     Raises:
-        ValueError: If ``root`` isn't a folder, or a run is in a newer
+        ValueError: If ``root`` is not a folder, or a run is in a newer
             format than this version reads.
     """
     if not root.is_dir():
@@ -748,6 +752,7 @@ def latest_calibration(
     rig_info: Mapping[str, object],
     cradle: CradleSetup | None = None,
     now: datetime | None = None,
+    positive: str | None = None,
 ) -> CradleCalibration | None:
     """Return the newest completed cradle calibration for this cradle.
 
@@ -762,6 +767,9 @@ def latest_calibration(
         cradle: The cradle's setup; None for a run without a rig file,
             which matches calibrations made without one.
         now: When the run starts, to judge the calibration's age.
+        positive: Which way the rig file says positive turns, if it
+            says; a calibration recorded with the other way does not
+            apply, and one recorded without it does (audit F87).
 
     Returns:
         The calibration, or None if no completed one in ``root`` fits,
@@ -781,6 +789,11 @@ def latest_calibration(
             and isinstance(rig, dict)
             and rig.get("type") == rig_info.get("type")
             and recorded == wanted
+            and (
+                positive is None
+                or not isinstance(rig_file, dict)
+                or rig_file.get("positive") in (None, positive)
+            )
         ):
             too_old = (
                 cradle is not None

@@ -2,7 +2,7 @@
 
 Lets every test procedure run without hardware (software-in-the-loop,
 Lecture 17). The classes implement the interfaces from decision 001,
-so a procedure can't tell the simulator from the real rig.
+so a procedure cannot tell the simulator from the real rig.
 
 Model:
     - Configuration (decision 007): locked (torque-constant test),
@@ -147,7 +147,7 @@ ABSORBER = MotorParams(
     kt_nm_a=0.0912,
     # Listed as 0.11 ohm, taken as line-to-line: half per phase (wye).
     phase_resistance_ohm=0.055,
-    phase_inductance_h=0.43e-3,
+    phase_inductance_h=0.215e-3,  # half the 0.43 mH line to line
     pole_pairs=5,
     continuous_current_a=26.2,
     peak_current_a=78.6,
@@ -204,12 +204,12 @@ class MeasurementParams:
     buffer_s: float = 60.0
     tare_window_s: float = 0.5
     # The cradle's calibration errors (decision 018): none by default,
-    # so the other tests' results don't change.
+    # so the other tests' results do not change.
     torque_gain: float = 1.0
     cradle_hysteresis_nm: float = 0.0
     # The cradle's own mode (decision 022): a second-order low-pass at
     # this natural frequency and damping ratio. 0 Hz leaves the cradle
-    # rigid, so the other tests' results don't change.
+    # rigid, so the other tests' results do not change.
     cradle_natural_hz: float = 0.0
     cradle_damping_ratio: float = 0.05
     # The fast probe on phase A (decision 023): the ACS724 read by the
@@ -254,7 +254,7 @@ class SimClock(Clock):
                 possible, for tests.
 
         Raises:
-            ValueError: If ``dt_s`` or ``speed`` isn't positive.
+            ValueError: If ``dt_s`` or ``speed`` is not positive.
         """
         super().__init__()
         if dt_s <= 0.0:
@@ -353,7 +353,7 @@ class SimShaft:
         angle. Static friction holds the shaft until the driving
         torque exceeds it, and friction can stop the shaft but never
         reverse it: a step that would reverse the shaft stops it only
-        if the driving torque can't overcome static friction.
+        if the driving torque cannot overcome static friction.
 
         Args:
             driving_nm: Every motor's electromagnetic plus cogging
@@ -497,7 +497,7 @@ class SimMotor:
         motor's torque, cogging, and bearing friction while turning.
         Locked, that is Kt * i + cogging (the torque-constant test);
         driven with the phases open, cogging and friction (the cogging
-        test). At standstill, static friction isn't split between the
+        test). At standstill, static friction is not split between the
         motor's bearings and the absorber's, so it is left out.
         """
         p = self.params
@@ -741,7 +741,7 @@ class SimMotorDrive(MotorDrive):
 
         The phases float, so the current decays to zero. (Above about
         Kv x Vbus a real drive's diodes would brake the motor; that
-        isn't modelled.)
+        is not modelled.)
         """
         self._mode = "off"
 
@@ -749,7 +749,7 @@ class SimMotorDrive(MotorDrive):
         """Command a current, clamped to the motor's peak current.
 
         Raises:
-            RuntimeError: If the drive isn't enabled.
+            RuntimeError: If the drive is not enabled.
         """
         self._require_enabled()
         self._mode = "current"
@@ -759,7 +759,7 @@ class SimMotorDrive(MotorDrive):
         """Command a shaft speed, held by the PI speed loop.
 
         Raises:
-            RuntimeError: If the drive isn't enabled.
+            RuntimeError: If the drive is not enabled.
         """
         self._require_enabled()
         if self._mode != "velocity":
@@ -774,7 +774,7 @@ class SimMotorDrive(MotorDrive):
         the speed command, limited to POSITION_SPEED_LIMIT_RAD_S.
 
         Raises:
-            RuntimeError: If the drive isn't enabled.
+            RuntimeError: If the drive is not enabled.
         """
         self._require_enabled()
         if self._mode != "position":
@@ -896,10 +896,14 @@ class SimMotorDrive(MotorDrive):
         """Return the current command from the PI speed loop.
 
         The integral is backward Euler, and only grows while the output
-        is within the current the drive can hold, so it can't wind up.
+        is within the current the drive can hold, so it cannot wind up.
         Lecture 20 (slide 28) stops windup in a PI written as increments
         by storing the saturated output; holding the integral is the
-        same idea for a PI written with its integral.
+        same idea for a PI written with its integral. While the output
+        is held at a limit, an error that pulls it back inside still
+        integrates (conditional integration), so the loop leaves the
+        limit when the command comes back within reach instead of
+        staying latched there (audit F72).
         """
         error = self._speed_cmd_rad_s - self._motor.speed_rad_s
         integral = self._integral_rad + error * dt_s
@@ -907,6 +911,10 @@ class SimMotorDrive(MotorDrive):
         if low_a <= command_a <= high_a:
             self._integral_rad = integral
             return command_a
+        if (command_a > high_a and error < 0.0) or (
+            command_a < low_a and error > 0.0
+        ):
+            self._integral_rad = integral
         held_a = self._kp * error + self._ki * self._integral_rad
         return max(low_a, min(high_a, held_a))
 
@@ -1303,7 +1311,7 @@ class SimBench:
             "measurement": asdict(measurement),
         }
         # Spawning more streams leaves the first ones as they were, so
-        # earlier tests' noise, and their results, don't change.
+        # earlier tests' noise, and their results, do not change.
         streams = np.random.default_rng(seed).spawn(6)
         drive_rng, sensor_rng, absorber_rng, voltage_rng, temp_rng, *_ = (
             streams
@@ -1403,7 +1411,7 @@ class SimBench:
         )
         if self.voltage_sensor is not None:
             # With the drive on, the phases carry its switching voltage,
-            # which isn't modelled: NaN, rather than a wrong number.
+            # which is not modelled: NaN, rather than a wrong number.
             voltage_v = (
                 math.nan if self.drive.enabled else self.motor.line_voltage_v()
             )

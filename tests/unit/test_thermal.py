@@ -246,8 +246,12 @@ def test_heating_stops_at_the_ceiling() -> None:
     heated = [r for r in rows if r["current_a"] > 1.0]
     assert len(heated) < 5  # stopped early
     assert 40.0 <= heated[-1]["temp_c"] < 40.5
-    progress = [e.done for e in events.events if isinstance(e, Progress)]
-    assert progress[-2:] == [6, 7]  # cooling still runs in full
+    # Audit F71: the minutes count on from the last heated one, cooling
+    # still runs its 2 minutes in full, and the total shrinks to match.
+    progress = [e for e in events.events if isinstance(e, Progress)]
+    assert [e.done for e in progress] == list(range(1, len(progress) + 1))
+    assert progress[-1].total == len(progress) == len(heated) + 2
+    assert [e.message.split(",")[0] for e in progress[-2:]] == ["Cooling"] * 2
 
 
 def test_settings_follow_decision_11() -> None:

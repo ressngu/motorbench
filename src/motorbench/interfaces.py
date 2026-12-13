@@ -255,7 +255,7 @@ class TorqueSensor(ABC):
     def read_block(self, duration_s: float) -> TorqueSeries:
         """Return the samples from the last ``duration_s`` seconds.
 
-        Doesn't wait: only ``Clock.wait()`` lets time pass.
+        Does not wait: only ``Clock.wait()`` lets time pass.
         """
 
 
@@ -273,7 +273,7 @@ class CurrentProbe(ABC):
     def read_block(self, duration_s: float) -> CurrentSeries:
         """Return the samples from the last ``duration_s`` seconds.
 
-        Doesn't wait: only ``Clock.wait()`` lets time pass.
+        Does not wait: only ``Clock.wait()`` lets time pass.
         """
 
 
@@ -293,7 +293,7 @@ class VoltageSensor(ABC):
     def read_block(self, duration_s: float) -> VoltageSeries:
         """Return the samples from the last ``duration_s`` seconds.
 
-        Doesn't wait: only ``Clock.wait()`` lets time pass.
+        Does not wait: only ``Clock.wait()`` lets time pass.
         """
 
 
@@ -309,7 +309,7 @@ class ShaftEncoder(ABC):
     def read_block(self, duration_s: float) -> AngleSeries:
         """Return the samples from the last ``duration_s`` seconds.
 
-        Doesn't wait: only ``Clock.wait()`` lets time pass.
+        Does not wait: only ``Clock.wait()`` lets time pass.
         """
 
 
@@ -384,10 +384,10 @@ class Ticker:
         """Start the ticks from the clock's present time.
 
         Raises:
-            ValueError: If the period isn't positive.
+            ValueError: If the period is not positive.
         """
-        if period_s <= 0.0:
-            raise ValueError("A ticker's period must be positive.")
+        if not (math.isfinite(period_s) and period_s > 0.0):
+            raise ValueError("A ticker's period must be positive and finite.")
         self._clock = clock
         self._period_s = period_s
         self._start_s = clock.now_s()
@@ -588,7 +588,7 @@ class InterlockState:
         e_stop_released: The E-stop is out, so the drives may be
             powered.
         guard_closed: The guard over the shaft and coupling is closed.
-        shaft_locked: The shaft lock is in, so the rotor can't turn.
+        shaft_locked: The shaft lock is in, so the rotor cannot turn.
     """
 
     e_stop_released: bool
@@ -601,7 +601,7 @@ class Interlocks(ABC):
 
     The hub drops the drives' enables itself when the E-stop is
     pressed or the heartbeat stops; software only refuses to start a
-    test the switches don't allow (decision 032).
+    test the switches do not allow (decision 032).
     """
 
     @abstractmethod

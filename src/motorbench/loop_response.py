@@ -246,7 +246,7 @@ class PositionLoopSettings:
 
         Raises:
             ValueError: If a parameter is outside its limits, or the
-                shaft couldn't follow the sine at its highest frequency
+                shaft could not follow the sine at its highest frequency
                 within 20 rad/s.
         """
         check_params(self)
@@ -258,7 +258,7 @@ def _check_position_sine(amplitude_deg: float, high_hz: float) -> None:
     """Check that the shaft could follow the sine within 20 rad/s.
 
     Raises:
-        ValueError: If it couldn't at the highest frequency.
+        ValueError: If it could not at the highest frequency.
     """
     if not math.radians(amplitude_deg) * 2.0 * math.pi * high_hz <= 20.0:
         raise ValueError(
@@ -272,7 +272,7 @@ def _check_band(low_hz: float, high_hz: float) -> None:
     """Check that the lowest frequency is below the highest.
 
     Raises:
-        ValueError: If it isn't.
+        ValueError: If it is not.
     """
     if not low_hz < high_hz:
         raise ValueError(
@@ -340,7 +340,7 @@ class LoadedSpeedLoopSettings:
 
         Raises:
             ValueError: If a parameter is outside its limits, or the
-                lowest frequency isn't below the highest.
+                lowest frequency is not below the highest.
         """
         check_params(self)
         _check_band(self.low_hz, self.high_hz)
@@ -1206,7 +1206,7 @@ def step_response(trial: LoopTrial, field: str) -> StepResponse:
     Torres et al. (2026, Eq. 6) do. The start is the mean of the last
     half of the rest, and the final value the mean of the last 20% of
     the hold. A response that covers less than a tenth of the step,
-    such as from a drive that isn't following, has no times. A peak
+    such as from a drive that is not following, has no times. A peak
     less than ROUNDING_SHARE past the final value is the rounding of
     the final value's mean, not overshoot.
     """

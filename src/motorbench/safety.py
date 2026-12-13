@@ -213,7 +213,7 @@ class SafeDrive(MotorDrive):
         The speed limit still applies, to every reading.
 
         Raises:
-            SafetyStopError: If the command isn't finite or the time
+            SafetyStopError: If the command is not finite or the time
                 since the last call is too long. It is not sent.
         """
         with self._lock:

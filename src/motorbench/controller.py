@@ -357,7 +357,7 @@ class RunController:
 
         Raises:
             RuntimeError: If a test is already running.
-            ValueError: If the bench isn't set up for the test. Nothing
+            ValueError: If the bench is not set up for the test. Nothing
                 has started.
         """
         if self.running:
@@ -377,7 +377,7 @@ class RunController:
             signals = SignalLog(str(rig_info.get("type", "")))
             run = Run(
                 procedure,
-                signals.traced(rig),
+                signals.traced(rig, procedure),
                 self._root,
                 rig_info=rig_info,
                 limits=self._limits,
@@ -605,6 +605,7 @@ def progress_text(
     if not 0 < done < total:
         return text
     left_s = elapsed_s / done * (total - done)
-    if left_s >= 60.0:
+    # Rounded first, so 59.6 s reads as about 1 min (audit F87).
+    if round(left_s) >= 60:
         return f"{text}, about {round(left_s / 60.0)} min left"
     return f"{text}, about {round(left_s)} s left"

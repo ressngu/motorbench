@@ -7,6 +7,7 @@ AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
 and edited by me.
 """
 
+import math
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -149,3 +150,12 @@ def test_plot_phase_spans_cold_start_temperatures(
     )
     plot_phase(warm, tmp_path / "warm.png")
     assert spans[-1] == pytest.approx((25.0, 26.0))
+
+
+def test_an_infinite_measurement_is_refused_as_not_a_number() -> None:
+    # Audit F91: infinity passes the check for a positive value, so it
+    # must fail the one for a finite mean.
+    with pytest.raises(ValueError, match="not a number"):
+        analyze_phase(
+            (PhaseTrial(math.inf, 1e-3, 25.0), PhaseTrial(0.8, 1e-3, 25.0))
+        )

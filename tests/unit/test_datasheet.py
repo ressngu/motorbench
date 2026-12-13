@@ -334,6 +334,13 @@ def test_the_position_step_under_load_is_compared_with_the_free_one(
         in sheet
     )
     assert "| LRI_OS, change in overshoot | +5.00 percentage points |" in sheet
+    # Audit F64: a step of another size rises in another time, so two
+    # runs with different steps are not compared.
+    other = step(0.15, 7.5) | {"step_size": 45.0}
+    save_run(tmp_path, "position_loop_load", other, minute=3)
+    free = step(0.12, 2.5) | {"step_size": 90.0}
+    save_run(tmp_path, "position_loop", free, minute=4)
+    assert "Load robustness" not in made_from(tmp_path)
 
 
 def test_the_motor_constant_comes_from_kt_and_the_resistance(

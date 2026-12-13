@@ -94,7 +94,7 @@ class DisturbanceSettings:
 
         Raises:
             ValueError: If a parameter is outside its limits, or the
-                lowest frequency isn't below the highest.
+                lowest frequency is not below the highest.
         """
         check_params(self)
         if not self.low_hz < self.high_hz:

@@ -92,7 +92,7 @@ def param[T](
 
 
 def from_motor[T](default: T, motor: FromMotor, *, label: str) -> T:
-    """Declare a field the window doesn't show, but the motor sets.
+    """Declare a field the window does not show, but the motor sets.
 
     The label names it in a message, such as a setting above the
     motor's limit.
@@ -251,7 +251,7 @@ def with_params[S: DataclassInstance](
     own checks, which reject values outside the limits.
 
     Raises:
-        ValueError: If a name isn't a parameter, or a value is refused.
+        ValueError: If a name is not a parameter, or a value is refused.
     """
     rows = {row.name: row for row in param_fields(settings)}
     changes: dict[str, float] = {}

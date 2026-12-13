@@ -26,6 +26,7 @@ from motorbench.interfaces import (
     PhaseMeasurement,
     TorqueSeries,
 )
+from motorbench.loop_response import SpeedLoopTest
 from motorbench.procedure import Configuration, Rig
 from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
 from motorbench.signals import (
@@ -197,3 +198,20 @@ def test_a_traced_current_probe_passes_its_block_on_and_notes_it() -> None:
     assert row.received == "2 samples, last 1.2500 A"
     assert row.received_count == 1
     assert reading_text(block) == "2 samples, last 1.2500 A"
+
+
+def test_a_device_the_test_does_not_use_is_not_in_use() -> None:
+    # Audit F87: the simulated bench has every device, so without the
+    # procedure every board was drawn in use; the speed loop uses only
+    # the drive and the interlocks.
+    log = SignalLog("simulator")
+    log.traced(
+        SimBench(configuration=Configuration.FREE).rig(), SpeedLoopTest()
+    )
+    in_use = {row.device.key for row in log.snapshot() if row.in_use}
+    assert in_use == {"drive", "interlocks"}
+    log.traced(
+        SimBench(configuration=Configuration.DRIVEN).rig(), DrivenRigCheck()
+    )
+    in_use = {row.device.key for row in log.snapshot() if row.in_use}
+    assert in_use == {"drive", "absorber", "encoder", "voltage", "interlocks"}

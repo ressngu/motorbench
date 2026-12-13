@@ -402,6 +402,7 @@ class CurrentStepTest(
     """Time the current loop's steps with a fast probe."""
 
     name = "current_step"
+    needs_torque = True
     title = "Current-loop step"
     method = (
         "Locked rotor: the drive steps its current to each level, as"
@@ -641,12 +642,12 @@ class CurrentStepTest(
         return "; ".join(parts)
 
     def plot(self, result: CurrentStepResult, path: Path) -> None:
-        """Save each level's steps, normalized, and the rise times."""
+        """Save each level's steps in amperes, and the rise times."""
         plot_steps(result, path)
 
 
 def plot_steps(result: CurrentStepResult, path: Path) -> None:
-    """Save the steps, each over its final value, and the rise times."""
+    """Save each level's steps in amperes, and the rise times."""
     fig = Figure(figsize=(6.4, 7.2), layout="constrained")
     top, bottom = fig.subplots(2, 1)
     for k, level in enumerate(result.levels_a):
@@ -667,7 +668,9 @@ def plot_steps(result: CurrentStepResult, path: Path) -> None:
     top.set_xlabel("Time from the command [ms]")
     top.set_ylabel("Phase current at the probe [A]")
     top.set_title("Current steps (Torres et al. LR-1)")
-    top.legend(loc="lower right")
+    # Below rising steps, clear of them; anywhere clear of falling ones
+    # (audit F64).
+    top.legend(loc="lower right" if min(result.levels_a) >= 0.0 else "best")
     top.grid(alpha=0.3)
 
     for k, level in enumerate(result.levels_a):

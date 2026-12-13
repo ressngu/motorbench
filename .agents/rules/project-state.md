@@ -19,14 +19,11 @@ Updated 2026-12-12. `docs/audit.md` is the authority; update this file when a pu
 | ID | Sev. / pri. | What is left |
 | --- | --- | --- |
 | F25 | S3 / P1 | No anti-aliasing before the hub's 1 kHz load-cell samples; a hardware choice |
-| F27 | S3 / P1 | The Angle reading does not follow the rotor while a test waits for the operator to relock it |
-| F30 | S3 / P1 | The cogging interval scales the cradle's sensitivity, where its resolution in N·m is what matters |
 | F10 | S3 / P2 | The simulator models only the BotWheel |
-| F14 | S3 / P2 | The 270th-order cogging aliases above about 111 rpm at 1 ms steps |
+| F14 | S3 / P2, deferred past v1.1.0 | The 270th-order cogging aliases above about 111 rpm at 1 ms steps |
 | F17 | S3 / P2 | Cart emulation, the rig plan's E1, is not built |
 | F35 | S3 / P2 | Readings are kept as Python objects; the longest allowed run would need about 4.5 GB |
 | F28 | S4 / P2 | The drive's angle reading dominates Kt's interval |
-| F36 | S4 / P2 | Red error text fails contrast on a dark theme |
 
 The audit plan's items still open are in `docs/audit.md`, "Left open at v1.0.0": DES-2, RES-4, SIM-5, RT-6, RT-10, MOT-4 and PER-3.
 

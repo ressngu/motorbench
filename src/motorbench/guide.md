@@ -83,10 +83,10 @@ All eleven checks pass, with the values below. The unit tests build one fault fo
 | Cradle's newest sample before the clock's now | 0 s | 0 to 0.05 s |
 | Cradle's block for 1 s | 0.999 s | 0.95 to 1.05 s |
 | Cradle at rest after taring | 0.0004848 N·m | −0.04755 to 0.04755 N·m |
-| Drive's current at +1 A | 0.9919 A | 0.95 to 1.05 A |
-| Cradle's torque per amp at +1 A | 0.94 N·m/A | 0.6657 to 1.236 N·m/A |
-| Drive's current at −1 A | −1.01 A | −1.05 to −0.95 A |
-| Cradle's torque per amp at −1 A | 0.9228 N·m/A | 0.6657 to 1.236 N·m/A |
+| Drive's current at +1 A | 0.9958 A | 0.95 to 1.05 A |
+| Cradle's torque per amp at +1 A | 0.9364 N·m/A | 0.6657 to 1.236 N·m/A |
+| Drive's current at −1 A | −1.006 A | −1.05 to −0.95 A |
+| Cradle's torque per amp at −1 A | 0.9265 N·m/A | 0.6657 to 1.236 N·m/A |
 
 ### References
 
@@ -106,7 +106,7 @@ The shaft carries nothing and both drives stay off. The operator fixes the calib
 
 ### Rig setup and signals
 
-The shaft is free, both drives are off, and the calibration arm is fixed to the cradle. The program sends a tare to the cradle and requests each mass from the operator. It reads the cradle's torque samples after each step.
+The shaft is free, both drives are off, and the calibration arm is fixed to the cradle. The program requests each mass from the operator and reads the cradle's torque samples after each step. It does not tare the cradle: each series is zeroed by its own unloaded reading.
 
 ### Simulated result
 
@@ -137,7 +137,7 @@ The rotor is locked and the drive follows a random current, white noise filtered
 
 ### Rig setup and signals
 
-The rotor is locked and the absorber is uncoupled. The program sends a new current to the motor's drive every 1 ms. It reads the drive's current every 1 ms and the cradle's torque samples.
+The rotor is locked and the absorber is uncoupled. The program sends a tare to the cradle, enable and then a new current every 1 ms to the motor's drive, and disable at the end. It reads the drive's current every 1 ms and the cradle's torque samples.
 
 ### Simulated result
 
@@ -226,7 +226,7 @@ Measures how quickly the drive's current loop reaches a new current, and checks 
 
 ### Purpose
 
-The speed of the current loop limits how quickly the motor's torque can follow a command, and so it bounds every faster loop built on it. The torque per ampere at 10 A and 15 A relative to 5 A shows whether the iron saturates. A ratio below one means that K<sub>t</sub> falls at high current.
+The speed of the current loop limits how quickly the motor's torque can follow a command, and so it bounds every outer loop built on it. The torque per ampere at 10 A and 15 A relative to 5 A shows whether the iron saturates. A ratio below one means that K<sub>t</sub> falls at high current.
 
 ### Procedure
 
@@ -436,7 +436,7 @@ The absorber spins the motor with its phases open, from 25 to 200 rpm in 25 rpm 
 
 ### Rig setup and signals
 
-The absorber is coupled and the motor's drive is off. The program sends enable, each speed and disable to the absorber's drive. It reads the probe's line-to-line voltage, the encoder and the speeds of both drives.
+The absorber is coupled and the motor's drive is off. The program sends enable, each speed and disable to the absorber's drive. It reads the probe's line-to-line voltage, the motor drive's encoder and the speeds of both drives.
 
 ### Simulated result
 

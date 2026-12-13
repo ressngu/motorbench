@@ -14,7 +14,7 @@ bins, using the shaft encoder that the hub reads with the cradle; that
 also averages the noise over every revolution and trial. An FFT over
 one revolution gives the order spectrum, whose strongest order should
 be the least common multiple of the slots and poles (Zhu & Howe,
-2000). Orders the cradle can't follow at the test speed are dropped
+2000). Orders the cradle cannot follow at the test speed are dropped
 before the peak-to-peak value is taken, IEEE Std 1812's measure of
 cogging.
 
@@ -93,7 +93,7 @@ Samples that were already read are dropped by their timestamps.
 TIMEOUT_FACTOR = 2.0
 """How many times its expected length a pass may take.
 
-Beyond that the shaft isn't keeping up with the absorber, which points
+Beyond that the shaft is not keeping up with the absorber, which points
 to a slipping coupling.
 """
 
@@ -238,6 +238,7 @@ class CoggingTest(
     """Measure cogging and drag as the absorber turns the motor."""
 
     name = "cogging"
+    needs_torque = True
     title = "Cogging torque"
     method = (
         "Absorber turns the motor at 1 rpm with its phases open, one"
@@ -265,7 +266,7 @@ class CoggingTest(
     ) -> SafetyLimits:
         """Cap the shaft's speed near the test's.
 
-        The motor's drive stays off, so its readings aren't checked:
+        The motor's drive stays off, so its readings are not checked:
         the absorber's guard the shaft (decision 007). Never raises a
         slower absorber's own speed limit (audit F55).
         """
@@ -494,7 +495,7 @@ def angle_profile(record: Pass, revolutions: int) -> NDArray[np.float64]:
     """Return a pass's mean torque in each angle bin.
 
     Each torque sample gets the encoder's angle at its timestamp, so
-    an uneven speed doesn't matter. Only the first ``revolutions``
+    an uneven speed does not matter. Only the first ``revolutions``
     whole turns count, so every angle counts the same number of times.
 
     Raises:
@@ -553,9 +554,16 @@ def band_limited(
 
 
 def order_amplitudes(profile: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Return each order's amplitude (peak); index 0 is the mean."""
+    """Return each order's amplitude (peak); index 0 is the mean.
+
+    The mean and, for an even number of bins, the order at the Nyquist
+    frequency each have one bin of the spectrum, not two, so neither is
+    doubled (audit F57).
+    """
     amplitude = 2.0 * np.abs(np.fft.rfft(profile)) / profile.size
     amplitude[0] /= 2.0
+    if profile.size % 2 == 0:
+        amplitude[-1] /= 2.0
     return amplitude
 
 

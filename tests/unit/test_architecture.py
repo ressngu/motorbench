@@ -26,10 +26,24 @@ MODULES = {path.stem for path in PACKAGE.glob("*.py")} - {"__init__"}
 
 def imports(name: str) -> set[str]:
     """Return every module a module imports, by full name."""
-    tree = ast.parse((PACKAGE / f"{name}.py").read_text(encoding="utf-8"))
+    source = (PACKAGE / f"{name}.py").read_text(encoding="utf-8")
+    return modules_in(source)
+
+
+def modules_in(source: str) -> set[str]:
+    """Return every module some source imports, by full name.
+
+    A relative import, such as ``from . import sim`` or ``from .sim
+    import SimBench``, is resolved within the package (audit F91).
+    """
     found: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module:
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.level > 0:
+            if node.module:
+                found.add(f"motorbench.{node.module}")
+            else:
+                found.update(f"motorbench.{a.name}" for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
             found.add(node.module)
         elif isinstance(node, ast.Import):
             found.update(alias.name for alias in node.names)
@@ -133,3 +147,11 @@ def test_every_constant_says_what_it_is_or_where_it_comes_from() -> None:
     for name in sorted(MODULES):
         found = unexplained_constants(name)
         assert not found, f"{name}: {found}"
+
+
+def test_relative_imports_are_resolved_within_the_package() -> None:
+    # Audit F91: a test reaching the simulator by a relative import
+    # escaped the dependency rule.
+    assert modules_in("from . import sim") == {"motorbench.sim"}
+    assert modules_in("from .sim import SimBench") == {"motorbench.sim"}
+    assert modules_in("import numpy") == {"numpy"}

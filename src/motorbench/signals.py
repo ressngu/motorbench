@@ -21,6 +21,7 @@ AI usage: drafted with Claude; reviewed and edited by me.
 import math
 import threading
 from dataclasses import dataclass, replace
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -45,7 +46,7 @@ from motorbench.interfaces import (
     VoltageSensor,
     VoltageSeries,
 )
-from motorbench.procedure import Rig
+from motorbench.procedure import Configuration, Rig, TestProcedure
 
 RPM_PER_RAD_S = 60.0 / (2.0 * math.pi)
 """Converts rad/s to rpm, the unit the live readings use."""
@@ -161,8 +162,15 @@ class SignalLog:
         self._sent_counts: dict[str, int] = {}
         self._received_counts: dict[str, int] = {}
 
-    def traced(self, rig: Rig) -> Rig:
-        """Return the rig with its devices traced in this log."""
+    def traced(
+        self, rig: Rig, procedure: TestProcedure[Any, Any] | None = None
+    ) -> Rig:
+        """Return the rig with its devices traced in this log.
+
+        A device is in use if the rig has it and, when the procedure is
+        given, the procedure uses it, so the Signals view draws a board
+        the test leaves alone dashed (audit F87).
+        """
         traced = replace(
             rig,
             drive=TracedDrive(rig.drive, self, "drive"),
@@ -201,10 +209,12 @@ class SignalLog:
                 operator=TracedOperator(rig.operator, self, "operator"),
             )
         with self._lock:
+            used = None if procedure is None else devices_used(procedure)
             self._in_use = {
                 device.key
                 for device in DEVICES
                 if getattr(rig, device.key) is not None
+                and (used is None or device.key in used)
             }
         return traced
 
@@ -316,6 +326,28 @@ def series_text(
     space = "" if unit == "°" else " "
     last = float(values[-1]) * scale
     return f"{values.size:,} samples, last {last:.4f}{space}{unit}"
+
+
+def devices_used(procedure: TestProcedure[Any, Any]) -> set[str]:
+    """Return the keys of the devices a test uses, as it declares them.
+
+    Every test uses the motor's drive and reads the interlocks before
+    it starts; the absorber turns or loads the motor in the driven and
+    loaded setups; the rest each test names (audit F87).
+    """
+    used = {"drive", "interlocks"}
+    if procedure.configuration in (Configuration.DRIVEN, Configuration.LOADED):
+        used.add("absorber")
+    for key, needed in (
+        ("torque", procedure.needs_torque),
+        ("encoder", procedure.needs_encoder),
+        ("voltage", procedure.needs_voltage),
+        ("current_probe", procedure.needs_current_probe),
+        ("operator", procedure.needs_operator),
+    ):
+        if needed:
+            used.add(key)
+    return used
 
 
 class TracedDrive(MotorDrive):

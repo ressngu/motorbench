@@ -229,6 +229,7 @@ class CradleResonanceTest(
     """Find the cradle's resonance from a random current."""
 
     name = "cradle_resonance"
+    needs_torque = True
     title = "Cradle resonance"
     method = (
         "Locked rotor: a random current, and the cradle's response to it"
@@ -616,7 +617,10 @@ def plot_resonance(result: CradleResonanceResult, path: Path) -> None:
         color="C3",
         lw=1.0,
         ls="--",
-        label=f"Flat to {r.flat_hz:.1f} Hz",
+        label=(
+            f"Flat to {'at least ' if r.flat_is_lower_bound else ''}"
+            f"{r.flat_hz:.1f} Hz"
+        ),  # a lower bound when no mode is seen (audit F71)
     )
     gain_ax.set_ylabel("Gain over low-frequency gain [dB]")
     gain_ax.set_title(
