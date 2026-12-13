@@ -16,7 +16,8 @@ from the cradle alone, and the electrical time constant L/R from how
 the drag bends. Every reading is sent out as events, so the run folder
 keeps them (decision 005).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -316,6 +317,8 @@ class ShortedDragTest(
         for shorted in (False, True):
             if shorted:
                 operator.carry_out(ShortPhases(shorted=True))
+                if rig.interlocks is not None:
+                    self.check_interlocks(rig.interlocks.read())
             absorber.drive.enable()
             for speed, sign in plan:
                 command = sign * speed

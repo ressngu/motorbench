@@ -3,7 +3,8 @@
 The wrapped drive is a mock that reports injected readings: faults we
 would never create on the real machine (Lecture 17, slides 9-10).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -427,3 +428,135 @@ def test_last_reading_is_the_one_checked() -> None:
     clock.wait(0.1)
     reading = safe.read_state()
     assert safe.last_reading is reading
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["t_s", "iq_a", "speed_rad_s", "angle_rad", "vbus_v", "temp_c", "ibus_a"],
+)
+@pytest.mark.parametrize("bad", [math.inf, -math.inf])
+def test_infinite_drive_readings_stop_the_drive(
+    field: str, bad: float
+) -> None:
+    # Audit F76: every DriveState field must be finite, not just NaN.
+    safe, drive, clock = setup()
+    safe.enable()
+    if field == "t_s":
+        drive.read_state.side_effect = lambda: DriveState(t_s=bad, **NORMAL)
+    else:
+        report(drive, clock, **{field: bad})
+    with pytest.raises(SafetyStopError, match="non-finite"):
+        safe.read_state()
+    drive.disable.assert_called()
+
+
+def test_i2t_survives_disabled_nan_readings_and_clock_skew() -> None:
+    # Audit F76: disabled NaN readings and timestamp/clock offsets must
+    # neither wipe accumulated I^2*t heat nor inject bogus heat.
+    rig = setup(iq_a=15.0)
+    safe, drive, clock = rig
+    safe.enable()
+    hold(rig, 15.0, 2.5)  # 500 of 600 A^2*s
+    safe.disable()
+    report(drive, clock, iq_a=math.nan)
+    safe.read_state()  # disabled NaN reading must not wipe _i2t_a2s
+    report(drive, clock, iq_a=15.0)
+    safe.enable()
+    # Only 100 A^2*s remains, so 15 A (200 A^2/s) trips within ~0.6 s.
+    assert seconds_until_stop(rig, 15.0) < 0.7
+
+    # Clock/timestamp offset (+10 s ahead) does not wipe or inflate
+    # I^2*t across disable/enable.
+    rig2 = setup(iq_a=15.0)
+    safe2, drive2, clock2 = rig2
+    drive2.read_state.side_effect = lambda: DriveState(
+        t_s=clock2.now_s() + 10.0, **(NORMAL | {"iq_a": 15.0})
+    )
+    safe2.enable()
+
+    def step_reads(count: int) -> None:
+        for _ in range(count):
+            clock2.wait(READ_EVERY_S)
+            safe2.read_state()
+
+    step_reads(25)  # 500 of 600 A^2*s
+    safe2.disable()
+    safe2.enable()
+    start_s = clock2.now_s()
+    with pytest.raises(SafetyStopError, match="too long"):
+        step_reads(60)
+    assert clock2.now_s() - start_s < 0.7
+
+
+def test_a_future_drive_timestamp_stops_the_run() -> None:
+    # Audit F76, decision 032: a future timestamp past the timeout must
+    # not bypass the silence check.
+    clock = SimClock(lambda dt_s: None, dt_s=0.01)
+    drive = Mock(spec=MotorDrive)
+    safe = SafeDrive(drive, clock, BOTWHEEL_LIMITS, reading_timeout_s=0.1)
+    report(drive, clock)
+    safe.enable()
+    clock.wait(0.2)
+    drive.read_state.side_effect = lambda: DriveState(t_s=10.0, **NORMAL)
+    with pytest.raises(SafetyStopError, match="ahead of the clock"):
+        safe.read_state()
+    drive.disable.assert_called()
+
+
+def test_a_failing_disable_still_stops_other_drives_and_keeps_limits() -> None:
+    # Audit F75: a failing motor.disable() must not abort disabling the
+    # absorber or clear _enabled so later readings go unchecked.
+    safe_motor, motor, safe_absorber, absorber, clock = two_drives()
+    safe_motor.enable()
+    safe_absorber.enable()
+    motor.disable.side_effect = OSError("CAN TX timeout")
+    with pytest.raises(OSError, match="CAN TX timeout"):
+        safe_motor.stop("STOP pressed")
+    absorber.disable.assert_called_once()
+    assert safe_absorber.stop_reason == "STOP pressed"
+    # motor.disable() failed, so SafeDrive must keep checking limits.
+    report(motor, clock, temp_c=150.0)
+    with pytest.raises(SafetyStopError, match="temperature"):
+        safe_motor.read_state()
+
+
+def test_stop_during_measure_phase_reissues_disable_and_raises() -> None:
+    # Audit F77, decision 017 (note of 2026-12-12): STOP during
+    # measure_phase() disables concurrently and SafeDrive re-issues
+    # disable() in finally before raising SafetyStopError.
+    safe, drive, _ = setup()
+    entered = threading.Event()
+    proceed = threading.Event()
+    enable_error: list[Exception] = []
+
+    def slow_measure(current_a: float) -> PhaseMeasurement:
+        entered.set()
+        proceed.wait(timeout=2.0)
+        return MEASURED
+
+    drive.measure_phase.side_effect = slow_measure
+    outcome: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            safe.measure_phase(2.5)
+        except BaseException as error:
+            outcome.append(error)
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    assert entered.wait(timeout=2.0)
+    try:
+        safe.enable()
+    except RuntimeError as error:
+        enable_error.append(error)
+    safe.stop("STOP pressed")
+    assert drive.disable.call_count == 1
+    proceed.set()
+    thread.join(timeout=2.0)
+    assert not thread.is_alive()
+    assert len(enable_error) == 1
+    assert drive.disable.call_count == 2
+    assert len(outcome) == 1
+    assert isinstance(outcome[0], SafetyStopError)
+    assert "STOP pressed" in str(outcome[0])

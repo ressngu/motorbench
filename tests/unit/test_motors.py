@@ -1,10 +1,12 @@
 """Unit tests for motor files (decisions 024 and 030).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import hashlib
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -262,3 +264,17 @@ def test_the_simulator_takes_only_the_botwheel(tmp_path: Path) -> None:
     text = BOTWHEEL_FILE.read_text(encoding="utf-8")
     bus_48 = text.replace("max_bus_v = 40.0", "max_bus_v = 49.0")
     assert simulated_motor(write(tmp_path, bus_48)).limits.max_bus_v == 49.0
+
+
+def test_safety_limits_reject_inconsistent_current_or_bus_window() -> None:
+    # Audit F79: SafetyLimits validates its own invariants, including
+    # when strictest() combines disjoint bus windows.
+    with pytest.raises(ValueError, match="continuous current"):
+        replace(BOTWHEEL.limits, peak_current_a=3.0)
+    with pytest.raises(ValueError, match="bus voltage window"):
+        replace(BOTWHEEL.limits, min_bus_v=42.0, max_bus_v=40.0)
+    with pytest.raises(ValueError, match="bus voltage window"):
+        replace(BOTWHEEL.limits, min_bus_v=-1.0)
+    bus_48 = replace(BOTWHEEL.limits, min_bus_v=42.0, max_bus_v=56.0)
+    with pytest.raises(ValueError, match="bus voltage window"):
+        bus_48.strictest(BOTWHEEL.limits)

@@ -3,7 +3,8 @@
 The controller has no Qt, so these run without a display: the window's
 50 ms timer is played by ``wait_for_end()``.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import json
@@ -162,17 +163,29 @@ def test_stop_ends_a_running_test_at_once(controller: RunController) -> None:
 def test_stop_disables_the_drives_and_ends_every_test(
     tmp_path: Path, test_type: type[TestProcedure[Any, Any]]
 ) -> None:
-    # Decision 006: STOP disables every drive before the test hears of
-    # it, whichever test runs, and the run folder says it was stopped.
+    # Decision 006, audit F88: STOP disables every drive before the test
+    # hears of it, whichever test runs, and the run folder says it was
+    # stopped. Every drive-using test waits until a drive is actually
+    # enabled before STOP fires, so pre-enable tares cannot pass
+    # vacuously.
     controller = RunController(
         tmp_path, BOTWHEEL_LIMITS, absorber_limits=ABSORBER_LIMITS
     )
-    bench = SimBench(configuration=test_type.configuration, speed=1.0)
+    bench = SimBench(configuration=test_type.configuration, speed=2.0)
     controller.start(test_type(), bench)
-    time.sleep(0.3)  # well into the run, which takes seconds at least
-    assert controller.running, "the test ended before it could be stopped"
-    controller.stop()
     drives = [bench.drive, bench.absorber_drive]
+    if test_type is CalibrationTest:
+        time.sleep(0.1)
+    else:
+        deadline_s = time.monotonic() + 5.0
+        while not any(d is not None and d.enabled for d in drives):
+            assert controller.running, "the test ended before enabling a drive"
+            assert time.monotonic() < deadline_s, "no drive enabled in time"
+            time.sleep(0.005)
+    assert controller.running, "the test ended before it could be stopped"
+    if test_type is not CalibrationTest:
+        assert any(d is not None and d.enabled for d in drives)
+    controller.stop()
     assert not any(d is not None and d.enabled for d in drives)
     _, end = wait_for_end(controller)
     assert end == Stopped("STOP pressed", end.folder)
@@ -281,6 +294,24 @@ def test_closing_stops_a_running_test(controller: RunController) -> None:
     assert controller.close()
     _, end = wait_for_end(controller)
     assert end == Stopped("window closed", end.folder)
+
+
+def test_close_joins_worker_even_when_drive_disable_fails(
+    tmp_path: Path,
+) -> None:
+    # Audit F75: RunController.close() must still join the worker thread
+    # when stopping a drive raises an OSError.
+    controller = RunController(tmp_path, BOTWHEEL_LIMITS)
+    bench = SimBench(speed=1.0)
+    controller.start(TorqueConstantTest(), bench)
+
+    def failing_disable() -> None:
+        raise OSError("CAN TX timeout")
+
+    bench.drive.disable = failing_disable  # type: ignore[method-assign]
+    assert controller.close()
+    _, end = wait_for_end(controller)
+    assert isinstance(end, Stopped)
 
 
 def test_stop_and_close_are_safe_before_any_run(

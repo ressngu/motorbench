@@ -12,7 +12,8 @@ states its convention, and is converted to motorbench's when read; a
 the thermistor; and ``MotorValues`` collects the values the tests'
 settings take their defaults from.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import hashlib
@@ -44,6 +45,35 @@ class SafetyLimits:
     min_bus_v: float
     max_bus_v: float
     max_call_gap_s: float
+
+    def __post_init__(self) -> None:
+        """Check that current and bus voltage limits are consistent.
+
+        Raises:
+            ValueError: If the continuous current exceeds the peak
+                current or the bus voltage window is empty or negative
+                (audit F79).
+        """
+        if not (
+            math.isfinite(self.continuous_current_a)
+            and math.isfinite(self.peak_current_a)
+            and self.continuous_current_a <= self.peak_current_a
+        ):
+            raise ValueError(
+                "The continuous current cannot exceed the peak current"
+                f" ({self.continuous_current_a:g} A >"
+                f" {self.peak_current_a:g} A)."
+            )
+        if not (
+            math.isfinite(self.min_bus_v)
+            and math.isfinite(self.max_bus_v)
+            and 0.0 <= self.min_bus_v < self.max_bus_v
+        ):
+            raise ValueError(
+                "The bus voltage window is empty or invalid:"
+                f" {self.min_bus_v:g} to {self.max_bus_v:g} V"
+                " (requires 0 <= min_bus_v < max_bus_v)."
+            )
 
     @property
     def i2t_budget_a2s(self) -> float:
@@ -348,14 +378,13 @@ def limits_from(
     for name, value in values.items():
         if name != "min_bus_v" and value <= 0.0:
             raise MotorFileError(f"limit '{name}' must be above zero")
-    limits = SafetyLimits(**values)
-    if limits.continuous_current_a > limits.peak_current_a:
+    if values["continuous_current_a"] > values["peak_current_a"]:
         raise MotorFileError(
             "the continuous current cannot exceed the peak current"
         )
-    if not 0.0 <= limits.min_bus_v < limits.max_bus_v:
+    if not 0.0 <= values["min_bus_v"] < values["max_bus_v"]:
         raise MotorFileError("the bus window needs 0 <= min_bus_v < max_bus_v")
-    return limits
+    return SafetyLimits(**values)
 
 
 def _values(

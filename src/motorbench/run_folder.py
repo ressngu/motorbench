@@ -16,7 +16,8 @@ A test whose cradle readings come corrected reads them through the
 latest cradle calibration on the same cradle setup, and ``run.json``
 says which (decisions 019 and 031).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import csv
@@ -486,10 +487,14 @@ class Run[DataT, ResultT]:
         """Stop the run now. Safe to call from another thread.
 
         Disables every drive and latches first, then ends the test's
-        current wait, so the test finishes within milliseconds.
+        current wait, so the test finishes within milliseconds. The
+        clock stop is requested in ``finally`` so the worker still
+        exits even if disabling a drive raises (audit F75).
         """
-        self.latch.trip(reason)
-        self._rig.clock.request_stop()
+        try:
+            self.latch.trip(reason)
+        finally:
+            self._rig.clock.request_stop()
 
 
 def record_run[DataT, ResultT](
@@ -699,12 +704,16 @@ def with_measured_kt(
     The tests that turn current into torque, such as the inertia and
     friction test, then start from the torque-constant test's Kt on
     this rig and motor rather than the published one (decision 030;
-    audit F29).
+    audit F29). Non-finite or non-positive values are ignored so a
+    faulted run cannot break test selection (audit F79).
     """
     run = latest_run(root, rig_info, "torque_constant")
     if run is None or "kt_nm_a" not in run.summary:
         return motor
-    return replace(motor, kt_nm_a=float(run.summary["kt_nm_a"]))
+    kt_nm_a = float(run.summary["kt_nm_a"])
+    if not (math.isfinite(kt_nm_a) and kt_nm_a > 0.0):
+        return motor
+    return replace(motor, kt_nm_a=kt_nm_a)
 
 
 def latest_run(

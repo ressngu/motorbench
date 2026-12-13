@@ -17,7 +17,8 @@ sent and sent back. Both open beside the window, so STOP stays in reach.
 
 Run it with ``uv run motorbench``.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import argparse
@@ -495,8 +496,10 @@ class MainWindow(QMainWindow):
         Qt calls this, so it keeps Qt's name.
         """
         self.poll_timer.stop()
-        self.controller.close()
-        event.accept()
+        try:
+            self.controller.close()
+        finally:
+            event.accept()
 
     def select_test(self, test_type: type[TestProcedure[Any, Any]]) -> None:
         """Choose a setup, then a test, as an operator would."""
@@ -583,12 +586,20 @@ class MainWindow(QMainWindow):
         """Return what a test's settings start from, for this motor.
 
         The motor file's values, with Kt from the latest torque-constant
-        run on this bench and motor when there is one (decision 030).
+        run on this bench and motor when there is one (decision 030). If
+        a saved Kt falls outside the test form's bounds, the motor
+        file's published value stands (audit F79).
         """
         rig_info = self._make_bench(None, test_type.configuration).describe()
-        return with_measured_kt(
+        values = with_measured_kt(
             self._motor.values, self.controller.root, rig_info
         )
+        if values != self._motor.values:
+            try:
+                test_type.params(values)
+            except ValueError:
+                return self._motor.values
+        return values
 
     def _start(self) -> None:
         """Start the chosen test with the form's values."""
@@ -619,7 +630,12 @@ class MainWindow(QMainWindow):
 
     def _stop(self) -> None:
         """STOP: the drive is disabled at once, then the test ends."""
-        self.controller.stop()
+        try:
+            self.controller.stop()
+        except Exception as error:
+            self._show_status(
+                f"STOP could not disable a drive: {error}", error=True
+            )
 
     def _continue(self) -> None:
         """The operator has done what the status bar asked."""

@@ -12,7 +12,8 @@ drift can't look like a trend; Kt comes with a 95% confidence
 interval; and the protocol runs at three lock angles, 20° electrical
 apart, so the torque ripple at one angle can't bias Kt (decision 027).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -330,15 +331,22 @@ class TorqueConstantTest(
                 held_deg = trials[-1].electrical_deg / s.pole_pairs
                 target_deg = first_deg + (angle - 1) * s.spacing_deg
                 # Ask again until the rotor is within half a spacing of
-                # the angle, so no angle's trials are wasted on one too
-                # close to another. STOP ends the asking.
-                while abs(held_deg - target_deg) > s.spacing_deg / 2.0:
+                # the angle and the shaft lock is in, so no angle's
+                # trials are wasted on an unlocked or adjacent rotor
+                # (decisions 027 and 032; audit F81). STOP ends the
+                # asking.
+                while abs(held_deg - target_deg) > s.spacing_deg / 2.0 or (
+                    rig.interlocks is not None
+                    and not rig.interlocks.read().shaft_locked
+                ):
                     operator.carry_out(
                         RelockRotor(target_deg - held_deg, target_deg)
                     )
                     state = rig.drive.read_state()
                     events.emit(DriveStates((state,)))
                     held_deg = math.degrees(state.angle_rad)
+                if rig.interlocks is not None:
+                    self.check_interlocks(rig.interlocks.read())
             rig.tare()
             rig.drive.enable()
             for level_a in plan:

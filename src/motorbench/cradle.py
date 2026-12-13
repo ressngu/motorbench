@@ -8,7 +8,8 @@ scale (decision 031; audit item SAF-2). They live here, not with the
 calibration test, because the run folder applies them to every cradle
 test (audit finding F23).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -45,10 +46,11 @@ class CradleCalibration:
     high_nm: float
 
     def __post_init__(self) -> None:
-        """Check that the sensitivities can divide a reading.
+        """Check that the sensitivities and uncertainty are valid.
 
         Raises:
-            ValueError: If either isn't positive and finite.
+            ValueError: If a sensitivity is not positive and finite, or
+                the expanded uncertainty is negative or non-finite.
         """
         for sensitivity in (self.sensitivity_pos, self.sensitivity_neg):
             if not (math.isfinite(sensitivity) and sensitivity > 0.0):
@@ -57,6 +59,13 @@ class CradleCalibration:
                     f" {sensitivity}: check the load cells' wiring and the"
                     " arm's side, then calibrate again."
                 )
+        if not (
+            math.isfinite(self.uncertainty_pct) and self.uncertainty_pct >= 0.0
+        ):
+            raise ValueError(
+                "A cradle calibration's uncertainty must be finite and"
+                f" non-negative, not {self.uncertainty_pct}."
+            )
 
     @classmethod
     def from_run(
@@ -178,21 +187,43 @@ class GuardedTorqueSensor(TorqueSensor):
         """Return the cradle's samples, after checking each one.
 
         Raises:
-            SafetyStopError: If a sample is past the limit, or the
-                newest sample is too old.
+            SafetyStopError: If the block is empty when samples were
+                requested, contains non-finite samples or timestamps,
+                its newest sample is too old or too far ahead of the
+                clock, or any sample exceeds the overload limit.
         """
         block = self.sensor.read_block(duration_s)
+        if duration_s > 0.0 and block.t_s.size == 0:
+            reason = "cradle silent: no samples returned"
+            self._trip(reason)
+            raise SafetyStopError(reason)
+        if not np.isfinite(block.t_s).all():
+            reason = "cradle reading has a non-finite timestamp"
+            self._trip(reason)
+            raise SafetyStopError(reason)
+        if not np.isfinite(block.torque_nm).all():
+            reason = "cradle reading has a non-finite torque value"
+            self._trip(reason)
+            raise SafetyStopError(reason)
         if self._clock is not None and block.t_s.size:
             age_s = self._clock.now_s() - float(block.t_s[-1])
-            if age_s > self._timeout_s:
+            if not age_s <= self._timeout_s:
                 reason = (
                     f"cradle silent: its newest sample is {age_s:.3f} s old"
                     f" (limit {self._timeout_s:g} s)"
                 )
                 self._trip(reason)
                 raise SafetyStopError(reason)
+            if not -self._timeout_s <= age_s:
+                ahead_s = -age_s
+                reason = (
+                    f"cradle timestamp is {ahead_s:.3f} s ahead of the clock"
+                    f" (limit {self._timeout_s:g} s)"
+                )
+                self._trip(reason)
+                raise SafetyStopError(reason)
         peak = float(np.max(np.abs(block.torque_nm), initial=0.0))
-        if peak > self.limit_nm:
+        if not peak <= self.limit_nm:
             reason = (
                 f"cradle {peak:.2f} N·m is above {self.limit_nm:.3g} N·m,"
                 f" 90% of its {self._full_scale_nm:g} N·m full scale"

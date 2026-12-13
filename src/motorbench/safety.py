@@ -12,7 +12,8 @@ This layer catches mistakes and records why a run stopped. It is not
 a certified safety function: the E-stop and the drive's firmware are
 the real protection.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -74,13 +75,23 @@ class SafetyLatch:
         """Disable every drive and latch. Safe from any thread.
 
         The first reason is kept; later trips disable again, which is
-        always safe.
+        always safe. Each drive's ``disable()`` is isolated so a
+        failing drive never prevents disabling the others (audit F75);
+        the first exception is re-raised after every drive has been
+        attempted.
         """
         with self.lock:
             if self._reason is None:
                 self._reason = reason
+            first_error: Exception | None = None
             for drive in self._drives:
-                drive.disable()
+                try:
+                    drive.disable()
+                except Exception as error:
+                    if first_error is None:
+                        first_error = error
+            if first_error is not None:
+                raise first_error
 
     @property
     def reason(self) -> str | None:
@@ -128,25 +139,34 @@ class SafeDrive(MotorDrive):
         self._lock = self._latch.lock  # stop() may come from the GUI
         self._latch.add(self)
         self._enabled = False
+        self._measuring = False
         self._last_call_s: float | None = None
         # I^2*t: each reading's current counts until the next reading.
         self._i2t_a2s = 0.0
         self._held_iq_a = 0.0
         self._held_since_s: float | None = None
+        self._reading_lock = threading.Lock()
         self._last_reading: DriveState | None = None
 
     def enable(self) -> None:
         """Enable the drive, unless a reading is already out of limits.
 
         Raises:
+            RuntimeError: If a phase measurement is in progress.
             SafetyStopError: If a limit is crossed, for example because
                 the motor is still hot from an earlier run.
         """
         with self._lock:
             self._check_not_stopped()
-            self._check_reading(self._take_reading())
+            if self._measuring:
+                raise RuntimeError(
+                    "cannot enable the drive while measuring phases"
+                )
+            state = self._take_reading()
+            self._check_reading(state)
             self._drive.enable()
             self._enabled = True
+            self._held_iq_a = state.iq_a
             self._last_call_s = self._clock.now_s()
 
     def disable(self) -> None:
@@ -207,14 +227,16 @@ class SafeDrive(MotorDrive):
         """Return a reading, after checking it against the limits.
 
         Readings always go through. They are only checked while the
-        drive is enabled; once it's off, there is nothing to stop.
+        drive is enabled; once it is off, there is nothing to stop. If
+        ``disable()`` failed during a trip, ``_enabled`` stays True so
+        limit monitoring remains active (audit F75).
 
         Raises:
             SafetyStopError: If the reading or the time since the last
                 call is out of limits.
         """
         with self._lock:
-            if self._latch.reason is not None or not self._enabled:
+            if not self._enabled:
                 return self._take_reading()
             self._check_gap()
             state = self._take_reading()
@@ -226,19 +248,21 @@ class SafeDrive(MotorDrive):
 
         The current must be positive and at most the continuous
         current, so the I^2*t budget, which counts only current above
-        it, isn't needed while the drive measures. The readings before
+        it, is not needed while the drive measures. The readings before
         and after are checked, like an enabled drive's. The lock is
         released during the measurement, so the window's readings and
-        STOP aren't held up by it (decision 017).
+        STOP are not held up by it (decision 017); if latched during
+        the measurement, ``disable()`` is re-issued before raising
+        (audit F77).
 
         Raises:
-            RuntimeError: If the drive is enabled.
+            RuntimeError: If the drive is enabled or already measuring.
             SafetyStopError: If the current or a reading is out of
                 limits.
         """
         with self._lock:
             self._check_not_stopped()
-            if self._enabled:
+            if self._enabled or self._measuring:
                 raise RuntimeError("disable the drive before measuring")
             continuous_a = self.limits.continuous_current_a
             if not 0.0 < current_a <= continuous_a:  # also catches NaN
@@ -247,17 +271,27 @@ class SafeDrive(MotorDrive):
                     f" {continuous_a:g} A"
                 )
             self._check_reading(self._take_reading())
-        result = self._drive.measure_phase(current_a)
+            self._measuring = True
+        try:
+            result = self._drive.measure_phase(current_a)
+        finally:
+            with self._lock:
+                self._measuring = False
+                if self._latch.reason is not None:
+                    self._disable()
         with self._lock:
             self._check_not_stopped()
             self._check_reading(self._take_reading())
         return result
 
     def stop(self, reason: str) -> None:
-        """Disable every drive on the latch and latch, without raising.
+        """Disable every drive on the latch and latch.
 
         For STOP in the GUI, which may call it from another thread.
-        The test's next drive command then raises ``SafetyStopError``.
+        Does not raise ``SafetyStopError``; the test's next drive
+        command then raises ``SafetyStopError``. If a drive's
+        ``disable()`` raises, every remaining drive is still disabled
+        before the first error is re-raised (audit F75).
         """
         self._latch.trip(reason)
 
@@ -268,7 +302,7 @@ class SafeDrive(MotorDrive):
         Safe to read from another thread: the window shows it, so the
         operator sees the same numbers the limits are checked against.
         """
-        with self._lock:
+        with self._reading_lock:
             return self._last_reading
 
     @property
@@ -280,15 +314,21 @@ class SafeDrive(MotorDrive):
         """Stop and latch every drive, then raise."""
         if self.name:
             reason = f"{self.name}: {reason}"
-        self.stop(reason)
+        try:
+            self.stop(reason)
+        except Exception as error:
+            raise SafetyStopError(
+                f"{reason} (disable failed: {error})"
+            ) from error
         raise SafetyStopError(reason)
 
     def _disable(self) -> None:
         """Disable the drive; from now on, no current flows."""
-        self._enabled = False
-        self._add_i2t(self._clock.now_s())
-        self._held_iq_a = 0.0
         self._drive.disable()
+        self._enabled = False
+        if self._held_since_s is not None:
+            self._add_i2t(self._clock.now_s())
+        self._held_iq_a = 0.0
 
     def _check_not_stopped(self) -> None:
         """Refuse commands once stopped: the latch."""
@@ -309,33 +349,49 @@ class SafeDrive(MotorDrive):
     def _take_reading(self) -> DriveState:
         """Read the drive and update the I^2*t total."""
         state = self._drive.read_state()
-        self._add_i2t(state.t_s)
-        self._held_iq_a = state.iq_a
-        self._last_reading = state
+        self._add_i2t(self._clock.now_s())
+        if self._enabled and math.isfinite(state.iq_a):
+            self._held_iq_a = state.iq_a
+        with self._reading_lock:
+            self._last_reading = state
         return state
 
     def _add_i2t(self, now_s: float) -> None:
         """Add the held current's heat above continuous, up to now.
 
         Below the continuous current the total drains; it never goes
-        below zero.
+        below zero. Uses the run's clock domain consistently and ignores
+        non-positive elapsed intervals so clock skew cannot wipe the
+        total (audit F76).
         """
-        if self._held_since_s is not None:
-            continuous_a = self.limits.continuous_current_a
-            excess_a2 = self._held_iq_a**2 - continuous_a**2
-            elapsed_s = now_s - self._held_since_s
-            self._i2t_a2s = max(0.0, self._i2t_a2s + excess_a2 * elapsed_s)
+        if not math.isfinite(now_s):
+            return
+        if self._held_since_s is None:
+            self._held_since_s = now_s
+            return
+        elapsed_s = now_s - self._held_since_s
+        if elapsed_s <= 0.0:
+            return
+        continuous_a = self.limits.continuous_current_a
+        excess_a2 = self._held_iq_a**2 - continuous_a**2
+        self._i2t_a2s = max(0.0, self._i2t_a2s + excess_a2 * elapsed_s)
         self._held_since_s = now_s
 
     def _check_reading(self, state: DriveState) -> None:
-        """Trip if a reading is missing or out of limits."""
+        """Trip if a reading is missing, non-finite or out of limits."""
         lim = self.limits
-        if any(map(math.isnan, state_values(state))):
-            self._trip(f"missing reading (NaN) in {state}")
+        if not all(map(math.isfinite, state_values(state))):
+            self._trip(f"non-finite reading (NaN or inf) in {state}")
         age_s = self._clock.now_s() - state.t_s
-        if age_s > self._reading_timeout_s:
+        if not age_s <= self._reading_timeout_s:
             self._trip(
                 f"drive silent: its newest reading is {age_s:.3f} s old"
+                f" (limit {self._reading_timeout_s:g} s)"
+            )
+        if not -self._reading_timeout_s <= age_s:
+            ahead_s = -age_s
+            self._trip(
+                f"drive timestamp is {ahead_s:.3f} s ahead of the clock"
                 f" (limit {self._reading_timeout_s:g} s)"
             )
         if state.temp_c > lim.max_temp_c:
