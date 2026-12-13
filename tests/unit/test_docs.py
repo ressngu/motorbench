@@ -376,3 +376,32 @@ def test_the_user_manual_matches_cradle_supply_csv_and_reference_scope() -> (
         " Mooney, L., & Rouse, E. (2023)." in refs
     )
     assert "55(2), 1360\u20131371." in refs
+
+
+INFORMAL = re.compile(
+    r"\b(?:\w+n't|it's|that's|there's|what's|here's|let's|who's"
+    r"|\w+'(?:ve|ll|re|d)|I'm|you|your|yours)\b",
+    re.IGNORECASE,
+)
+"""Contractions and the second person, as ``scan_register.py`` finds."""
+
+QUOTED = re.compile(r'"[^"\n]*"|`[^`\n]*`|https?://\S+|\]\([^)]*\)')
+"""Quotations, code and addresses, which keep their own words."""
+
+FORMAL_RECORDS = range(1, 12)
+"""The decision records made formal so far (audit F48: 001 to 011)."""
+
+
+def test_the_decision_records_keep_a_formal_register() -> None:
+    # Audit F48, Option A: a record's wording is made formal under a
+    # dated note, with its quotations, code and published titles, which
+    # sit in its References, left as they are (decision 034).
+    found = []
+    for path in sorted((ROOT / "docs" / "decisions").glob("0*.md")):
+        if int(path.name[:3]) not in FORMAL_RECORDS:
+            continue
+        text = path.read_text(encoding="utf-8").split("\n## References")[0]
+        for number, line in enumerate(text.splitlines(), start=1):
+            for match in INFORMAL.findall(QUOTED.sub("", line)):
+                found.append(f"{path.name}:{number}: {match}")
+    assert not found

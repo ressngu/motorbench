@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-26
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -20,7 +21,7 @@ To work out what the software must be able to ask the hardware to do, I walked t
 ### How the interfaces are defined in Python
 
 1. **Abstract base class (`abc.ABC` with `@abstractmethod`).** Each device class inherits from its interface. Python refuses to create an object that is missing a method, as soon as the code runs. Shows up as inheritance in a class diagram.
-2. **`typing.Protocol`.** No inheritance: any class with matching methods fits. A missing method is only caught by a type checker (mypy), not when the code runs. Useful for fitting classes I can't edit, such as a library's.
+2. **`typing.Protocol`.** No inheritance: any class with matching methods fits. A missing method is only caught by a type checker (mypy), not when the code runs. Useful for fitting classes I cannot edit, such as a library's.
 3. **Duck typing (no interface).** Least code, but nothing documents or checks what a device must provide.
 
 ### Smaller choices within the interfaces
@@ -28,14 +29,14 @@ To work out what the software must be able to ask the hardware to do, I walked t
 | Question | Options considered | Chosen | Why |
 | --- | --- | --- | --- |
 | How a procedure lets time pass | Read the time and loop until enough has passed; or a `Clock` with `wait()` | `Clock.wait(duration_s)` | A loop on simulated time never ends, because nothing moves simulated time forward. `wait()` sleeps on hardware and steps the physics in simulation. |
-| How torque is read | One sample per call; a block that waits and collects the next N seconds; or a block of the last N seconds from a buffer | `read_block(duration_s)` returns the last `duration_s` of raw samples | Python on Windows can't request samples at an even 1 kHz, so the STM32 hub buffers them with its own timestamps. Returning the last N seconds means only `Clock.wait()` lets time pass. Averaging happens in the analysis, so later tests (cogging FFT) can reuse the raw samples. |
-| How drive values are read | Separate getters (`get_current`, `get_speed`, ...); or one snapshot | `read_state() -> DriveState` | All values come from the same instant, it's one CAN round trip instead of several, and adding a field later doesn't change the interface. |
+| How torque is read | One sample per call; a block that waits and collects the next N seconds; or a block of the last N seconds from a buffer | `read_block(duration_s)` returns the last `duration_s` of raw samples | Python on Windows cannot request samples at an even 1 kHz, so the STM32 hub buffers them with its own timestamps. Returning the last N seconds means only `Clock.wait()` lets time pass. Averaging happens in the analysis, so later tests (cogging FFT) can reuse the raw samples. |
+| How drive values are read | Separate getters (`get_current`, `get_speed`, ...); or one snapshot | `read_state() -> DriveState` | All values come from the same instant, it is one CAN round trip instead of several, and adding a field later does not change the interface. |
 | Which current Kt is fitted against | Commanded; or measured | Log both, fit against measured | Kt is a property of the motor. Measured current differs from the command through the drive's offsets and tracking error, so the gap is a check on the drive, not part of Kt. |
-| How back-EMF is measured | Spin freely at a fixed voltage and compute V − i·R (Lee et al., 2019); or spin the motor with the absorber while its phases are open and measure the voltage directly (no-load test, Bojoi & Armando) | Absorber with phases open | With no current in the windings there's no i·R drop, so no separate resistance test is needed first and the drive doesn't need an open-loop voltage mode. |
+| How back-EMF is measured | Spin freely at a fixed voltage and compute V − i·R (Lee et al., 2019); or spin the motor with the absorber while its phases are open and measure the voltage directly (no-load test, Bojoi & Armando) | Absorber with phases open | With no current in the windings there is no i·R drop, so no separate resistance test is needed first and the drive does not need an open-loop voltage mode. |
 
 ## Decision
 
-Each device gets its own interface (option 3), defined as an abstract base class. I chose ABCs over Protocols because a missing method fails as soon as the code runs without needing mypy, the inheritance shows in the class diagram, and I write every device class myself, so Protocol's main advantage doesn't apply. If I wrap a library later, I'll write a small adapter class for it.
+Each device gets its own interface (option 3), defined as an abstract base class. I chose ABCs over Protocols because a missing method fails as soon as the code runs without needing mypy, the inheritance shows in the class diagram, and I write every device class myself, so Protocol's main advantage does not apply. If I wrap a library later, I will write a small adapter class for it.
 
 | Object | Methods |
 | --- | --- |
@@ -47,8 +48,8 @@ Each device gets its own interface (option 3), defined as an abstract base class
 - `iq_a` is the torque-producing (q-axis) current. In ODrive's convention it equals the peak phase current (conventions explained in Lee et al., 2023).
 - `DriveState` is a frozen dataclass (a read-only record) with `t_s`, `iq_a`, `speed_rad_s`, `angle_rad`, `vbus_v` and `temp_c`. (Added 2026-12-04: decision 016 adds `ibus_a`, the DC bus current, for the efficiency map. On the ODrive it comes in the CAN `Get_Bus_Voltage_Current` message with the bus voltage.)
 - `tare()` zeros the torque sensor with no load on it.
-- `read_block(duration_s)` returns the samples from the last `duration_s` seconds. It doesn't wait itself.
-- `now_s()` returns seconds since the run started. On hardware it uses a monotonic clock (Python's `time.monotonic()`), so it can't jump when the PC syncs its clock.
+- `read_block(duration_s)` returns the samples from the last `duration_s` seconds. It does not wait itself.
+- `now_s()` returns seconds since the run started. On hardware it uses a monotonic clock (Python's `time.monotonic()`), so it cannot jump when the PC syncs its clock.
 - (Added 2026-12-01: decision 008 adds a fourth interface, `ShaftEncoder`, for the rig's own encoder on the shaft. Its `read_block(duration_s)` returns an `AngleSeries` of times and angles, read by the hub at the same instants as the torque.)
 - (Added 2026-12-03: decision 012 adds `set_position(angle_rad)` to `MotorDrive`, for the position-loop test. On the ODrive it sends the CAN `Set_Input_Pos` message.)
 - (Added 2026-12-04: decision 017 adds `measure_phase(current_a)` to `MotorDrive`, returning a `PhaseMeasurement` of phase resistance and inductance. On the ODrive it runs the motor calibration and reads the results over CAN.)
@@ -91,7 +92,7 @@ From Lee et al. (2019), §II-B-1:
 4. **After the last trial**, or on any error: `disable()`.
 5. **Analysis:** average torque and measured current within each trial, then across the five trials at each level. Fit a straight line. The slope is Kt, reported with R² (Lee et al.) and a 95% confidence interval (my addition).
 
-_Corrected 2026-11-27: the first version said −10 A to +10 A in 2 A steps, which isn't what Lee et al. used._
+_Corrected 2026-11-27: the first version said −10 A to +10 A in 2 A steps, which is not what Lee et al. used._
 
 ## References
 

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-29
+- (Added 2026-12-12: wording made formal, audit F48; no decision changed.)
 
 ## Context
 
@@ -20,7 +21,7 @@ What can go wrong, and what catches it, outermost layer first:
 | The program hangs or crashes with current on | Only the ODrive watchdog, which puts the axis in idle |
 | A person needs it stopped now | E-stop; the GUI's STOP (decision 004) |
 
-The simulator also needs a motor temperature. It reports a fixed 25 °C, so temperature limits can't be tested without hardware.
+The simulator also needs a motor temperature. It reports a fixed 25 °C, so temperature limits cannot be tested without hardware.
 
 ## Options
 
@@ -29,9 +30,9 @@ The simulator also needs a motor temperature. It reports a fixed 25 °C, so temp
 | Option | For | Against |
 | --- | --- | --- |
 | In each procedure | Obvious | Repeated in every test; easy to forget |
-| A wrapper around the drive (`SafeDrive`) | Procedures don't change; same on the simulator and the rig; repeatable in tests | Sees the drive only when a procedure calls it |
+| A wrapper around the drive (`SafeDrive`) | Procedures do not change; same on the simulator and the rig; repeatable in tests | Sees the drive only when a procedure calls it |
 | A thread that polls the drive | Checks even while a procedure is busy | Two threads share one drive; the simulated clock only moves when the procedure waits, so simulator tests stop being repeatable |
-| ODrive firmware only | Fast (8 kHz) and independent of the PC | Doesn't know test-specific limits; can't record why it stopped; not available until the hardware phase |
+| ODrive firmware only | Fast (8 kHz) and independent of the PC | Does not know test-specific limits; cannot record why it stopped; not available until the hardware phase |
 
 ### What happens when a limit is crossed
 
@@ -39,14 +40,14 @@ The simulator also needs a motor temperature. It reports a fixed 25 °C, so temp
 | --- | --- | --- |
 | Raise an error | Simplest | The drive stays on if the procedure mishandles the error |
 | Disable the drive, then raise | The motor stops whatever the procedure does | A procedure that catches the error could carry on |
-| Disable, raise, and latch until a new run | As above, and nothing can restart the motor in this run | A stopped run can't be resumed |
+| Disable, raise, and latch until a new run | As above, and nothing can restart the motor in this run | A stopped run cannot be resumed |
 
 ### How long the current may exceed the continuous rating
 
 | Option | For | Against |
 | --- | --- | --- |
 | A fixed time, such as 3 s above 5 A | Simple | Arbitrary between 5 and 15 A; ignores cooling between peaks |
-| A first-order model of the winding (maxon's I²t) | Physical | Needs the winding's thermal time constant, which isn't published for the BotWheel |
+| A first-order model of the winding (maxon's I²t) | Physical | Needs the winding's thermal time constant, which is not published for the BotWheel |
 | An I²t budget from the continuous and peak ratings (Copley Controls) | Built from exactly the two numbers ODrive publishes; standard in servo drives; allows for cooling | A crude thermal model, so the temperature limit backs it up |
 
 ### Temperature: measured or estimated
@@ -60,8 +61,8 @@ The simulator also needs a motor temperature. It reports a fixed 25 °C, so temp
 
 | Option | For | Against |
 | --- | --- | --- |
-| Fixed 25 °C (current) | Nothing to do | Temperature limits can't be tested in simulation |
-| One-node model | Simplest | Can't show the fast winding rise and slow housing rise Lee et al. (2019) measured |
+| Fixed 25 °C (current) | Nothing to do | Temperature limits cannot be tested in simulation |
+| One-node model | Simplest | Cannot show the fast winding rise and slow housing rise Lee et al. (2019) measured |
 | Two-node model (Lee et al., 2019, §II-C) | Matches measured behaviour; the same model the rig's thermal test will fit | Four parameters to assume until measured |
 
 ## Decision
@@ -81,10 +82,10 @@ BotWheel limits, for a 36 V bus:
 | Motor temperature, also checked before enabling | Every reading, `enable()` | 100 °C | Lee et al. assume a 125 °C maximum winding temperature (§IV-C); 25 K margin for thermistor lag and the locked-rotor hot spot |
 | Speed | Every reading | 30 rad/s (286 rpm; corrected 2026-12-03 in the documentation PR, from 287) | Above the S1's no-load speed at 36 V (8.7 rpm/V × 36 V × 0.78 = 244 rpm); below 8.7 × 36 = 313 rpm, where the back-EMF reaches the bus voltage and the drive's diodes start to conduct, braking the wheel and charging the bus |
 | Bus voltage | Every reading | 32–40 V | Above 38 V the brake resistor starts absorbing regeneration; it reaches full duty at 42 V (ODrive's suggested ramp, 36 V + 2 V to 36 V + 6 V). Stopping at 40 V leaves margin before it saturates; 32 V keeps the same 4 V margin below |
-| Time between drive calls while enabled | Every call | 0.5 s | The layer sees only what it's shown. Procedures read every 0.1 s; this mirrors the ODrive watchdog |
+| Time between drive calls while enabled | Every call | 0.5 s | The layer sees only what it is shown. Procedures read every 0.1 s; this mirrors the ODrive watchdog |
 
 - **At the I²t limit the test stops.** Copley's drives instead fold the current back to the continuous rating, but on a test rig a silently reduced current would make the test's data wrong.
-- **The torque-constant test tightens speed to 2 rad/s,** because a locked rotor shouldn't move (decision 001: "confirm the shaft is locked"). 2 rad/s is far above lock wind-up and encoder noise, and far below what a free wheel reaches within one reading. (Added 2026-12-07: every locked test now gets this limit from `TestProcedure`'s default, so a new locked test can't leave it out.)
+- **The torque-constant test tightens speed to 2 rad/s,** because a locked rotor should not move (decision 001: "confirm the shaft is locked"). 2 rad/s is far above lock wind-up and encoder noise, and far below what a free wheel reaches within one reading. (Added 2026-12-07: every locked test now gets this limit from `TestProcedure`'s default, so a new locked test cannot leave it out.)
 - **Temperature is measured** by the BotWheel's thermistor (NTC, 20 kΩ at 25 °C, β 3950 K), read through the S1. A model-based estimate can come later, once the rig's thermal test has measured this motor's parameters.
 - **The simulator gets Lee et al.'s two-node thermal model** (§II-C, Fig. 2, Eq. 8):
 
@@ -95,7 +96,7 @@ P = 1.5 · i_q² · R(T_w),   R(T) = R_25 · (1 + 0.0039 · (T − 25 °C))
 ```
 
 - Lee's third path, winding straight to ambient, is dropped: 9862 K/W, against 4.2 K/W housing to ambient, for their motor (Table I).
-- 1.5 · i_q² · R is the copper loss of all three phases when i_q is the peak phase current (ODrive's convention). The total is the same at any rotor angle, but at standstill the phase currents are steady and one phase can carry the full peak current, twice the average phase's heat. The two-node model can't see that hot spot; it is part of the 25 K margin.
+- 1.5 · i_q² · R is the copper loss of all three phases when i_q is the peak phase current (ODrive's convention). The total is the same at any rotor angle, but at standstill the phase currents are steady and one phase can carry the full peak current, twice the average phase's heat. The two-node model cannot see that hot spot; it is part of the 25 K margin.
 - Resistance rises with temperature, so the heat grows as the winding warms (Lee §II-C). Copper's coefficient is 0.00393 /K at 20 °C (NBS Handbook 100); 0.0039 /K is used with ODrive's 0.8 Ω taken at 25 °C.
 - Assumed parameters, until the rig's thermal test measures them: C_w = 120 J/K, C_h = 900 J/K, R_wh = 0.45 K/W, R_ha = 1.9 K/W, ambient 25 °C. Checks on them:
   - C_w is about 0.3 kg of copper at 385 J/(kg·K).
@@ -113,10 +114,10 @@ P = 1.5 · i_q² · R(T_w),   R(T) = R_25 · (1 + 0.0039 · (T − 25 °C))
 | Thermal model: the winding's starting slope is P / C_w | Checks the 1.5 · i² · R power and the winding capacity |
 | Thermal model: a hot winding heats faster at the same current | Resistance rises with temperature (Lee §II-C) |
 | A command above 15 A is refused and never reaches the drive | Lecture 18, slide 16: a rejected command leaves the arm unchanged. Lecture 17, slide 8: test invalid input |
-| Each reading limit trips (temperature, speed, bus voltage, NaN), using a mock drive that returns injected faults | Lecture 17, slides 9–10: inject faults you would never create on the real machine, as in the over-temperature example |
+| Each reading limit trips (temperature, speed, bus voltage, NaN), using a mock drive that returns injected faults | Lecture 17, slides 9–10: inject faults that would never be created on the real machine, as in the over-temperature example |
 | I²t trips after 3 s at 15 A and 8 s at 10 A, never at 5 A, and drains below 5 A | Matches the published ratings through Copley's method |
-| After a trip, only `disable()` and reads work | The latch: stopped operations can't restart until reset (ISO 13850, §4.1.1) |
-| A gap over 0.5 s trips; a hot motor won't enable | Lecture 17, slide 8: test limits, faults and timeouts |
+| After a trip, only `disable()` and reads work | The latch: stopped operations cannot restart until reset (ISO 13850, §4.1.1) |
+| A gap over 0.5 s trips; a hot motor will not enable | Lecture 17, slide 8: test limits, faults and timeouts |
 | A test can tighten the limits but not loosen them | A bug in a test's own limits must not silently remove the motor's protection |
 | Simulator: the torque-constant test completes with all limits active | No false trips on a valid test |
 | Simulator: the torque-constant test on an unlocked rotor stops at its first reading, and `run.json` says why | Lecture 17, slides 16–18: a simulator test finds the problem "before the motor does" |
@@ -125,8 +126,8 @@ P = 1.5 · i_q² · R(T_w),   R(T) = R_25 · (1 + 0.0039 · (T − 25 °C))
 ## Consequences
 
 - `record_run` wraps the drive in `SafeDrive` for every recorded run, so no recorded test runs without limits. Unit tests that call `run()` directly on mocks are unaffected.
-- The GUI's STOP (PR G) uses the same trip, so a manual stop latches too. `SafeDrive` holds the lock that decision 004 asks for, so STOP can't interleave with a test command.
-- Decision 005 suggested reporting stops as events. That isn't needed: the error already reaches `run.json`, and the GUI's worker will catch it.
+- The GUI's STOP (PR G) uses the same trip, so a manual stop latches too. `SafeDrive` holds the lock that decision 004 asks for, so STOP cannot interleave with a test command.
+- Decision 005 suggested reporting stops as events. That is not needed: the error already reaches `run.json`, and the GUI's worker will catch it.
 - Running above the ratings, for example for a peak-torque curve, will need a deliberate, recorded override: a later decision.
 - Hardware phase: set the ODrive's limits outside the software's:
   - motor thermistor `r_ref` 20 kΩ, `beta` 3950; `temp_limit_lower` 105 °C and `temp_limit_upper` 120 °C (derating between them, then `MOTOR_OVER_TEMP` at 125 °C, Lee's maximum);
@@ -135,7 +136,7 @@ P = 1.5 · i_q² · R(T_w),   R(T) = R_25 · (1 + 0.0039 · (T − 25 °C))
   - overvoltage trip above 42 V; brake resistor ramp 38–42 V;
   - watchdog on, with `watchdog_timeout` longer than 0.5 s.
 - When the rig gets a second drive (the absorber), a trip must disable both. (Designed 2026-11-30 in decision 007: both drives share one latch.)
-- Simulated Kt results don't change: temperature doesn't feed back into torque in the simulator.
+- Simulated Kt results do not change: temperature does not feed back into torque in the simulator.
 - Pull requests: PR E adds the thermal model; PR F adds `SafeDrive`, the limits and the `record_run` wiring; PR G is the GUI.
 
 ## References

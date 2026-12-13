@@ -1,20 +1,20 @@
 # Decision records
 
-Each record gives a design decision: its context, the options weighed with the evidence for each, what was decided, and its consequences. A record is not rewritten once accepted; a later correction or addition goes in as a dated note, such as "(Added 2026-12-07: …)", so the record shows what was known when.
+Each record gives a design decision: its context, the options weighed with the evidence for each, what was decided, and its consequences. A record is not rewritten once accepted; a later correction or addition goes in as a dated note, such as "(Added 2026-12-07: …)", so the record shows what was known when. The one exception is wording: a record's wording may be made formal, as decision 034 asks of the program's text, if every decision, option, number, citation, quotation and published title stays as it was and the record gets the dated note "(Added YYYY-MM-DD: wording made formal, audit F48; no decision changed.)". `tests/unit/test_docs.py` holds the records it covers to that register, quotations, code and the References sections aside.
 
 | Record | Decision | Date | Dated notes |
 | --- | --- | --- | --- |
-| [001](001-interfaces.md) | Hardware interfaces for test procedures | 2026-11-26 | 11 |
-| [002](002-language.md) | Programming language for the test software | 2026-11-26 | |
-| [003](003-tooling.md) | Development tooling | 2026-11-26 | |
-| [004](004-gui.md) | Graphical user interface | 2026-11-27 | 9 |
-| [005](005-events-and-run-folders.md) | Progress events and run folders | 2026-11-27 | 6 |
-| [006](006-safety-layer.md) | Safety layer and simulated motor temperature | 2026-11-29 | 4 |
-| [007](007-driven-configuration.md) | Driven configuration and back-EMF measurement | 2026-11-30 | 3 |
-| [008](008-cogging-measurement.md) | Cogging measurement | 2026-12-01 | 2 |
-| [009](009-datasheet.md) | Datasheet summary | 2026-12-01 | 7 |
-| [010](010-documentation.md) | Documentation | 2026-12-03 | |
-| [011](011-thermal-test.md) | Thermal test | 2026-12-03 | 2 |
+| [001](001-interfaces.md) | Hardware interfaces for test procedures | 2026-11-26 | 12 |
+| [002](002-language.md) | Programming language for the test software | 2026-11-26 | 1 |
+| [003](003-tooling.md) | Development tooling | 2026-11-26 | 1 |
+| [004](004-gui.md) | Graphical user interface | 2026-11-27 | 10 |
+| [005](005-events-and-run-folders.md) | Progress events and run folders | 2026-11-27 | 7 |
+| [006](006-safety-layer.md) | Safety layer and simulated motor temperature | 2026-11-29 | 5 |
+| [007](007-driven-configuration.md) | Driven configuration and back-EMF measurement | 2026-11-30 | 4 |
+| [008](008-cogging-measurement.md) | Cogging measurement | 2026-12-01 | 3 |
+| [009](009-datasheet.md) | Datasheet summary | 2026-12-01 | 8 |
+| [010](010-documentation.md) | Documentation | 2026-12-03 | 1 |
+| [011](011-thermal-test.md) | Thermal test | 2026-12-03 | 3 |
 | [012](012-loop-response-tests.md) | Speed-loop and position-loop tests | 2026-12-03 | 3 |
 | [013](013-inertia-and-friction.md) | Inertia and friction test | 2026-12-03 | 1 |
 | [014](014-loaded-tests.md) | Loaded configuration and load tests | 2026-12-04 | 4 |
