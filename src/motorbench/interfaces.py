@@ -4,7 +4,8 @@ Decision record 001 explains the choices. Each device (the simulator,
 an ODrive, the sensor hub) implements one of these abstract base
 classes, so a procedure runs unchanged on any of them.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -179,7 +180,10 @@ class MotorDrive(ABC):
     def disable(self) -> None:
         """De-energize the motor and leave its phases floating.
 
-        Must be safe to call more than once.
+        Must be safe to call more than once and thread-safe to call
+        from another thread while ``measure_phase()`` is running, so
+        STOP can disable the drive without waiting for calibration to
+        finish (decision 017, note of 2026-12-12; audit F77).
         """
 
     @abstractmethod
@@ -206,7 +210,10 @@ class MotorDrive(ABC):
         Blocks until the measurement ends. On the ODrive, the axis's
         MOTOR_CALIBRATION state with ``calibration_current`` set to
         ``current_a``; the results are ``phase_resistance`` and
-        ``phase_inductance`` (decision 017).
+        ``phase_inductance`` (decision 017). ``SafeDrive`` releases its
+        lock while this call blocks, so another thread may call
+        ``disable()`` concurrently on STOP; an adapter must serialize
+        bus access safely and leave the drive disabled (audit F77).
         """
 
 

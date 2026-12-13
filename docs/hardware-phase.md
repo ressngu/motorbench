@@ -19,10 +19,10 @@ Each adapter implements its interface in `interfaces.py` and gets a contract tes
 
 | Adapter | Interfaces | Through | What it must do |
 | --- | --- | --- | --- |
-| ODrive S1 | `MotorDrive` | python-can, CAN at 1 Mbit/s | Set `encoder_msg_rate_ms` and `iq_msg_rate_ms` to 1 for the 1 ms tests, bus voltage and current and temperature to 10 ms (`timing.md`); time-stamp each message on the run's clock |
+| ODrive S1 | `MotorDrive` | python-can, CAN at 1 Mbit/s | Set `encoder_msg_rate_ms` and `iq_msg_rate_ms` to 1 for the 1 ms tests, bus voltage and current and temperature to 10 ms (`timing.md`); time-stamp each message on the run's clock; make `disable()` thread-safe to call from another thread while `measure_phase()` runs (decision 017, audit F77) |
 | Hub (STM32) | `TorqueSensor`, `ShaftEncoder`, `Interlocks` | USB serial, frames at 1 kHz with a checksum | Time-stamp at the source; drop the drives' enables itself on the E-stop, the guard or a lost heartbeat (`failure-modes.md`, Not covered yet) |
 | AD3 | `VoltageSensor`, `CurrentProbe` | pydwf | Record the back-EMF at 4 kHz or more for its THD at 200 rpm (F3) |
-| Absorber drive | `MotorDrive` | As F34 decides | The same safety layer holds it (decision 007) |
+| Absorber drive | `MotorDrive` | As F34 decides | The same safety layer holds it (decision 007); `disable()` must be thread-safe if called concurrently from STOP |
 | Clock | `Clock` | `WallClock`, already built | Measured on the rig's computer (below) |
 
 ## 3. Before rig day
@@ -67,4 +67,4 @@ On the rig no result has a known truth, so the software-in-the-loop tolerances g
 - **Other motors and drives:** a simulator built from any motor file (F10), drives that lack a feature such as `measure_phase` (MOT-3), gearboxes (MOT-4) and each motor's ranges (MOT-5).
 - **Cart emulation,** the rig plan's E1 (F17).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.

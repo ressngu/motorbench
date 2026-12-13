@@ -4,10 +4,12 @@ The controller's own tests cover running and stopping; these check
 that the window is wired to it. Each opens the real window on the
 simulated bench.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import csv
+import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -634,3 +636,41 @@ def test_the_inertia_test_starts_from_the_measured_kt(
     measured = round(result.kt_nm_a, 4)  # Kt at one lock angle: 0.9319
     assert measured != 0.951
     assert window.param_boxes["kt_nm_a"].value() == measured
+
+
+@pytest.mark.parametrize("bad_kt", [-0.951, 50.0])
+def test_bad_saved_kt_does_not_crash_selecting_a_test(
+    window: MainWindow, bad_kt: float
+) -> None:
+    # Audit F79: a reversed or out-of-range saved torque_constant Kt
+    # falls back to the motor file's published Kt rather than crashing
+    # test selection.
+    bench = SimBench()
+    settings = replace(TorqueConstantTest.defaults(), trials=1, lock_angles=1)
+    _, folder = record_run(
+        TorqueConstantTest(settings),
+        bench.rig(),
+        window.controller.root,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+    )
+    summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+    summary["kt_nm_a"] = bad_kt
+    (folder / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    for test_type in (InertiaFrictionTest, LockedRigCheck):
+        window.select_test(test_type)
+        assert window.param_boxes["kt_nm_a"].value() == 0.951
+
+
+def test_stop_button_reports_when_disable_fails(
+    qtbot: QtBot, window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Audit F75: MainWindow._stop() catches a failing drive.disable()
+    # and reports the failure in the status bar.
+    def failing_stop(reason: str = "STOP pressed") -> None:
+        raise OSError("CAN TX timeout")
+
+    monkeypatch.setattr(window.controller, "stop", failing_stop)
+    window.stop_button.click()
+    assert "CAN TX timeout" in window.status.text()
+    assert window.status.styleSheet() == ERROR_STYLE

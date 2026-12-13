@@ -6,7 +6,8 @@ window empties with ``poll()`` every 50 ms, so the window never blocks
 (Lecture 19, slides 22-23). Nothing here imports Qt, so all of it can
 be tested without a display (Lecture 19, slide 16).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -377,13 +378,21 @@ class RunController:
     def close(self, timeout_s: float = 5.0) -> bool:
         """Stop any test and wait for its worker, as the window closes.
 
+        Guards against exceptions from ``stop()`` (such as a drive whose
+        ``disable()`` fails) so the worker thread is still joined during
+        shutdown (audit F75).
+
         Returns:
             True if no worker is still running.
         """
-        if self.running:
-            self.stop("window closed")
-        if self._thread is not None:
-            self._thread.join(timeout_s)
+        try:
+            if self.running:
+                self.stop("window closed")
+        except Exception:
+            pass
+        finally:
+            if self._thread is not None:
+                self._thread.join(timeout_s)
         return not self.running
 
     def _work(self, run: Run[Any, Any]) -> None:

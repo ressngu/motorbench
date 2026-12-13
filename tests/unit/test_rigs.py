@@ -1,6 +1,7 @@
 """Unit tests for rig files (decision 031).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import hashlib
@@ -47,10 +48,14 @@ def test_the_simulated_rig_holds_what_the_code_held() -> None:
 
 def test_the_supply_narrows_a_motors_bus_window() -> None:
     assert SIMULATED_RIG.motor_limits(BOTWHEEL_LIMITS) == BOTWHEEL_LIMITS
-    supply_48 = replace(SIMULATED_RIG, min_bus_v=44.0, max_bus_v=49.0)
-    limits = supply_48.motor_limits(BOTWHEEL_LIMITS)  # motor: 32 to 40 V
-    assert (limits.min_bus_v, limits.max_bus_v) == (44.0, 40.0)
+    narrow = replace(SIMULATED_RIG, min_bus_v=34.0, max_bus_v=38.0)
+    limits = narrow.motor_limits(BOTWHEEL_LIMITS)  # motor: 32 to 40 V
+    assert (limits.min_bus_v, limits.max_bus_v) == (34.0, 38.0)
     assert limits.peak_current_a == BOTWHEEL_LIMITS.peak_current_a
+    # Audit F79: a disjoint supply and motor window is refused at once.
+    supply_48 = replace(SIMULATED_RIG, min_bus_v=44.0, max_bus_v=49.0)
+    with pytest.raises(ValueError, match="bus voltage window"):
+        supply_48.motor_limits(BOTWHEEL_LIMITS)
 
 
 def test_a_run_records_the_file_and_the_cradles_setup() -> None:

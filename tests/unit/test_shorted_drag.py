@@ -4,7 +4,8 @@ The analysis is checked against points made from the model; the
 protocol, on a short run of the simulator with an operator that keeps
 a list of what it was asked.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -193,3 +194,52 @@ def test_the_instructions_name_the_leads() -> None:
     assert (
         "connect them to its drive" in ShortPhases(shorted=False).instruction
     )
+
+
+class LeavesGuardOpen(Operator):
+    """Shorts the phases and leaves the safety guard open."""
+
+    def __init__(self, bench: SimBench) -> None:
+        operator = bench.rig().operator
+        assert operator is not None
+        self._inner = operator
+        self._bench = bench
+
+    def carry_out(self, step: OperatorStep) -> None:
+        self._inner.carry_out(step)
+        if step == ShortPhases(shorted=True):
+            self._bench.interlocks.state = replace(
+                self._bench.interlocks.state, guard_closed=False
+            )
+
+
+def test_shorted_drag_refuses_to_restart_with_guard_open() -> None:
+    # Audit F81, decision 032 (note of 2026-12-12): leaving the guard
+    # open after shorting the phases stops the run before re-enabling
+    # the absorber.
+    settings = ShortedDragSettings(
+        low_speed_rpm=20.0,
+        high_speed_rpm=40.0,
+        speed_step_rpm=20.0,
+        settle_s=0.2,
+        record_s=0.2,
+        rest_s=0.1,
+    )
+    bench = SimBench(configuration=Configuration.DRIVEN)
+    absorber = bench.absorber_drive
+    assert absorber is not None
+    enables_after_open_guard = 0
+    original_enable = absorber.enable
+
+    def spy_enable() -> None:
+        nonlocal enables_after_open_guard
+        if not bench.interlocks.read().guard_closed:
+            enables_after_open_guard += 1
+        original_enable()
+
+    absorber.enable = spy_enable  # type: ignore[method-assign]
+    rig = replace(bench.rig(), operator=LeavesGuardOpen(bench))
+    with pytest.raises(ValueError, match="Close the guard"):
+        ShortedDragTest(settings).run(rig, ListSink())
+    assert enables_after_open_guard == 0
+    assert not absorber.enabled

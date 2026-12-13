@@ -33,7 +33,7 @@ The rig plan's hub reads three switches, the E-stop, the guard and the shaft loc
 - **`check_rig()` checks them before every test.** The E-stop must be out. A locked test needs the shaft lock in. Any other test needs it out, and a test that turns the shaft needs the guard closed; the cradle calibration, whose drives stay off, doesn't. Each refusal says which switch to change.
 - **The rig file says whether the bench has them** (`[safety] interlocks`). If it does and the rig gives none, the run is refused: the hub isn't connected.
 - **A reading older than the rig file's `reading_timeout_s`** stops the run: a drive's newest reading, checked on every reading while it is enabled, and the cradle's newest sample, checked on every block. The simulated bench uses the rig plan's 100 ms.
-- **Mid-run switches stay the hardware's.** The hub drops the drives' enables when the E-stop is pressed or the heartbeat stops (RT-10).
+- **Mid-run switches stay the hardware's.** The hub drops the drives' enables when the E-stop is pressed or the heartbeat stops (RT-10). (Added 2026-12-12: mid-run operator steps that ask the operator to open an interlock re-check `rig.interlocks` before re-energizing a drive, audit F81. `TorqueConstantTest` re-prompts in its `RelockRotor` loop until `shaft_locked` is restored, and `ShortedDragTest` calls `check_interlocks()` after `ShortPhases(shorted=True)` before enabling the absorber. In addition, `SafeDrive` and `GuardedTorqueSensor` trip on empty cradle blocks when `duration_s > 0`, non-finite readings or timestamps, and timestamps ahead of the run's clock by more than the timeout, audit F67 and F76.)
 
 ## Consequences
 
@@ -48,4 +48,4 @@ The rig plan's hub reads three switches, the E-stop, the guard and the shaft loc
 - Gao, J. (2026). MECH 410G Lecture 18, slide 21 ("Validate inputs in one place"); Lecture 17 (fault injection).
 - Decisions 006 (the safety layer and the call gap), 018 (operator steps), 021 (shorting the phases) and 031 (rig files).
 
-AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude and Gemini 4 Neon in Antigravity; I made the decisions and reviewed the text.

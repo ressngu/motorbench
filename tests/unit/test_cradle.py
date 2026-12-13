@@ -1,14 +1,16 @@
 """Unit tests for the cradle guard (decisions 031 and 032).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
+import math
 from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
-from motorbench.cradle import GuardedTorqueSensor
+from motorbench.cradle import CradleCalibration, GuardedTorqueSensor
 from motorbench.interfaces import TorqueSensor, TorqueSeries
 from motorbench.safety import SafetyStopError
 from motorbench.sim import SimClock
@@ -59,3 +61,65 @@ def test_tare_goes_to_the_cradle() -> None:
     sensor = cradle(0.0, 0.0)
     GuardedTorqueSensor(sensor, 10.0, Mock()).tare()
     sensor.tare.assert_called_once()
+
+
+def test_an_empty_block_trips_the_run() -> None:
+    # Audit F67, decision 032: an empty block when samples were asked
+    # for means the hub stream returned nothing.
+    sensor = Mock(spec=TorqueSensor)
+    sensor.read_block.return_value = TorqueSeries(
+        np.array([], dtype=np.float64), np.array([], dtype=np.float64)
+    )
+    trip = Mock()
+    clock = SimClock(lambda _: None)
+    guard = GuardedTorqueSensor(sensor, 10.0, trip, clock, 0.1)
+    with pytest.raises(SafetyStopError, match="silent"):
+        guard.read_block(0.01)
+    trip.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("t_s", "torque_nm", "message"),
+    [
+        ([0.99, 1.0], [0.1, math.nan], "non-finite"),
+        ([0.99, 1.0], [0.1, math.inf], "non-finite"),
+        ([0.99, math.nan], [0.1, 0.1], "non-finite"),
+        ([0.99, math.inf], [0.1, 0.1], "non-finite"),
+        ([0.99, -math.inf], [0.1, 0.1], "non-finite"),
+    ],
+    ids=["nan-torque", "inf-torque", "nan-time", "+inf-time", "-inf-time"],
+)
+def test_non_finite_cradle_samples_or_timestamps_trip_the_run(
+    t_s: list[float], torque_nm: list[float], message: str
+) -> None:
+    # Audit F67: non-finite values bypass plain numeric comparisons.
+    sensor = Mock(spec=TorqueSensor)
+    sensor.read_block.return_value = TorqueSeries(
+        np.array(t_s, dtype=np.float64), np.array(torque_nm, dtype=np.float64)
+    )
+    clock = SimClock(lambda _: None)
+    clock.wait(1.0)
+    trip = Mock()
+    guard = GuardedTorqueSensor(sensor, 10.0, trip, clock, 0.5)
+    with pytest.raises(SafetyStopError, match=message):
+        guard.read_block(0.01)
+    trip.assert_called_once()
+
+
+def test_a_future_cradle_timestamp_trips_the_run() -> None:
+    # Audit F76, decision 032: a frozen future timestamp must not look
+    # fresh forever.
+    clock = SimClock(lambda _: None)
+    clock.wait(5.0)
+    trip = Mock()
+    ahead = GuardedTorqueSensor(cradle(0.1, 10.0), 10.0, trip, clock, 0.1)
+    with pytest.raises(SafetyStopError, match=r"ahead of the clock"):
+        ahead.read_block(0.01)
+    trip.assert_called_once()
+
+
+@pytest.mark.parametrize("bad_u", [math.nan, -1.0, math.inf])
+def test_cradle_calibration_rejects_invalid_uncertainty(bad_u: float) -> None:
+    # Audit F67: uncertainty_pct must be finite and non-negative.
+    with pytest.raises(ValueError, match="uncertainty"):
+        CradleCalibration("r", 1.0, 1.0, bad_u, 1.0, 10.0)

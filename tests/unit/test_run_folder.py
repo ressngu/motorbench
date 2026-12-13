@@ -1,10 +1,12 @@
 """Unit tests for run folders (decision 005).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import csv
 import json
+import math
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -17,6 +19,7 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
+from motorbench.back_emf import BackEmfTest
 from motorbench.calibration import CalibrationTest
 from motorbench.events import (
     AbsorberStates,
@@ -43,7 +46,7 @@ from motorbench.interfaces import (
     TorqueSeries,
     VoltageSeries,
 )
-from motorbench.loop_response import SpeedLoopTest
+from motorbench.loop_response import LoadedSpeedLoopTest, SpeedLoopTest
 from motorbench.motors import BOTWHEEL as BOTWHEEL_FILE
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration, Rig, TestProcedure
@@ -803,8 +806,17 @@ def test_a_run_says_its_format_and_a_newer_one_is_refused(
         ),
         (SpeedLoopTest(), {"shaft_locked": True}, "Remove the shaft lock"),
         (SpeedLoopTest(), {"guard_closed": False}, "Close the guard"),
+        (BackEmfTest(), {"guard_closed": False}, "Close the guard"),
+        (LoadedSpeedLoopTest(), {"guard_closed": False}, "Close the guard"),
     ],
-    ids=["e-stop", "lock out", "lock in", "guard open"],
+    ids=[
+        "e-stop",
+        "lock out",
+        "lock in",
+        "guard open (free)",
+        "guard open (driven)",
+        "guard open (loaded)",
+    ],
 )
 def test_a_start_the_switches_dont_allow_is_refused(
     tmp_path: Path,
@@ -812,7 +824,8 @@ def test_a_start_the_switches_dont_allow_is_refused(
     switches: dict[str, bool],
     message: str,
 ) -> None:
-    # Decision 032, audit item SAF-3: checked before a folder is made.
+    # Decision 032, audit item SAF-3 and F88: checked before a folder
+    # is made.
     bench = SimBench(seed=1, configuration=test.configuration)
     bench.interlocks.state = replace(bench.interlocks.state, **switches)
     with pytest.raises(ValueError, match=message):
@@ -822,6 +835,7 @@ def test_a_start_the_switches_dont_allow_is_refused(
             tmp_path,
             rig_info=bench.describe(),
             limits=BOTWHEEL_LIMITS,
+            absorber_limits=ABSORBER_LIMITS,
         )
     assert not list(tmp_path.iterdir())
 
@@ -855,3 +869,73 @@ def test_a_rig_file_with_interlocks_needs_a_rig_that_reads_them(
             limits=BOTWHEEL_LIMITS,
             rig_file=SIMULATED_RIG,
         )
+
+
+def test_run_stop_requests_clock_stop_even_when_disable_fails(
+    tmp_path: Path,
+) -> None:
+    # Audit F75: Run.stop() must still disable the absorber and signal
+    # clock.request_stop() when motor.disable() raises.
+    bench = SimBench(seed=1, configuration=Configuration.DRIVEN)
+    run = Run(
+        BackEmfTest(),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+        absorber_limits=ABSORBER_LIMITS,
+    )
+    absorber = bench.absorber_drive
+    assert absorber is not None
+    absorber.enable()
+
+    def failing_disable() -> None:
+        raise OSError("CAN TX timeout")
+
+    bench.drive.disable = failing_disable  # type: ignore[method-assign]
+    with pytest.raises(OSError, match="CAN TX timeout"):
+        run.stop("STOP pressed")
+    assert not absorber.enabled
+    assert bench.clock.stop_requested
+
+
+def test_disjoint_bus_window_is_refused_before_a_folder(
+    tmp_path: Path,
+) -> None:
+    # Audit F79: pairing a 48 V motor with a 32 to 40 V rig fails in
+    # Run.__init__() before creating any run folder.
+    bench = SimBench(seed=1)
+    bus_48 = replace(BOTWHEEL_LIMITS, min_bus_v=42.0, max_bus_v=56.0)
+    with pytest.raises(ValueError, match="bus voltage window"):
+        Run(
+            TorqueConstantTest(QUICK),
+            bench.rig(),
+            tmp_path,
+            rig_info=bench.describe(),
+            limits=bus_48,
+            rig_file=SIMULATED_RIG,
+        )
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("bad_kt", [-0.951, 0.0, math.nan, math.inf])
+def test_with_measured_kt_ignores_invalid_values(
+    tmp_path: Path, bad_kt: float
+) -> None:
+    # Audit F79: non-positive or non-finite saved Kt falls back to the
+    # motor file's published Kt.
+    bench = SimBench(seed=1)
+    info = bench.describe()
+    _, path = record_run(
+        TorqueConstantTest(QUICK),
+        bench.rig(),
+        tmp_path,
+        rig_info=info,
+        limits=BOTWHEEL_LIMITS,
+    )
+    summary = read_json(path / "summary.json")
+    summary["kt_nm_a"] = bad_kt
+    (path / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    assert with_measured_kt(BOTWHEEL_FILE.values, tmp_path, info) == (
+        BOTWHEEL_FILE.values
+    )

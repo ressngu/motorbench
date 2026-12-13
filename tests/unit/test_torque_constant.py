@@ -1,6 +1,7 @@
 """Unit tests for the torque-constant test's settings, plan and fit.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
+and edited by me.
 """
 
 import math
@@ -403,3 +404,51 @@ def test_another_motors_currents_span_its_continuous_current() -> None:
     assert settings.current_limit_a == 8.0
     assert settings.pole_pairs == 7
     assert settings.angle_resolution_deg == 0.022  # the box's 4 decimals
+
+
+class ForgetsLockPinOnce(Operator):
+    """Moves the rotor to the target angle without locking once."""
+
+    def __init__(self, bench: SimBench) -> None:
+        self.asked: list[RelockRotor] = []
+        self.enabled_while_unlocked = False
+        self._bench = bench
+        self._operator = bench.rig().operator
+
+    def carry_out(self, step: OperatorStep) -> None:
+        assert isinstance(step, RelockRotor)
+        self.asked.append(step)
+        assert self._operator is not None
+        if len(self.asked) == 1:
+            self._operator.carry_out(step)
+            self._bench.shaft.held = False
+            self._bench.interlocks.state = replace(
+                self._bench.interlocks.state, shaft_locked=False
+            )
+            return
+        self._bench.shaft.held = True
+        self._bench.interlocks.state = replace(
+            self._bench.interlocks.state, shaft_locked=True
+        )
+        self._operator.carry_out(step)
+
+
+def test_relock_reasks_until_the_shaft_lock_is_in() -> None:
+    # Audit F81, decisions 027 and 032 (notes of 2026-12-12): forgetting
+    # the lock pin during RelockRotor re-prompts instead of enabling the
+    # drive on an unlocked rotor.
+    bench = SimBench(seed=1)
+    operator = ForgetsLockPinOnce(bench)
+    original_enable = bench.drive.enable
+
+    def guarded_enable() -> None:
+        if not bench.interlocks.read().shaft_locked:
+            operator.enabled_while_unlocked = True
+        original_enable()
+
+    bench.drive.enable = guarded_enable  # type: ignore[method-assign]
+    rig = replace(bench.rig(), operator=operator)
+    result = TorqueConstantTest(QUICK).run(rig, NULL_SINK)
+    assert not operator.enabled_while_unlocked
+    assert len(operator.asked) == 3  # angle 2 asked twice, angle 3 once
+    assert len(result.angles) == 3
