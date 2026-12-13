@@ -67,7 +67,7 @@ SPEED_CAP_RAD_S = 7.0
 At 60 rpm the shorted current reaches the BotWheel's continuous 5 A,
 which the winding carries indefinitely. The motor's drive is off, and
 its current flows in the short, not the drive, so the safety layer
-can't see it; capping the speed caps it (decision 021).
+cannot see it; capping the speed caps it (decision 021).
 """
 
 ABSORBER_SPEED_MARGIN = SPEED_CAP_RAD_S / rpm(60.0)
@@ -309,6 +309,7 @@ class ShortedDragTest(
     """Measure the drag of shorted phases, and Km and L/R from it."""
 
     name = "shorted_drag"
+    needs_torque = True
     title = "Drag with the phases shorted"
     method = (
         "Driven, drive off: the absorber holds speeds both ways with the"
@@ -390,7 +391,7 @@ class ShortedDragTest(
     ) -> SafetyLimits:
         """Cap the shaft's speed, which caps the shorted current.
 
-        The motor's drive stays off, so its readings aren't checked:
+        The motor's drive stays off, so its readings are not checked:
         the absorber's guard the shaft (decision 007). Never raises a
         slower absorber's own limit, and tightens to the motor's
         shorted-current bound when motor values are given (audit F55).
@@ -552,7 +553,7 @@ def analyze_drag(run: ShortedDragRun) -> ShortedDragResult:
     intervals from the covariance and Student's t.
 
     Raises:
-        ValueError: If a speed isn't held both ways in both conditions.
+        ValueError: If a speed is not held both ways in both conditions.
     """
     by_key = {(p.shorted, p.command_rad_s): p for p in run.points}
     speeds = sorted({abs(p.command_rad_s) for p in run.points})

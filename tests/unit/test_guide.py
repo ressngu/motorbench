@@ -10,6 +10,7 @@ unchecked source, fails here.
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -117,10 +118,20 @@ def test_every_link_leads_to_a_document_or_a_listed_source() -> None:
             assert (GUIDE_DIR / href.partition("#")[0]).resolve().is_file()
 
 
+INFORMAL = re.compile(
+    r"\b(?:\w+n't|it's|that's|there's|what's|here's|let's|who's"
+    r"|\w+'(?:ve|ll|re|d)|I'm|you|your|yours|yourself)\b",
+    re.IGNORECASE,
+)
+"""Contractions and the second person (audit F91)."""
+
+
 def test_the_guide_keeps_a_formal_register() -> None:
-    text = guide_text()
-    assert not re.search(r"\b(you|your)\b", text, re.IGNORECASE)
-    assert "n't" not in text
+    # Audit F91: "it's", "they're" and "yours" passed the old check,
+    # which looked only for "you", "your" and "n't".
+    for informal in ("it's", "they're", "yours", "we'll", "don't"):
+        assert INFORMAL.search(informal)
+    assert not INFORMAL.findall(guide_text())
 
 
 def test_every_author_cited_is_in_the_references() -> None:
@@ -222,3 +233,22 @@ def test_the_size_of_a_png_is_read_from_its_header(tmp_path: Path) -> None:
         header + (960).to_bytes(4, "big") + (630).to_bytes(4, "big")
     )
     assert png_size(path) == (960, 630)
+
+
+def test_the_locked_rig_checks_values_are_those_a_run_gives() -> None:
+    # Audit F50: four values came from calling the check directly,
+    # without the safety layer, and matched no saved run.
+    (path,) = (ROOT / "tests" / "data" / "runs-0.25.0").glob(
+        "*_rig_check_locked/summary.json"
+    )
+    summary = json.loads(path.read_text(encoding="utf-8"))
+    minus = "\N{MINUS SIGN}"
+    for sign, key, label, unit in (
+        ("+", "drive_current_pos_a", "Drive's current", "A"),
+        ("+", "torque_per_amp_pos_nm_a", "Cradle's torque per amp", "N·m/A"),
+        (minus, "drive_current_neg_a", "Drive's current", "A"),
+        (minus, "torque_per_amp_neg_nm_a", "Cradle's torque per amp", "N·m/A"),
+    ):
+        shown = f"{summary[key]:.4g}".replace("-", minus)
+        row = f"| {label} at {sign}1 A | {shown} {unit} |"
+        assert row in guide_text()

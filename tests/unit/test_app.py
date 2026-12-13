@@ -26,12 +26,17 @@ from pytestqt.qtbot import QtBot
 from motorbench import app
 from motorbench.app import (
     ERROR_STYLE,
+    LIGHT_RED,
+    MIN_CONTRAST,
     NO_READING,
     NO_RUN,
+    RED,
     SPEEDS,
     MainWindow,
     TracePoints,
     blended,
+    contrast,
+    error_style,
 )
 from motorbench.back_emf import BackEmfTest
 from motorbench.calibration import CalibrationTest
@@ -924,3 +929,18 @@ def test_main_explains_a_file_it_cannot_use_and_exits_with_1(
         )
     assert app.main([option, str(path)]) == 1
     assert capsys.readouterr().err.strip()
+
+
+@pytest.mark.parametrize(
+    "window", ["#ffffff", "#f0f0f0", "#2b2b2b", "#1e1e1e"]
+)
+def test_error_text_keeps_its_contrast_on_light_and_dark_windows(
+    window: str,
+) -> None:
+    # Audit F36: WCAG 2.2, 1.4.3 asks 4.5:1. The red has 2.5:1 on a
+    # dark grey window, so a dark window gets a light red instead.
+    assert contrast("#ffffff", "#000000") == pytest.approx(21.0)
+    style = error_style(window)
+    colour = style.removeprefix("color: ").removesuffix(";")
+    assert contrast(colour, window) >= MIN_CONTRAST
+    assert colour == (RED if window in ("#ffffff", "#f0f0f0") else LIGHT_RED)

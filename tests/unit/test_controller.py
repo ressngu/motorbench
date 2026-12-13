@@ -815,3 +815,9 @@ def test_controller_closes_bench_on_finish_safety_stop_and_check_rig_error(
         ctrl.start(BackEmfTest(QUICK_BACK_EMF), wrong_bench)
     assert wrong_bench.closed == 1
     assert ctrl.close()
+
+
+def test_progress_rounds_before_choosing_minutes_or_seconds() -> None:
+    # Audit F87: 9 trials at 6.62 s each leave 59.58 s, which read as
+    # "about 60 s left" instead of a minute.
+    assert progress_text(1, 10, 6.62) == "1 of 10 trials, about 1 min left"

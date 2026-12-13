@@ -7,7 +7,7 @@ holds the speed, and the motor under test is current-controlled. The
 output power is the cradle's torque times the speed (their Eq. 3), and
 the input power is the bus voltage times the bus current (Eq. 2), so
 the efficiency is the motor's and its drive's together. Where the drive
-can't reach the current it is asked for, its voltage limit sets the
+cannot reach the current it is asked for, its voltage limit sets the
 envelope. The nominal speed is where that limit cuts the continuous
 current: the rated working point, in maxon's terms. Every reading is
 sent out as events, so the run folder keeps them (decision 005).
@@ -362,7 +362,7 @@ class EfficiencyMapResult:
         envelope: At each speed, the point at the top current.
         continuous_current_a: The motor's continuous current.
         nominal_speed_rad_s: Where the envelope's current falls to the
-            continuous current; NaN if it doesn't within the map.
+            continuous current; NaN if it does not within the map.
         nominal_torque_nm: The torque there; NaN likewise.
         peak: The point of highest efficiency, or None.
         temp_range_c: Highest less lowest temperature at the points.
@@ -395,6 +395,7 @@ class EfficiencyMapTest(
     """Map the efficiency, the envelope and the nominal speed."""
 
     name = "efficiency_map"
+    needs_torque = True
     title = "Efficiency map and envelope"
     method = (
         "Loaded: the absorber holds each speed while the motor's current"
@@ -493,7 +494,7 @@ class EfficiencyMapTest(
     def summary(self, result: EfficiencyMapResult) -> dict[str, float]:
         """Return the nominal point, the peak efficiency and the extent.
 
-        A value the map doesn't reach is left out. The bus voltage is
+        A value the map does not reach is left out. The bus voltage is
         part of the result (decision 028).
         """
         r = result

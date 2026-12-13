@@ -3,6 +3,7 @@
 AI usage: drafted with Claude; reviewed and edited by me.
 """
 
+import gc
 import json
 import runpy
 from collections.abc import Callable
@@ -124,3 +125,20 @@ def test_measure_timing_prints_the_lateness_and_its_histogram(
     assert "Lateness: median " in printed
     assert "Histogram: < 0.1 ms: " in printed
     assert "Longest time between ticks: " in printed
+
+
+def test_measure_timing_needs_time_and_leaves_gc_as_it_was(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Audit F80: --seconds 0 divided by zero, and --gc-off turned the
+    # collector back on even for a caller that had it off.
+    main = main_of("measure_timing")
+    with pytest.raises(SystemExit):
+        main(["--seconds", "0"])
+    assert "--seconds must be more than 0" in capsys.readouterr().err
+    gc.disable()
+    try:
+        assert main(["--seconds", "0.02", "--rows", "10", "--gc-off"]) == 0
+        assert not gc.isenabled()
+    finally:
+        gc.enable()

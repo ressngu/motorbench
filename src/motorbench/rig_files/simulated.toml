@@ -23,7 +23,8 @@ full_scale_nm = 30.0
 # Recalibrate at least monthly, and whenever the arm or cells change.
 recalibrate_days = 30.0
 
-# The bus the drives share, which bounds every drive's bus window.
+# The bus the drives share. It narrows the motor drive's bus window;
+# the absorber keeps its own limits (audit F80).
 [supply]
 # 36 V supply; the brake resistor works from 38 V to 42 V (decision 006).
 min_bus_v = 32.0

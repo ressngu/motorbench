@@ -606,6 +606,21 @@ def test_the_newest_calibration_on_this_cradle_applies_to_any_motor(
     # Moving the arm asks for a new calibration.
     moved = replace(cradle, arm_mm=50.0)
     assert latest_calibration(tmp_path, rig_info, moved, now) is None
+    # Audit F87: a calibration recorded with positive the other way does
+    # not apply, and one recorded without a direction still does.
+    turned = replace(SIMULATED_RIG, positive="clockwise")
+    save_calibration(tmp_path, rig_info, minute=7, rig_file=turned)
+    assert (
+        latest_calibration(
+            tmp_path, rig_info, cradle, now, positive="counterclockwise"
+        )
+        == found
+    )
+    clockwise = latest_calibration(
+        tmp_path, rig_info, cradle, now, positive="clockwise"
+    )
+    assert clockwise is not None
+    assert clockwise.run.endswith("090700_calibration")
     # A run with no rig file finds only calibrations made without one.
     plain = latest_calibration(tmp_path, rig_info)
     assert plain is not None
@@ -816,6 +831,12 @@ def test_a_run_says_its_format_and_a_newer_one_is_refused(
         (SpeedLoopTest(), {"guard_closed": False}, "Close the guard"),
         (BackEmfTest(), {"guard_closed": False}, "Close the guard"),
         (LoadedSpeedLoopTest(), {"guard_closed": False}, "Close the guard"),
+        # Audit F80: the calibration keeps the shaft still, but free.
+        (
+            CalibrationTest(),
+            {"shaft_locked": True},
+            "Cradle calibration needs it free. Remove the shaft lock.",
+        ),
     ],
     ids=[
         "e-stop",
@@ -824,6 +845,7 @@ def test_a_run_says_its_format_and_a_newer_one_is_refused(
         "guard open (free)",
         "guard open (driven)",
         "guard open (loaded)",
+        "lock in (calibration)",
     ],
 )
 def test_a_start_the_switches_dont_allow_is_refused(

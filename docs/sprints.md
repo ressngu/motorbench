@@ -24,13 +24,13 @@ The plan's scope was four test procedures. Once those were in, the rest of the r
 | Dec 6–7 | #36–#40 | Calibrated cradle readings, efficiency map, shorted-phase drag, cradle resonance, current-loop step |
 | Dec 7 | #41–#45 | Form precision, speed, motor files, shared modules, rig checks |
 | Dec 7 | #46–#52 | The audit before v1.0.0 (`docs/audit.md`): its records, settings declared once, Kt at three rotor angles, and each result's conditions named on the datasheet |
-| Dec 8–10 | #53–#65 | The audit's fixes: results' accuracy, timing, motor values, rig files, interlocks, run folders, which way positive turns and a fault for every rig check; then the walk-through's: the setup chosen first, the guide and the Signals view, their formal text, figures, links and diagram, and the plots checked against their sources |
+| Dec 9–10 | #53–#66 | The audit's fixes: results' accuracy, timing, motor values, rig files, interlocks, run folders, which way positive turns and a fault for every rig check; then the walk-through's: the setup chosen first, the guide and the Signals view, their formal text, figures, links and diagram, and the plots checked against their sources; #53 to #61 merged on Dec 9 and #62 to #66 on Dec 10 (audit F95) |
 
 ## What changed and why
 
 - **Late start, early documents.** Sprint 0 began two weeks late, on Nov 25. By Dec 4 the four planned procedures were merged, as the plan's risk table asked ("all four procedures by December 4; December is docs and report"), and the documents were merged eight days early.
 - **A window, not a command line.** Decision 004 (#5) chose a window with a STOP button, after Lecture 19. Building it took four pull requests in Sprint 1 (#14–#17) and a layout pass later (#24).
-- **Version numbers.** The plan tied versions to milestones (v0.2.0 for milestone 1, v0.3.0 for milestone 2). In practice each test raised the minor version, following Lecture 16's small, frequent releases, so the versions don't line up with the plan's.
+- **Version numbers.** The plan tied versions to milestones (v0.2.0 for milestone 1, v0.3.0 for milestone 2). In practice each test raised the minor version, following Lecture 16's small, frequent releases, so the versions do not line up with the plan's.
 - **Hardware classes.** The adapters with mocked connections wait for the rig: the interfaces and the simulator already show the design (decisions 001 and 016), and the rig checks (decision 025) will commission the adapters.
 - **Not done from the plan.** A PR template, a nightly workflow and review notes. CI on every pull request and the audit took their place.
 

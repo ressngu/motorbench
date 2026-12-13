@@ -21,6 +21,7 @@ from motorbench.motors import (
     SpecValue,
     load_motor,
 )
+from motorbench.rigs import RigFileError, load_rig
 
 OTHER = """
 name = "Example motor"
@@ -301,3 +302,17 @@ convention = "line to line"
     )
     assert inductance is not None
     assert (inductance.value, inductance.as_published) == (0.2, 0.4)
+
+
+def test_a_misspelt_table_or_non_utf8_file_is_refused(tmp_path: Path) -> None:
+    # Audit F87: an unknown top-level key was ignored, and a file that
+    # is not UTF-8 raised a bare UnicodeDecodeError.
+    misspelt = OTHER.replace('name = "', 'nickname = "Ex"\nname = "', 1)
+    with pytest.raises(MotorFileError, match="unknown key 'nickname'"):
+        load_motor(write(tmp_path, misspelt))
+    latin = tmp_path / "latin.toml"
+    latin.write_bytes(OTHER.replace("Ω", "ohm").encode() + b"# caf\xe9\n")
+    with pytest.raises(MotorFileError, match="not UTF-8 text"):
+        load_motor(latin)
+    with pytest.raises(RigFileError, match="not UTF-8 text"):
+        load_rig(latin)

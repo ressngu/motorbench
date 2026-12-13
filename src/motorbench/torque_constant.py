@@ -8,9 +8,9 @@ are read and sent out as events, so the run folder keeps them
 (decision 005).
 
 Three additions to the paper: the trials run in a random order, so slow
-drift can't look like a trend; Kt comes with a 95% confidence
+drift cannot look like a trend; Kt comes with a 95% confidence
 interval; and the protocol runs at three lock angles, 20° electrical
-apart, so the torque ripple at one angle can't bias Kt (decision 027).
+apart, so the torque ripple at one angle cannot bias Kt (decision 027).
 
 AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
 and edited by me.
@@ -98,8 +98,10 @@ class TorqueConstantSettings:
         1.0, label="Settling time", unit="s", low=0.0, high=5.0
     )
     # At least one drive reading (0.1 s apart) must land in the window.
+    # At least two of the drive's 10 Hz readings, so timing jitter
+    # cannot leave the window empty (audit F57).
     record_s: float = param(
-        7.0, label="Recording time", unit="s", low=0.1, high=60.0
+        7.0, label="Recording time", unit="s", low=0.2, high=60.0
     )
     # Same limits as the settling time.
     drop_s: float = param(
@@ -258,6 +260,7 @@ class TorqueConstantTest(
     """Measure Kt with the rotor locked (Lee et al., 2019)."""
 
     name = "torque_constant"
+    needs_torque = True
     title = "Torque constant"
     method = (
         "Locked rotor at three angles 20° electrical apart, -5 to +5 A in"
@@ -543,7 +546,7 @@ def without_ripple(
 
     With two angles, Kt is their mean, which cancels the 6th harmonic
     if they are 30° electrical apart; with one, its slope. Without the
-    ripple's shape, the angles' uncertainty can't be carried, so their
+    ripple's shape, the angles' uncertainty cannot be carried, so their
     intervals are the slopes' alone.
 
     Args:

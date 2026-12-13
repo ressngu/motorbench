@@ -67,7 +67,7 @@ The ODrive measures both itself in its motor calibration: it raises a DC voltage
 - One pull request: this decision, `phase.py`, the new drive method, Km on the datasheet, the documents and the tests. It adds a test, so the version becomes 0.9.0.
 - On the simulated BotWheel (seed 1), R = 0.7984 ± 0.0043 Ω at 25 °C and L = 1.700 ± 0.020 mH, against 0.8 and 1.7 built in. Started at 60 °C, the resistance reads about 0.91 Ω and corrects to 0.8012 ± 0.0038 Ω. With the default torque-constant run, Km = 0.8689 ± 0.0023 N·m/√W, beside Lee et al.'s 0.23 N·m/√W for a much smaller motor.
 - Each measurement warms the winding about 0.15 K; five take about 15 s.
-- On the rig, set `resistance_calib_max_voltage` to about 3 V for 2.5 A. The drive measures through the motor's leads, so R includes them, as a terminal resistance does.
+- On the rig, set `resistance_calib_max_voltage` to about 3 V for 2.5 A. The drive measures through the motor's leads, so R includes them, as a terminal resistance does. (Added 2026-12-12: audit F57. 3 V is exactly 3/2 × R × I for 0.8 Ω and 2.5 A, with no margin, while ODrive asks for slightly more; set it to 4 to 5 V, still below half the 36 V bus.)
 - The AD3 step of the rig plan stays as a cross-check for the hardware phase.
 
 ## References

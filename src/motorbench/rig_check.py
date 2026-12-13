@@ -357,7 +357,6 @@ class LockedCheckData:
         idle: The drive's reading with it off.
         idle_now_s: The clock immediately after ``idle`` was read.
         holds: One hold each way.
-        end_now_s: The clock at the last reading.
     """
 
     waited_s: float
@@ -366,7 +365,6 @@ class LockedCheckData:
     idle: DriveState
     idle_now_s: float
     holds: tuple[CurrentHold, ...]
-    end_now_s: float
 
 
 class LockedRigCheck(
@@ -375,6 +373,7 @@ class LockedRigCheck(
     """Check the locked rig's drive and cradle before testing."""
 
     name = "rig_check_locked"
+    needs_torque = True
     title = "Rig check, locked"
     method = (
         "Locked shaft: times the clock, checks every device's timestamps"
@@ -416,7 +415,6 @@ class LockedRigCheck(
             holds.append(CurrentHold(command_a, tuple(states), torque))
             events.emit(Progress(done, 3, f"{command_a:+g} A held"))
         rig.drive.set_current(0.0)
-        end_now_s = clock.now_s()
         return LockedCheckData(
             waited_s,
             rest,
@@ -424,7 +422,6 @@ class LockedRigCheck(
             idle,
             idle_now_s,
             tuple(holds),
-            end_now_s,
         )
 
     @staticmethod

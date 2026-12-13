@@ -25,6 +25,9 @@ from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Any
 
+MOTOR_FILE_KEYS = frozenset({"name", "source", "published", "motor", "limits"})
+"""The top-level keys a motor file may have (audit F87)."""
+
 
 class MotorFileError(ValueError):
     """A motor file is missing something or holds a wrong value."""
@@ -157,7 +160,7 @@ REQUIRED_PUBLISHED = (
 )
 """Published values every motor file needs: the tests start from them.
 
-A maker that doesn't publish one leaves the operator to estimate it,
+A maker that does not publish one leaves the operator to estimate it,
 and the file says so in its note.
 """
 
@@ -250,12 +253,14 @@ def load_motor(path: Path | Traversable) -> MotorFile:
     """Read and check a motor file.
 
     Raises:
-        MotorFileError: If the file can't be read or isn't TOML, misses
-            a value, has one it shouldn't, or holds limits that can't
-            all hold. The message names the file and the value.
+        MotorFileError: If the file cannot be read, is not UTF-8 TOML,
+            misses a value, has one it should not, or holds limits that
+            cannot all hold. The message names the file and the value.
     """
     try:
         content = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise MotorFileError(f"{path.name}: not UTF-8 text") from None
     except OSError as error:
         raise MotorFileError(
             f"{path.name}: cannot be read ({error.strerror})"
@@ -296,12 +301,17 @@ def _motor_from(data: dict[str, Any]) -> MotorFile:
         raise MotorFileError("it has no [limits] table")
     limits = limits_from(table)
     published = PublishedSpec(motor=name, source=source, values=values)
-    return MotorFile(
+    motor = MotorFile(
         name=name,
         published=published,
         limits=limits,
         values=_values(published, limits, data.get("motor")),
     )
+    unknown = sorted(set(data) - MOTOR_FILE_KEYS)
+    if unknown:
+        # A misspelt table would otherwise be ignored (audit F87).
+        raise MotorFileError(f"unknown key '{unknown[0]}' at the top level")
+    return motor
 
 
 def text(table: dict[str, Any], key: str, where: str = "") -> str:

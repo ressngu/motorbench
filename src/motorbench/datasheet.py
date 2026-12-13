@@ -43,7 +43,7 @@ def latest_runs(root: Path) -> list[SavedRun]:
 
     The motor is the newest completed run's, so the datasheet follows
     whatever was tested last. The runs come in the window's order of
-    tests, and tests it doesn't offer are left out.
+    tests, and tests it does not offer are left out.
 
     Raises:
         ValueError: If there is no completed run.
@@ -358,10 +358,19 @@ def load_robustness(
 
     Torres et al.'s Load Robustness Index (2026, Eq. 8): the change in
     rise time as a share of the free one, and the change in overshoot
-    in percentage points. Shown only when both runs are here.
+    in percentage points. Shown only when both runs are here and took
+    the same step, since a step of another size rises in another time
+    (audit F64).
     """
     values = {row.key: row.value for _, row in rows}
     free, loaded = "position_loop", "position_loop_load"
+    steps = {
+        run.summary.get("step_size")
+        for run, _ in rows
+        if run.test in (free, loaded)
+    }
+    if len(steps) > 1:
+        return []
     needed = [
         f"{test}_{name}"
         for test in (free, loaded)
@@ -754,8 +763,9 @@ def notes(
         " cradle's calibration too (see Cradle correction); the voltage"
         " probe's calibration is not included yet. Intervals keep two"
         " significant digits, and values are rounded to match (NIST"
-        " GLP 9), to at most six significant digits; '± < 0.000005'"
-        " means the trials agreed to better than the last digit shown.",
+        " GLP 9), to at most six significant digits, so an interval can"
+        " keep only one, as in '12.7538 ± 0.0002'; '± < 0.000005' means"
+        " the trials agreed to better than the last digit shown.",
         "",
         f"Current is the peak phase current ({convention}), and voltage"
         " is the line-to-line peak.",
@@ -878,7 +888,7 @@ def write_datasheet(
 
     A rig that names its motor in ``run.json`` must name the one the
     published values are for (decision 024). The simulator describes
-    its motor by its parameters instead, so it isn't checked.
+    its motor by its parameters instead, so it is not checked.
 
     Raises:
         ValueError: If there is no completed run to report, or the runs

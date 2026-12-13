@@ -265,6 +265,7 @@ class CalibrationTest(
     """Calibrate the cradle with masses the operator hangs."""
 
     name = "calibration"
+    needs_torque = True
     title = "Cradle calibration"
     method = (
         "Free shaft, drives off: masses hung on an arm on the cradle,"

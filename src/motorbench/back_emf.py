@@ -147,7 +147,7 @@ class BackEmfSettings:
         Raises:
             ValueError: If a parameter is outside its limits, there are
                 fewer than three speeds, a speed is over the cap, or
-                the recording can't hold one electrical period at the
+                the recording cannot hold one electrical period at the
                 slowest speed.
         """
         check_params(self)
@@ -333,7 +333,7 @@ class BackEmfTest(
     ) -> SafetyLimits:
         """Cap the shaft's speed (decision 007).
 
-        The motor's drive stays off, so its readings aren't checked:
+        The motor's drive stays off, so its readings are not checked:
         the absorber's guard the shaft. Never raises a slower
         absorber's own limit, and tightens to the motor's back-EMF
         voltage bound when motor values are given (audit F55).
@@ -510,7 +510,7 @@ def fundamental(
     fundamental then falls exactly on an FFT bin, and each harmonic on
     a multiple of it. The THD counts harmonics up to the 40th, but
     only those below the Nyquist frequency: above it, a harmonic's bin
-    doesn't exist, and at it, the bin depends on the samples' phase.
+    does not exist, and at it, the bin depends on the samples' phase.
 
     Raises:
         ValueError: If the record is shorter than one period, or too
@@ -634,5 +634,6 @@ def plot_back_emf(result: BackEmfResult, path: Path) -> None:
     ax.set_ylabel("Back-EMF peak, line to line [V]")
     ax.set_title("Back-EMF constant (no-load test)")
     ax.grid(alpha=0.3)
-    ax.legend()
+    # Below the line, clear of it and of the points (audit F57).
+    ax.legend(loc="lower right", fontsize="small")
     fig.savefig(path, dpi=150)

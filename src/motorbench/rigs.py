@@ -94,7 +94,7 @@ class RigFile:
             cradle's newest sample, may be before the run stops.
         positive: Which way positive torque and speed turn the shaft,
             seen from its end: ``"counterclockwise"`` or
-            ``"clockwise"``. None if the file doesn't say, as for the
+            ``"clockwise"``. None if the file does not say, as for the
             simulator, which has no shaft to see (audit F19).
         sha256: The file's SHA-256.
     """
@@ -155,12 +155,14 @@ def load_rig(path: Path | Traversable) -> RigFile:
     """Read and check a rig file.
 
     Raises:
-        RigFileError: If the file can't be read or isn't TOML, misses a
-            value, has one it shouldn't, or holds values that can't
-            hold. The message names the file and the value.
+        RigFileError: If the file cannot be read, is not UTF-8 TOML,
+            misses a value, has one it should not, or holds values that
+            cannot hold. The message names the file and the value.
     """
     try:
         content = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise RigFileError(f"{path.name}: not UTF-8 text") from None
     except OSError as error:
         raise RigFileError(
             f"{path.name}: cannot be read ({error.strerror})"

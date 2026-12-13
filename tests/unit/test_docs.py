@@ -10,6 +10,7 @@ reviewed and edited by me.
 """
 
 import ast
+import json
 import math
 import re
 from pathlib import Path
@@ -19,6 +20,7 @@ import pytest
 
 from motorbench.controller import TESTS
 from motorbench.procedure import LOCKED_SPEED_RAD_S, TestProcedure
+from motorbench.rounding import with_interval
 from motorbench.safety import BOTWHEEL_LIMITS
 
 ROOT = Path(__file__).parents[2]
@@ -389,6 +391,29 @@ QUOTED = re.compile(r'"[^"\n]*"|`[^`\n]*`|https?://\S+|\]\([^)]*\)')
 """Quotations, code and addresses, which keep their own words."""
 
 
+def informal_words(path: Path) -> list[str]:
+    """Return a document's contractions and second person, by line.
+
+    Quotations, code, addresses and the References section keep their
+    own words.
+    """
+    text = path.read_text(encoding="utf-8").split("\n## References")[0]
+    return [
+        f"{path.name}:{number}: {match}"
+        for number, line in enumerate(text.splitlines(), start=1)
+        for match in INFORMAL.findall(QUOTED.sub("", line))
+    ]
+
+
+def test_the_documents_keep_a_formal_register() -> None:
+    # Audit F95: the top-level documents and the README had 34
+    # contractions; decision 034 asks the program's text to be formal.
+    found = []
+    for path in [*sorted((ROOT / "docs").glob("*.md")), ROOT / "README.md"]:
+        found += informal_words(path)
+    assert not found
+
+
 def test_the_decision_records_keep_a_formal_register() -> None:
     # Audit F48, Option A: every record's wording is formal, the older
     # ones made so under a dated note, with their quotations, code and
@@ -401,3 +426,32 @@ def test_the_decision_records_keep_a_formal_register() -> None:
             for match in INFORMAL.findall(QUOTED.sub("", line)):
                 found.append(f"{path.name}:{number}: {match}")
     assert not found
+
+
+def test_the_manuals_example_headline_is_a_saved_runs() -> None:
+    # Audit F51: the manual quoted Kt from before decision 027, which
+    # no run since gives.
+    (path,) = (ROOT / "tests" / "data" / "runs-0.25.0").glob(
+        "*_torque_constant/summary.json"
+    )
+    summary = json.loads(path.read_text(encoding="utf-8"))
+    kt = with_interval(summary["kt_nm_a"], summary["kt_ci95_nm_a"])
+    manual = (ROOT / "docs" / "user-manual.md").read_text(encoding="utf-8")
+    assert f"`Kt = {kt} N·m/A (95%), R² = 1.00000;" in manual
+
+
+def test_the_audit_counts_the_references_rows() -> None:
+    # Audit F95: RES-1 said 40 rows when references.md held 42.
+    text = (ROOT / "docs" / "references.md").read_text(encoding="utf-8")
+    rows = 0
+    for section in text.split("\n## ")[1:]:
+        if section.startswith(("Course material", "Citation form")):
+            continue
+        rows += sum(
+            1
+            for line in section.splitlines()
+            if line.startswith("| ")
+            and not line.startswith(("| Source", "| ---"))
+        )
+    audit = (ROOT / "docs" / "audit.md").read_text(encoding="utf-8")
+    assert f"It now holds {rows} rows outside the course lectures" in audit

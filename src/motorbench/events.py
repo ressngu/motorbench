@@ -1,8 +1,8 @@
 """Progress events, and the sinks that receive them (decision 005).
 
 A procedure calls ``events.emit(...)`` whenever it has new data. It
-doesn't know who is listening: the run folder, the GUI, a test, or
-nobody. That's the observer pattern.
+does not know who is listening: the run folder, the GUI, a test, or
+nobody. That is the observer pattern.
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """

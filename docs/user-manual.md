@@ -58,7 +58,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 2. Change any settings. Each one is limited to the range beside its name, and the defaults follow the test's method.
 3. Choose the simulation speed. 1x runs in real time, like the rig will. 10x and "As fast as possible" give the same results sooner, because the simulator's clock only counts steps.
 4. Press Start. The settings are locked until the test ends.
-5. Watch the readings, the plots and the progress bar. When the test ends, the status bar shows the result, such as `Kt = 0.95082 ± 0.00016 N·m/A (95%), R² = 1.00000` from the simulator. Results are rounded as on the datasheet: the interval to two significant digits and the value to match. `± < 0.000005` means the trials agreed to better than the last digit shown, which happens only on the simulator.
+5. Watch the readings, the plots and the progress bar. When the test ends, the status bar shows the result, such as `Kt = 0.95109 ± 0.00080 N·m/A (95%), R² = 1.00000; over 3 rotor angles, ripple 2.021 ± 0.086% of Kt` from the simulator. Results are rounded as on the datasheet: the interval to two significant digits and the value to match. `± < 0.000005` means the trials agreed to better than the last digit shown, which happens only on the simulator.
 6. Press "Open results folder" to see everything the run saved.
 
 Some tests need a change at the rig, such as hanging masses for the cradle calibration or shorting the motor's phases for the drag test. The test then waits: the status bar states the change, and Continue lights up. Make the change, then press Continue. STOP works while the test waits. On the simulated bench, the simulator makes the change when Continue is pressed.
@@ -122,7 +122,7 @@ The torque constant varies a little with the rotor's angle: the back-EMF's 5th a
 | --- | --- | --- | --- |
 | Trials at each current | 1 to 20 | 5 | How many times each current is held |
 | Settling time | 0 to 5 s | 1 s | Time discarded at the start of each trial |
-| Recording time | 0.1 to 60 s | 7 s | Time averaged in each trial |
+| Recording time | 0.2 to 60 s | 7 s | Time averaged in each trial |
 | Discarded time at the end | 0 to 5 s | 1 s | Time discarded at the end of each trial |
 | Trial order seed | 0 to 999999 | 0 | Sets the random trial order, so the same order can be run again |
 | Lock angles | 1 to 6 | 3 | Rotor angles, spread evenly over 60° electrical; three cancel the ripple's 6th and 12th harmonics |

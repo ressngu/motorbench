@@ -526,3 +526,13 @@ def test_without_ripple_guards_zero_ripple_without_runtime_warning(
     assert kt_ci > 0.0
     assert ripple_pct == 0.0
     assert math.isnan(ripple_ci95_pct)
+
+
+def test_the_shortest_recording_keeps_a_reading_despite_jitter() -> None:
+    # Audit F57: 0.1 s held only the reading at its very end, and 5 us
+    # of lateness left the window empty; the shortest is now 0.2 s.
+    with pytest.raises(ValueError, match="Recording time"):
+        TorqueConstantSettings(settle_s=0.0, record_s=0.1)
+    settings = TorqueConstantSettings(settle_s=0.0, record_s=0.2)
+    late = np.array([0.1, 0.2]) + 5e-6
+    assert in_window(late, settings).any()

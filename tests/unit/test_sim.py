@@ -314,6 +314,28 @@ def test_speed_loop_holds_the_set_speed(speed_rad_s: float) -> None:
     assert speed == pytest.approx(speed_rad_s, rel=0.01)
 
 
+def test_the_speed_loop_leaves_voltage_saturation_when_asked_lower() -> None:
+    # Audit F72: 26.2 rad/s is above what a 36 V bus reaches, 25.40
+    # rad/s. The held integral kept the loop at its limit after the set
+    # speed came down to 23.0 rad/s; an error back inside the limit now
+    # integrates (conditional integration, Lecture 20, slide 28).
+    bench = make_bench(FREE)
+    bench.drive.enable()
+    bench.drive.set_velocity(26.2)
+    bench.clock.wait(2.0)
+    assert bench.drive.read_state().speed_rad_s < 25.5
+    bench.drive.set_velocity(23.0)
+    bench.clock.wait(2.0)
+    assert bench.drive.read_state().speed_rad_s == pytest.approx(23.0, abs=0.2)
+
+
+def test_the_absorbers_inductance_is_its_phases() -> None:
+    # Audit F74: the datasheet's 0.43 mH is line to line, so a phase of
+    # the wye winding has half, as its resistance does.
+    assert ABSORBER.phase_inductance_h == pytest.approx(0.43e-3 / 2.0)
+    assert ABSORBER.phase_resistance_ohm == pytest.approx(0.11 / 2.0)
+
+
 def test_speed_loop_follows_a_new_set_speed() -> None:
     bench = make_bench(FREE)
     bench.drive.enable()

@@ -29,7 +29,7 @@ Names without a unit are counts, ratios or flags: `r_squared`, `fit_r2`, `min_fi
 | --- | --- |
 | `format` | The folder's format, 2 since v0.24.0. A run in a newer format is refused (decision 031) |
 | `test` | The test's short name, as below |
-| `settings` | Every setting, in SI units |
+| `settings` | Every setting, by its parameter name and in the unit the window's form shows for it: SI for most, but rpm, degrees, minutes and milliseconds where the name says so (audit F80) |
 | `rig`, `configuration` | The bench as the rig describes itself, the simulator's seed among it, and its setup: locked, free, driven or loaded |
 | `limits`, `absorber_limits`, `current_convention` | The safety limits in force, and how currents are stated |
 | `motorbench_version`, `git_commit`, `python_version`, `packages` | What made the run; the commit ends in `+dirty` if the code had changes |
@@ -51,7 +51,7 @@ Names without a unit are counts, ratios or flags: `r_squared`, `fit_r2`, `min_fi
 
 ## Each test's keys
 
-Each test lists the keys of its `summary.json` and the columns of its `trials.csv`. Keys under "Always" are in every completed run. Keys under "Each" repeat, with `{n}` standing for a number. Keys under "When" are left out when the run can't give them, as when a loop's gain never falls 3 dB within the frequencies tried.
+Each test lists the keys of its `summary.json` and the columns of its `trials.csv`. Keys under "Always" are in every completed run. Keys under "Each" repeat, with `{n}` standing for a number. Keys under "When" are left out when the run cannot give them, as when a loop's gain never falls 3 dB within the frequencies tried.
 
 ### `torque_constant`
 

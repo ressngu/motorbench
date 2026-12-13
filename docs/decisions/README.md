@@ -20,7 +20,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [014](014-loaded-tests.md) | Loaded configuration and load tests | 2026-12-04 | 5 |
 | [015](015-disturbance-and-load-robustness.md) | Disturbance rejection and load robustness | 2026-12-04 | 4 |
 | [016](016-rig-dependent-tests.md) | Rig-dependent tests: the electrical model and the plan | 2026-12-04 | 8 |
-| [017](017-phase-resistance-and-inductance.md) | Phase resistance and inductance | 2026-12-04 | 3 |
+| [017](017-phase-resistance-and-inductance.md) | Phase resistance and inductance | 2026-12-04 | 4 |
 | [018](018-operator-steps-and-cradle-calibration.md) | Operator steps and cradle calibration | 2026-12-04 | 4 |
 | [019](019-applying-the-cradle-calibration.md) | Applying the cradle calibration | 2026-12-04 | 3 |
 | [020](020-efficiency-map-and-envelope.md) | Efficiency map and envelope | 2026-12-04 | 5 |
@@ -31,7 +31,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [025](025-rig-checks.md) | Rig checks | 2026-12-07 | 4 |
 | [026](026-test-groups-in-the-window.md) | Test groups in the window | 2026-12-07 | 2 |
 | [027](027-torque-constant-across-rotor-angles.md) | Torque constant across rotor angles | 2026-12-07 | 4 |
-| [028](028-bus-voltage-of-the-efficiency-map.md) | Bus voltage of the efficiency map | 2026-12-07 | 2 |
+| [028](028-bus-voltage-of-the-efficiency-map.md) | Bus voltage of the efficiency map | 2026-12-07 | 3 |
 | [029](029-timing-of-periodic-loops.md) | Timing of periodic loops | 2026-12-08 | 2 |
 | [030](030-motor-values-in-test-settings.md) | Motor values in test settings | 2026-12-08 | 1 |
 | [031](031-rig-files.md) | Rig files | 2026-12-08 | 3 |

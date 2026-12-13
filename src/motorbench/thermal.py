@@ -353,7 +353,9 @@ class ThermalTest(TestWithSettings[HeatRun, ThermalResult, ThermalSettings]):
         """Read a baseline, heat, then cool, sending out every reading.
 
         Heating ends early if the winding reaches the ceiling, so the
-        safety layer's limit is never reached.
+        safety layer's limit is never reached. The minutes are then
+        counted on from the last heated one, so the progress does not
+        jump (audit F71).
         """
         s = self.settings
         total = s.heat_min + s.cool_min
@@ -361,14 +363,19 @@ class ThermalTest(TestWithSettings[HeatRun, ThermalResult, ThermalSettings]):
         start_s = rig.clock.now_s()
         states = self._hold(rig, events, 0.0, BASELINE_S, None)
         on_s = rig.clock.now_s() - start_s
+        heated = 0
         for done in range(1, s.heat_min + 1):
             block = self._hold(rig, events, s.current_a, BLOCK_S, s.ceiling_c)
             states += block
+            heated = done
+            hot = block[-1].temp_c >= s.ceiling_c
+            if hot:
+                total = done + s.cool_min
             self._report(events, block, start_s, done, total, "Heating")
-            if block[-1].temp_c >= s.ceiling_c:
+            if hot:
                 break
         off_s = rig.clock.now_s() - start_s
-        for number in range(s.heat_min + 1, total + 1):
+        for number in range(heated + 1, total + 1):
             block = self._hold(rig, events, 0.0, BLOCK_S, None)
             states += block
             self._report(events, block, start_s, number, total, "Cooling")

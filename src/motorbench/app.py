@@ -151,7 +151,45 @@ STOP_STYLE = (
 """STOP: white on red, large and bold, so it is found at once."""
 
 ERROR_STYLE = f"color: {RED};"
-"""A status line that reports a failure or a refusal."""
+"""A status line reporting a failure or a refusal, on light windows."""
+
+LIGHT_RED = "#ff8a80"
+"""Error text on a dark window: 6.2:1 on #2b2b2b (audit F36)."""
+
+MIN_CONTRAST = 4.5
+"""WCAG 2.2, Success Criterion 1.4.3: text's least contrast ratio."""
+
+
+def contrast(a: str, b: str) -> float:
+    """Return the WCAG 2.2 contrast ratio of two colours, as #rrggbb.
+
+    Each colour's relative luminance weighs its linearized sRGB
+    channels 0.2126, 0.7152 and 0.0722, and the ratio is the lighter's
+    plus 0.05 over the darker's plus 0.05.
+    """
+
+    def luminance(colour: str) -> float:
+        channels = [int(colour[k : k + 2], 16) / 255.0 for k in (1, 3, 5)]
+        linear = [
+            c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+            for c in channels
+        ]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    light, dark = sorted((luminance(a), luminance(b)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def error_style(window: str) -> str:
+    """Return the error text's style for a window of this colour.
+
+    Red on a light window, as before; a light red on a dark one, where
+    the red would fall below WCAG's 4.5:1 (audit F36).
+    """
+    if contrast(RED, window) >= MIN_CONTRAST:
+        return ERROR_STYLE
+    return f"color: {LIGHT_RED};"
+
 
 NO_TRIALS = (
     "This test has no trials to plot during the run. Its result appears"
@@ -660,7 +698,7 @@ class MainWindow(QMainWindow):
         bench = self._make_bench(speed, test_type.configuration)
         try:
             self.controller.start(procedure, bench)
-        except ValueError as error:  # the rig isn't set up for it
+        except ValueError as error:  # the rig is not set up for it
             self._show_status(str(error), error=True)
             return
         self._active_run = True
@@ -817,7 +855,8 @@ class MainWindow(QMainWindow):
     def _show_status(self, text: str, *, error: bool = False) -> None:
         self.status.setText(text)
         self.status.setToolTip(text)
-        self.status.setStyleSheet(ERROR_STYLE if error else "")
+        window = self.palette().color(QPalette.ColorRole.Window).name()
+        self.status.setStyleSheet(error_style(window) if error else "")
 
 
 class GuideWindow(QDialog):

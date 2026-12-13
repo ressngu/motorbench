@@ -12,7 +12,7 @@ The bus voltage matters to the map. Above the speed where the drive runs out of 
 
 The bus window in the motor file is not the motor's property. Decision 006 set it from the supply and the brake resistor: 36 V nominal, the resistor starting at 38 V, and a 4 V margin on each side. If the rig runs from a 48 V supply, as decision 006 noted, the window moves to about 44 to 49 V.
 
-The studies the tests follow each map at one stated voltage: Lee et al. (2019) tested at 36 V, and Hsieh et al. (2023) at 22 V.
+The studies the tests follow each map at one stated voltage: Lee et al. (2019) tested at 36 V, and Hsieh et al. (2023) at 22 V. (Added 2026-12-12: audit F71. Hsieh et al. (2023) mapped their motor and drive at 24 V and at 36 V, not 22 V; the decision, to name the map's bus voltage, is unchanged.)
 
 ## Options
 
