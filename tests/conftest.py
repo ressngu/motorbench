@@ -35,11 +35,14 @@ class Listed:
         always: Keys every completed run must have.
         allowed: Every listed key, ``{n}`` made a pattern.
         trials: The columns of ``trials.csv``, or None if it has none.
+        added: Columns of ``trials.csv`` that runs saved before they
+            were added lack, marked "(added in" on the page.
     """
 
     always: set[str] = field(default_factory=set)
     allowed: list[re.Pattern[str]] = field(default_factory=list)
     trials: list[str] | None = None
+    added: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -75,7 +78,12 @@ class RunFolderContract:
                 if name == "trials.csv"
                 else self.readings.get(name)
             )
-            if columns != wanted:
+            older = (
+                None
+                if wanted is None or name != "trials.csv"
+                else [c for c in wanted if c not in listed.added]
+            )
+            if columns not in (wanted, older):
                 found.append(f"{test}: {name} has {columns}, page {wanted}")
         return found
 
@@ -122,6 +130,7 @@ def read_page(text: str) -> RunFolderContract:
             keys = re.findall(r"`([\w{}]+)`", rest)
             if label == "`trials.csv`":
                 listed.trials = keys
+                listed.added = set(re.findall(r"`(\w+)` \(added in", rest))
                 continue
             if label == "Always":
                 listed.always |= set(keys)

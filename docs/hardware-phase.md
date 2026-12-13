@@ -64,7 +64,6 @@ On the rig no result has a known truth, so the software-in-the-loop tolerances g
 
 - **LR-2,** the current loop's frequency response, needs a current reference faster than CAN, such as the AD3 driving an analog input (decision 023).
 - **A finer angle reading** in the locked setup (F28); live angle polling during manual rotor relocks on non-simulator benches is built (F27).
-- **Intervals** for the efficiency map, the nominal speed, BWPI and UBUL (F24).
 - **Other motors and drives:** a simulator built from any motor file (F10), drives that lack a feature such as `measure_phase` (MOT-3), gearboxes (MOT-4) and each motor's ranges (MOT-5).
 - **Cart emulation,** the rig plan's E1 (F17).
 

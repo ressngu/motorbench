@@ -183,6 +183,27 @@ def test_intervals_keep_two_significant_digits(
     assert with_interval(value, u95) == text
 
 
+@pytest.mark.parametrize(
+    ("value", "u95", "text"),
+    [
+        (123456.0, 0.5, "123456 ± 1"),  # exactly half is not less
+        (-0.0001, 0.01, "0.000 ± 0.010"),  # zero has no sign
+        (0.9999996, 1e-7, "1.00000 ± < 0.000005"),  # six digits after 1
+    ],
+)
+def test_rounding_keeps_its_digits_and_sign_at_the_edges(
+    value: float, u95: float, text: str
+) -> None:
+    # Audit F73: these wrote "± < 0.5", "-0.000" and seven digits.
+    assert with_interval(value, u95) == text
+
+
+def test_a_negative_interval_is_refused() -> None:
+    # Audit F73: it was written as if it were narrower than a digit.
+    with pytest.raises(ValueError, match="negative"):
+        with_interval(1.0, -0.01)
+
+
 def test_en_is_the_difference_over_the_combined_intervals() -> None:
     # ISO 13528: |E_n| <= 1 means agreement within the intervals.
     assert en_number(1.05, 0.03, 1.0, 0.04) == pytest.approx(1.0)
@@ -374,6 +395,47 @@ def test_the_shorted_drag_gives_km_again_and_is_checked_against_it(
     )
 
 
+PHASE = {
+    "phase_resistance_ohm": 0.8,
+    "phase_resistance_ci95_ohm": 0.008,
+    "phase_inductance_mh": 1.7,
+    "phase_inductance_ci95_mh": 0.02,
+}
+DRAG = {
+    "damping_nm_s_rad": 0.7536,
+    "damping_ci95_nm_s_rad": 0.0008,
+    "time_constant_ms": 2.12,
+    "time_constant_ci95_ms": 0.01,
+}
+
+
+def test_a_reversed_kt_keeps_a_positive_km_interval_and_its_en(
+    tmp_path: Path,
+) -> None:
+    # Audit F73: a cradle wired backwards gives Kt < 0. Its Km took a
+    # negative interval, written "± < 0.0000005", and E_n was left out,
+    # hiding the disagreement with the shorted drag's Km.
+    save_run(tmp_path, "torque_constant", KT | {"kt_nm_a": -0.9509}, minute=1)
+    save_run(tmp_path, "phase", PHASE, minute=2)
+    save_run(tmp_path, "shorted_drag", DRAG, minute=3)
+    sheet = made_from(tmp_path)
+    assert "| Motor constant Km | -0.8680 ± 0.0050 | N·m/√W |" in sheet
+    assert "The two do not agree within their intervals" in sheet
+
+
+@pytest.mark.parametrize(
+    ("kt", "resistance"), [(0.0, 0.8), (0.9509, 0.0), (math.nan, 0.8)]
+)
+def test_km_is_left_out_when_kt_or_r_cannot_give_it(
+    tmp_path: Path, kt: float, resistance: float
+) -> None:
+    # Audit F73: a zero Kt or R divided by zero.
+    save_run(tmp_path, "torque_constant", KT | {"kt_nm_a": kt}, minute=1)
+    phase = PHASE | {"phase_resistance_ohm": resistance}
+    save_run(tmp_path, "phase", phase, minute=2)
+    assert "| Motor constant Km |" not in made_from(tmp_path)
+
+
 def test_one_cradle_calibration_under_both_kms_is_taken_out_of_en(
     tmp_path: Path,
 ) -> None:
@@ -499,6 +561,94 @@ def test_each_loops_bandwidth_is_set_against_torres_ideal(
     sheet = made_from(tmp_path)
     assert "| Loop | Ideal at 36.0 V | Free |" in sheet
     assert "ω_N from the efficiency map on its 36.0 V bus, and" in sheet
+
+
+FRICTION = {
+    "inertia_kg_m2": 0.004,
+    "inertia_ci95_kg_m2": 0.000005,
+    "coulomb_friction_nm": 0.06,
+    "coulomb_friction_ci95_nm": 0.001,
+    "viscous_friction_nm_s_rad": 0.0025,
+    "viscous_friction_ci95_nm_s_rad": 0.0001,
+}
+"""An inertia and friction run's summary, shortened."""
+
+
+@pytest.mark.parametrize(
+    ("test", "change"),
+    [
+        ("inertia_friction", {"inertia_kg_m2": 0.0}),
+        ("inertia_friction", {"inertia_kg_m2": -0.004}),
+        ("efficiency_map", {"nominal_speed_rpm": 0.0}),
+        ("speed_loop", {"bandwidth_hz": math.nan}),
+        ("position_loop", {"bandwidth_hz": 0.0}),
+    ],
+)
+def test_the_ideal_bandwidth_skips_values_it_cannot_divide_by(
+    tmp_path: Path, test: str, change: dict[str, float]
+) -> None:
+    # Audit F73: a zero or negative J or nominal speed, or a NaN
+    # bandwidth, stopped the whole datasheet with an error.
+    summaries = {
+        "torque_constant": KT,
+        "inertia_friction": FRICTION,
+        "efficiency_map": {
+            "points": 72.0,
+            "nominal_speed_rpm": 180.0,
+            "nominal_torque_nm": 4.65,
+        },
+        "speed_loop": {"bandwidth_hz": 12.67, "bandwidth_ci95_hz": 0.05},
+        "position_loop": {"bandwidth_hz": 4.0, "bandwidth_ci95_hz": 0.01},
+    }
+    summaries[test] = summaries[test] | change
+    for minute, (name, summary) in enumerate(summaries.items()):
+        save_run(tmp_path, name, summary, minute=minute)
+    sheet = made_from(tmp_path)
+    table = sheet.split("## Bandwidth against the ideal")
+    if test in ("speed_loop", "position_loop"):
+        loop = "Speed" if test == "speed_loop" else "Position"
+        assert f"| {loop} | " not in table[1].split("##")[0]
+    else:
+        assert len(table) == 1
+
+
+def test_bwpi_and_ubul_carry_the_intervals_of_their_inputs(
+    tmp_path: Path,
+) -> None:
+    # Audit F24: J, τ_k, b, Kt, the nominal speed and the bandwidth
+    # carry their intervals through Torres et al.'s Eqs. 2 to 5, 7 and
+    # 11, taken as independent (GUM Sec. 5.1.2), checked here against
+    # the partial derivatives written out.
+    nominal = {
+        "points": 72.0,
+        "nominal_speed_rpm": 180.0,
+        "nominal_speed_ci95_rpm": 0.5,
+        "nominal_torque_nm": 4.65,
+    }
+    save_run(tmp_path, "torque_constant", KT, minute=1)
+    save_run(tmp_path, "inertia_friction", FRICTION, minute=2)
+    loop = {"bandwidth_hz": 12.67, "bandwidth_ci95_hz": 0.05}
+    save_run(tmp_path, "speed_loop", loop, minute=3)
+    save_run(tmp_path, "efficiency_map", nominal, minute=4)
+    sheet = made_from(tmp_path)
+    w, u_w = (180.0 * 2.0 * math.pi / 60.0, 0.5 * 2.0 * math.pi / 60.0)
+    spare = 0.9509 * 15.0 - 0.06 - 0.0025 * w
+    bwpi = 100.0 * 12.67 * 0.8 * 0.004 * w / (0.35 * spare)
+    relative = math.sqrt(
+        (0.05 / 12.67) ** 2
+        + (0.000005 / 0.004) ** 2
+        + ((1.0 / w + 0.0025 / spare) * u_w) ** 2
+        + (15.0 * 0.0027 / spare) ** 2
+        + (0.001 / spare) ** 2
+        + (w * 0.0001 / spare) ** 2
+    )
+    row = next(
+        line for line in sheet.splitlines() if line.startswith("| Speed |")
+    )
+    shown = row.split(" | ")[3].removesuffix("%").split(" ± ")
+    assert float(shown[0]) == pytest.approx(bwpi, abs=0.01)
+    assert float(shown[1]) == pytest.approx(bwpi * relative, rel=0.01)
+    assert "± " in row.split(" | ")[1]  # the ideal has one too
 
 
 def test_published_values_not_measured_are_listed(tmp_path: Path) -> None:

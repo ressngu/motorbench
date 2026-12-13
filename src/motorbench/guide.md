@@ -178,7 +178,7 @@ The rotor is locked and the cradle is calibrated. The program sends a tare to th
 
 ### Simulated result
 
-K<sub>t</sub> is 0.95109 ± 0.00080 N·m/A against 0.951 in the simulator, a bias of +0.010%, and the ripple is 2.021 ± 0.086% against 2%. The angles are 20.25° apart, twelve counts of the drive's angle reading, so the weights of the three slopes are 0.328, 0.343 and 0.328, and their plain mean is 0.95095 N·m/A. K<sub>t</sub> from the back-EMF test agrees, with E<sub>n</sub> = 0.14.
+K<sub>t</sub> is 0.9511 ± 0.0011 N·m/A against 0.951 in the simulator, a bias of +0.01%, its interval including the cradle calibration's W, and the ripple is 2.021 ± 0.086% against 2%. The angles are 20.25° apart, twelve counts of the drive's angle reading, so the weights of the three slopes are 0.328, 0.343 and 0.328, and their plain mean is 0.95095 N·m/A. K<sub>t</sub> from the back-EMF test agrees, with E<sub>n</sub> = 0.10.
 
 ![Torque constant, simulated run](guide_figures/torque_constant.png)
 
@@ -471,7 +471,7 @@ The absorber is coupled, the motor's drive is off and the cradle is calibrated. 
 
 ### Simulated result
 
-The amplitude at order 270 is 0.024769 ± 0.000062 N·m as read and 0.024987 ± 0.000063 N·m after the drag correction, against 0.025 N·m in the simulator. The peak-to-peak cogging is 0.0514 N·m.
+The amplitude at order 270 is 0.024769 ± 0.000065 N·m as read and 0.024987 ± 0.000066 N·m after the drag correction, each interval including the cradle calibration's W, against 0.025 N·m in the simulator. The peak-to-peak cogging is 0.0514 N·m.
 
 ![Cogging torque, simulated run](guide_figures/cogging.png)
 
@@ -503,7 +503,7 @@ The absorber is coupled and the motor's drive is off. The program sends enable, 
 
 ### Simulated result
 
-The drag per unit speed is 0.75370 ± 0.00013 N·m·s/rad against 0.7537 N·m·s/rad, L/R is 2.1287 ± 0.0066 ms against 2.125 ms, and K<sub>m</sub> is 0.868157 ± 0.000072 N·m/√W, in agreement with K<sub>m</sub> from K<sub>t</sub> and R.
+The drag per unit speed is 0.75370 ± 0.00062 N·m·s/rad against 0.7537 N·m·s/rad, its interval including the cradle calibration's W, L/R is 2.1287 ± 0.0066 ms against 2.125 ms, and K<sub>m</sub> is 0.86816 ± 0.00036 N·m/√W, in agreement with K<sub>m</sub> from K<sub>t</sub> and R.
 
 ![Drag with the phases shorted, simulated run](guide_figures/shorted_drag.png)
 
@@ -627,7 +627,7 @@ The absorber is coupled, both drives are on and the cradle is calibrated. The pr
 
 ### Simulated result
 
-The peak efficiency is 84.7% at 221 rpm and 1.68 N·m on a 36 V bus, and the nominal speed is 180.4 rpm at 4.65 N·m. [Hsieh et al. (2023)](https://doi.org/10.3390/act12080318), Figs. 4 and 5, show measured efficiency maps of an exterior-rotor motor and of its drive at 24 V and 36 V, which offer a comparison for the rig's results.
+The peak efficiency is 84.70 ± 0.24% at 221 rpm and 1.68 N·m on a 36 V bus, and the nominal speed is 180.381 ± 0.024 rpm at 4.6466 ± 0.0040 N·m. Each interval comes from five sub-windows of each point's 1 s recording, because readings within one hold are correlated in time ([GUM](https://doi.org/10.59161/JCGM100-2008E), Sec. 4.2.7; [Flyvbjerg and Petersen (1989)](https://doi.org/10.1063/1.457480)), and the torque's and the efficiency's include the cradle calibration's W. [Hsieh et al. (2023)](https://doi.org/10.3390/act12080318), Figs. 4 and 5, show measured efficiency maps of an exterior-rotor motor and of its drive at 24 V and 36 V, which offer a comparison for the rig's results.
 
 ![Efficiency map and envelope, simulated run](guide_figures/efficiency_map.png)
 
@@ -638,4 +638,5 @@ The peak efficiency is 84.7% at 221 rpm and 1.68 N·m on a 36 V bus, and the nom
 - [Hsieh et al. (2023)](https://doi.org/10.3390/act12080318), Sec. 2.2, Eqs. 2 and 3.
 - [Lee et al. (2019)](https://doi.org/10.1109/IROS40897.2019.8967626), Sec. II-A.
 - maxon motor (2009), p. 37, for the rated working point.
+- [GUM](https://doi.org/10.59161/JCGM100-2008E), Secs. 4.2.7, 4.3.7 and 5.1.3, and [Flyvbjerg and Petersen (1989)](https://doi.org/10.1063/1.457480), for the intervals.
 - [Decision 020](../../docs/decisions/020-efficiency-map-and-envelope.md) and [decision 028](../../docs/decisions/028-bus-voltage-of-the-efficiency-map.md).

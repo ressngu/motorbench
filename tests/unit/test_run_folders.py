@@ -78,6 +78,25 @@ def test_the_page_catches_a_renamed_key(
     ]
 
 
+def test_older_runs_may_lack_only_the_columns_added_later(
+    run_folder_contract: RunFolderContract,
+) -> None:
+    # Audit F24 added each map point's interval to trials.csv; runs
+    # saved before it lack that column, and only that one.
+    listed = run_folder_contract.tests["efficiency_map"]
+    assert listed.trials is not None
+    assert listed.added == {"efficiency_ci95_pct"}
+    older = [c for c in listed.trials if c != "efficiency_ci95_pct"]
+    keys = sorted(listed.always)
+    for columns in (listed.trials, older):
+        headers = {"trials.csv": columns}
+        assert (
+            run_folder_contract.problems("efficiency_map", keys, headers) == []
+        )
+    short = {"trials.csv": [c for c in older if c != "saturated"]}
+    assert run_folder_contract.problems("efficiency_map", keys, short)
+
+
 def test_the_datasheet_reads_runs_saved_by_v0_25_0(saved: Path) -> None:
     sheet = write_datasheet(
         saved, BOTWHEEL_PUBLISHED, made=datetime(2026, 12, 9, 12, 0)

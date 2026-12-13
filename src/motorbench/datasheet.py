@@ -16,7 +16,7 @@ and edited by me.
 import argparse
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +24,7 @@ from typing import Any
 
 from motorbench import __version__
 from motorbench.controller import TESTS
+from motorbench.intervals import propagated_u95
 from motorbench.motors import BOTWHEEL, PublishedSpec, load_motor
 from motorbench.procedure import DatasheetRow, TestProcedure
 from motorbench.rounding import with_interval
@@ -430,11 +431,24 @@ def motor_constant(
         (None, None),
     )
     found: list[tuple[str, float, float]] = []
-    if kt is not None and r is not None:
+    if (
+        kt is not None
+        and r is not None
+        and all(math.isfinite(v) for v in (*kt, *r))
+        and kt[0] != 0.0
+        and r[0] > 0.0
+    ):
+        # A Kt of the wrong sign, as from a cradle wired backwards,
+        # keeps its row: its interval stays positive, so E_n below
+        # shows the disagreement instead of hiding it (audit F73).
         km = kt[0] / math.sqrt(1.5 * r[0])
         relative = math.hypot(kt[1] / kt[0], 0.5 * r[1] / r[0])
-        found.append(("Motor constant Km", km, km * relative))
-    if damping is not None and damping[0] > 0.0:
+        found.append(("Motor constant Km", km, abs(km) * relative))
+    if (
+        damping is not None
+        and all(math.isfinite(v) for v in damping)
+        and damping[0] > 0.0
+    ):
         km = math.sqrt(damping[0])
         relative = 0.5 * damping[1] / damping[0]
         found.append(
@@ -559,13 +573,22 @@ def ideal_bandwidth(
     ideal (Eq. 7) and UBUL the bandwidth under load over it (Eq. 11),
     both as percentages, as Torres et al. report them. Shown when the
     inertia and friction, a Kt, the nominal speed, the published peak
-    current and a loop's bandwidth are all here (decision 020). The
-    nominal speed, and so the ideal, holds for the map's bus voltage,
-    which the section names when the map recorded it (decision 028).
+    current and a loop's bandwidth are all here, finite and positive
+    where they divide (decision 020; audit F73). The nominal speed, and
+    so the ideal, holds for the map's bus voltage, which the section
+    names when the map recorded it (decision 028).
+
+    The ideal, BWPI and UBUL carry the intervals of J, τ_k, b, Kt, ω_N
+    and the bandwidth, propagated through these formulas with the
+    inputs taken as independent (GUM, Sec. 5.1.3, Note 2;
+    ``propagated_u95()``); the published peak current is taken as
+    exact. A value whose inputs lack an interval, as in runs from
+    before audit F24, is shown without one.
     """
-    values: dict[str, float] = {}
+    values: dict[str, tuple[float, float | None]] = {}
     for _, row in rows:
-        values.setdefault(row.key, row.value)  # the window's first test
+        # The window's first test.
+        values.setdefault(row.key, (row.value, row.u95))
     peak = published.get("peak_current_a") if published else None
     needed = (
         "inertia_kg_m2",
@@ -576,35 +599,65 @@ def ideal_bandwidth(
     )
     if peak is None or not all(key in values for key in needed):
         return []
-    j, tau_k, b, kt, nominal_rpm = (values[key] for key in needed)
-    nominal = nominal_rpm * 2.0 * math.pi / 60.0
-    tau_peak = kt * peak.value
-    ideal = {"position_loop": 0.35 * nominal / (0.8 * math.pi)}
-    spare = tau_peak - tau_k - b * nominal
-    if spare > 0.0:
-        ideal["speed_loop"] = 0.35 / (0.8 * j * nominal / spare)
+    inputs = [values[key][0] for key in needed]
+    j, _, _, kt, nominal_rpm = inputs
+    if not (
+        all(math.isfinite(v) for v in inputs) and j > 0.0 and nominal_rpm > 0.0
+    ):
+        return []
+    peak_a = peak.value
+    u95s = [values[key][1] for key in needed]
+
+    def speed_ideal(x: Sequence[float]) -> float:
+        j, tau_k, b, kt, nominal_rpm = x[:5]
+        nominal = nominal_rpm * 2.0 * math.pi / 60.0
+        spare = kt * peak_a - tau_k - b * nominal
+        if spare <= 0.0 or j <= 0.0 or nominal <= 0.0:
+            return math.nan
+        return 0.35 / (0.8 * j * nominal / spare)
+
+    def position_ideal(x: Sequence[float]) -> float:
+        nominal = x[4] * 2.0 * math.pi / 60.0
+        return 0.35 * nominal / (0.8 * math.pi)
+
+    ideals = {"speed_loop": speed_ideal, "position_loop": position_ideal}
     lines = []
     for loop, label in (
         ("speed_loop", "Speed"),
         ("position_loop", "Position"),
     ):
-        free = values.get(f"{loop}_bandwidth_hz")
-        loaded = values.get(f"{loop}_load_bandwidth_hz")
-        if loop not in ideal or (free is None and loaded is None):
+        ideal_of = ideals[loop]
+        ideal = ideal_of(inputs)
+        free = usable(values.get(f"{loop}_bandwidth_hz"))
+        loaded = usable(values.get(f"{loop}_load_bandwidth_hz"))
+        if not math.isfinite(ideal) or (free is None and loaded is None):
             continue
-        cells = [f"{three_digits(ideal[loop])} Hz"]
+        cells = [
+            with_interval_or_digits(ideal, ideal_of, inputs, u95s, unit=" Hz")
+        ]
         for measured in (free, loaded):
             if measured is None:
                 cells += ["", ""]
-            else:
-                share = 100.0 * measured / ideal[loop]
-                cells += [f"{three_digits(measured)} Hz", f"{share:.0f}%"]
+                continue
+            share = percent_of(ideal_of)
+            cells += [
+                f"{three_digits(measured[0])} Hz",
+                with_interval_or_digits(
+                    share([*inputs, measured[0]]),
+                    share,
+                    [*inputs, measured[0]],
+                    [*u95s, measured[1]],
+                    unit="%",
+                    whole=True,
+                ),
+            ]
         lines.append(f"| {label} | {' | '.join(cells)} |")
     if not lines:
         return []
+    tau_peak = kt * peak_a
     bus_v = values.get("map_bus_v")
-    on_bus = "" if bus_v is None else f" on its {bus_v:.1f} V bus"
-    ideal_at = "Ideal" if bus_v is None else f"Ideal at {bus_v:.1f} V"
+    on_bus = "" if bus_v is None else f" on its {bus_v[0]:.1f} V bus"
+    ideal_at = "Ideal" if bus_v is None else f"Ideal at {bus_v[0]:.1f} V"
     return [
         "## Bandwidth against the ideal",
         "",
@@ -617,13 +670,16 @@ def ideal_bandwidth(
         " gives 0.35 ω_N / (0.8 π) (Eq. 5). J, τ_k and b come from the"
         f" inertia and friction test, ω_N from the efficiency map{on_bus},"
         " and"
-        f" τ_peak is Kt times the published peak current, {peak.value:g}"
+        f" τ_peak is Kt times the published peak current, {peak_a:g}"
         f" A: {tau_peak:.3g} N·m. BWPI is the free bandwidth over the"
         " ideal (Eq. 7), and UBUL the bandwidth under load over it (Eq."
         " 11); Torres et al. call UBUL descriptive. The loop tests' sines"
         " are smaller than Torres et al.'s (decision 012), so their"
         " bandwidths are small-signal ones, and can pass an ideal that"
-        " assumes the whole step at the nominal speed.",
+        " assumes the whole step at the nominal speed. The intervals"
+        " carry those of J, τ_k, b, Kt, ω_N and the bandwidth, taken as"
+        " independent (GUM, Sec. 5.1.3, Note 2), with the peak current"
+        " taken as exact.",
         "",
         f"| Loop | {ideal_at} | Free | BWPI | Under load | UBUL |",
         "| --- | --- | --- | --- | --- | --- |",
@@ -632,8 +688,57 @@ def ideal_bandwidth(
     ]
 
 
+def usable(
+    found: tuple[float, float | None] | None,
+) -> tuple[float, float | None] | None:
+    """Return a bandwidth and its interval if finite and positive."""
+    if found is None or not (math.isfinite(found[0]) and found[0] > 0.0):
+        return None
+    return found
+
+
+def percent_of(
+    ideal_of: Callable[[Sequence[float]], float],
+) -> Callable[[Sequence[float]], float]:
+    """Return BWPI or UBUL as a function of its inputs and a bandwidth.
+
+    The bandwidth is the input after the ideal's own (Torres et al.
+    2026, Eqs. 7 and 11).
+    """
+    return lambda x: 100.0 * x[5] / ideal_of(x)
+
+
+def with_interval_or_digits(
+    value: float,
+    model: Callable[[Sequence[float]], float],
+    inputs: Sequence[float],
+    u95s: Sequence[float | None],
+    unit: str,
+    whole: bool = False,
+) -> str:
+    """Write a derived value with its propagated interval, if any.
+
+    Without an interval for every input, a percentage keeps whole
+    digits and anything else three significant digits, as before audit
+    F24.
+    """
+    if all(u is not None for u in u95s):
+        u95 = propagated_u95(model, inputs, [u or 0.0 for u in u95s])
+        if math.isfinite(u95):
+            return f"{with_interval(value, u95)}{unit}"
+    if whole:
+        return f"{value:.0f}{unit}"
+    return f"{three_digits(value)}{unit}"
+
+
 def three_digits(value: float) -> str:
-    """Return a positive value to three significant digits."""
+    """Return a positive value to three significant digits.
+
+    Anything else, as zero or NaN, is written with Python's general
+    format to three digits instead of failing (audit F73).
+    """
+    if not (math.isfinite(value) and value > 0.0):
+        return f"{value:.3g}"
     decimals = max(0, 2 - math.floor(math.log10(value)))
     return f"{value:.{decimals}f}"
 

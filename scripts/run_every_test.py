@@ -5,9 +5,14 @@ Usage: uv run python scripts/run_every_test.py [FOLDER] [--only NAME]
 Each test runs as fast as the computer allows, on a bench set up the
 way it needs, with the BotWheel's motor file and the simulated rig's
 file, as the window runs it, and saves a run folder (decision 005). The
-datasheet is then written from the folders (decision 009). The audit's
-baseline and the report's numbers are made this way (docs/audit.md), so
-anyone can make them again.
+tests run in the order a new rig is commissioned (``TEST_GROUPS``,
+decisions 026 and 031): the cradle's calibration comes before every
+test that uses it, so all six are corrected by it on an empty folder,
+and running again into the same folder gives the same calibration
+status (decision 019; audit F49). The datasheet is then written from
+the folders (decision 009). The audit's baseline and the report's
+numbers are made this way (docs/audit.md), so anyone can make them
+again.
 
 AI usage: drafted with Claude; reviewed and edited by me.
 """
@@ -18,7 +23,7 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from motorbench.controller import TESTS
+from motorbench.controller import TEST_GROUPS, TESTS
 from motorbench.datasheet import BOTWHEEL_PUBLISHED, write_datasheet
 from motorbench.motors import BOTWHEEL
 from motorbench.rigs import SIMULATED_RIG
@@ -46,7 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="run only these tests, by name, such as torque_constant",
     )
     args = parser.parse_args(argv)
-    for test_type in TESTS:
+    for test_type in (t for _, group in TEST_GROUPS for t in group):
         if args.only and test_type.name not in args.only:
             continue
         test = test_type()
