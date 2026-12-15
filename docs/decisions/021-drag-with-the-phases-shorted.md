@@ -109,4 +109,6 @@ Three things limit the test:
 
 ---
 
+(Added 2026-12-15: The 50 rpm command and 55 rpm trip apply to the BotWheel winding at its rated current. Round its command bound down to a whole rpm. Other windings use their own cold bound and the same 10% margin in the form, the start check and the absorber trip. Without a file the BotWheel supplies the values. The 60 rpm protocol ceiling remains in force. Audit F112.)
+
 AI usage: options researched and text drafted with Claude and GPT-6 in Codex; I made the decisions and reviewed the text.

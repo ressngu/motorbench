@@ -40,7 +40,7 @@ from motorbench.events import (
 )
 from motorbench.interfaces import DriveState, ShortPhases, TorqueSeries
 from motorbench.intervals import t95
-from motorbench.motors import MotorValues
+from motorbench.motors import BOTWHEEL, MotorValues
 from motorbench.params import (
     FromMotor,
     check_params,
@@ -67,9 +67,6 @@ MIN_WINDING_C = 5.0
 ABSORBER_SPEED_MARGIN = 1.10
 """Reserve 10% above the command for ramp overshoot (audit F100)."""
 
-SPEED_CAP_RAD_S = ABSORBER_SPEED_MARGIN * rpm(50.0)
-"""BotWheel trip speed, below the 5 degree cold current bound."""
-
 
 def shorted_drag_speed_cap(
     motor: MotorValues, continuous_current_a: float | None = None
@@ -86,7 +83,7 @@ def shorted_drag_speed_cap(
         if continuous_current_a is None
         else continuous_current_a
     )
-    return (
+    bound = (
         math.sqrt(3.0)
         * current_a
         * motor.phase_resistance_ohm
@@ -94,6 +91,23 @@ def shorted_drag_speed_cap(
         / motor.ke_v_s_rad
         / ABSORBER_SPEED_MARGIN
     )
+
+    # Decision 021 keeps the BotWheel trip at the last whole rpm
+    # of command speed. A different winding uses its own bound.
+    bot = BOTWHEEL.values
+    if (
+        motor.phase_resistance_ohm == bot.phase_resistance_ohm
+        and motor.ke_v_s_rad == bot.ke_v_s_rad
+        and current_a == bot.continuous_current_a
+    ):
+        return rpm(math.floor(bound / rpm(1)))
+    return bound
+
+
+SPEED_CAP_RAD_S = ABSORBER_SPEED_MARGIN * shorted_drag_speed_cap(
+    BOTWHEEL.values
+)
+"""Default absorber trip for callers without a motor file."""
 
 
 @dataclass(frozen=True)
@@ -370,19 +384,16 @@ class ShortedDragTest(
                 f" must be at most {limits.max_speed_rad_s / rpm(1.0):.1f}"
                 " rpm, the motor's speed limit."
             )
-        if max_speed > rpm(50.0):
-            raise ValueError("The shorted speed must be at most 50 rpm.")
-        if motor is not None:
-            cap_rad_s = shorted_drag_speed_cap(
-                motor, limits.continuous_current_a
+        cap_rad_s = shorted_drag_speed_cap(
+            motor or BOTWHEEL.values, limits.continuous_current_a
+        )
+        if max_speed > cap_rad_s:
+            raise ValueError(
+                f"Shorted-drag top speed ({max_speed / rpm(1.0):.1f} rpm)"
+                f" must be at most {cap_rad_s / rpm(1.0):.1f} rpm so the"
+                " shorted phase current stays within the motor's"
+                f" {limits.continuous_current_a:g} A continuous limit."
             )
-            if max_speed > cap_rad_s:
-                raise ValueError(
-                    f"Shorted-drag top speed ({max_speed / rpm(1.0):.1f} rpm)"
-                    f" must be at most {cap_rad_s / rpm(1.0):.1f} rpm so the"
-                    " shorted phase current stays within the motor's"
-                    f" {limits.continuous_current_a:g} A continuous limit."
-                )
 
     def absorber_safety_limits(
         self, limits: SafetyLimits, motor: MotorValues | None = None
@@ -394,12 +405,11 @@ class ShortedDragTest(
         slower absorber's own limit, and tightens to the motor's
         shorted-current bound when motor values are given (audit F55).
         """
-        cap_rad_s = min(limits.max_speed_rad_s, SPEED_CAP_RAD_S)
-        if motor is not None:
-            cap_rad_s = min(
-                cap_rad_s,
-                ABSORBER_SPEED_MARGIN * shorted_drag_speed_cap(motor),
-            )
+        cap_rad_s = min(
+            limits.max_speed_rad_s,
+            ABSORBER_SPEED_MARGIN
+            * shorted_drag_speed_cap(motor or BOTWHEEL.values),
+        )
         return replace(limits, max_speed_rad_s=cap_rad_s)
 
     def execute(self, rig: Rig, events: EventSink) -> ShortedDragRun:

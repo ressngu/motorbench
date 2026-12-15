@@ -24,7 +24,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [018](018-operator-steps-and-cradle-calibration.md) | Operator steps and cradle calibration | 2026-12-04 | 5 |
 | [019](019-applying-the-cradle-calibration.md) | Applying the cradle calibration | 2026-12-04 | 3 |
 | [020](020-efficiency-map-and-envelope.md) | Efficiency map and envelope | 2026-12-04 | 5 |
-| [021](021-drag-with-the-phases-shorted.md) | Drag with the phases shorted | 2026-12-04 | 3 |
+| [021](021-drag-with-the-phases-shorted.md) | Drag with the phases shorted | 2026-12-04 | 4 |
 | [022](022-cradle-resonance.md) | Cradle resonance | 2026-12-06 | 1 |
 | [023](023-current-loop-step.md) | Current-loop step | 2026-12-06 | 3 |
 | [024](024-motor-files.md) | Motor files | 2026-12-07 | 2 |
