@@ -1,7 +1,7 @@
 """Unit tests for run folders (decision 005).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import csv
@@ -1163,3 +1163,36 @@ def test_completed_runs_skips_corrupt_json_folders(tmp_path: Path) -> None:
     (corrupt_run / "summary.json").write_text("{}", encoding="utf-8")
     found = completed_runs(tmp_path)
     assert [run.folder for run in found] == [good]
+
+
+@pytest.mark.parametrize("silent", [False, True])
+def test_cradle_fault_during_settling_stops_within_two_ticks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, silent: bool
+) -> None:
+    # Audit F99. A brief overload or lost stream begins during settling.
+    bench = SimBench(seed=1)
+    rig = bench.rig()
+    read = rig.torque.read_block
+    fault_s = 1.15
+
+    def fault(duration_s: float) -> TorqueSeries:
+        block = read(duration_s)
+        if silent:
+            keep = block.t_s < fault_s
+            return TorqueSeries(block.t_s[keep], block.torque_nm[keep])
+        block.torque_nm[np.abs(block.t_s - fault_s) < 0.002] = 1000.0
+        return block
+
+    monkeypatch.setattr(rig.torque, "read_block", fault)
+    run = Run(
+        TorqueConstantTest(replace(QUICK, settle_s=0.5)),
+        rig,
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL_LIMITS,
+        rig_file=SIMULATED_RIG,
+    )
+    with pytest.raises(SafetyStopError, match="silent" if silent else "90%"):
+        run.execute()
+    assert fault_s <= bench.clock.now_s() <= fault_s + 0.2
+    assert not bench.drive.enabled

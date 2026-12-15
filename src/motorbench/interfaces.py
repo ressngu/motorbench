@@ -12,6 +12,7 @@ import math
 import threading
 from abc import ABC, abstractmethod
 from array import array
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, fields
 from operator import attrgetter
@@ -419,6 +420,7 @@ class Clock(ABC):
 
     def __init__(self) -> None:
         """Start with no stop requested and no ticks."""
+        self.monitor: Callable[[float], None] | None = None
         self._stop = threading.Event()
         self.lateness = Lateness()
         """Every tick of this clock's tickers (decision 029)."""
@@ -451,6 +453,9 @@ class Clock(ABC):
     @abstractmethod
     def wait(self, duration_s: float) -> None:
         """Let ``duration_s`` seconds pass.
+
+        During waits call the run's monitor with the current time
+        at least every 10 ms when installed (audit F99).
 
         Raises:
             RunStoppedError: If a stop was requested before or while
