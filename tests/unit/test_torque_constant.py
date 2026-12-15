@@ -1,7 +1,7 @@
 """Unit tests for the torque-constant test's settings, plan and fit.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -13,6 +13,8 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 from matplotlib.figure import Figure
+from numpy.typing import NDArray
+from scipy.stats import t
 
 from motorbench.events import NULL_SINK, DriveStates, ListSink
 from motorbench.interfaces import (
@@ -180,21 +182,45 @@ def test_three_angles_take_out_the_ripple(angles_deg: list[float]) -> None:
 
 
 def test_the_ripples_interval_carries_each_angles() -> None:
-    # Evenly spaced, Kt is the mean of the three: u / sqrt(3), with
-    # 3 x 9 effective degrees of freedom. The amplitude lies along a,
-    # whose weights are 2/3 cos 6e: sqrt(4/9 (1 + 1/4 + 1/4)) u, with
-    # (2/3)² / (16/81 (1 + 1/16 + 1/16)) x 9 = 18 (GUM G.4.1).
-    ci = 0.003
-    u = ci / 2.2622  # t(0.975, 9)
-    fits = [fit(1, 0.0, 0.95, ci), fit(2, 20.0, 0.92, ci)]
-    fits.append(fit(3, 40.0, 0.92, ci))
+    # Audit F101. Differentiate the ratio independently at three angles.
+    slopes = np.array([1.15, 0.81, 0.83])
+    widths = np.array([0.006, 0.003, 0.002])
+    fits = [fit(i + 1, 20.0 * i, slopes[i], widths[i]) for i in range(3)]
     kt, kt_ci, ripple, ripple_ci = without_ripple(fits)
-    assert kt == pytest.approx(0.93)
-    assert kt_ci == pytest.approx(2.0518 * u / math.sqrt(3), rel=1e-4)
-    assert ripple == pytest.approx(100 * 0.02 / 0.93)
-    assert ripple_ci == pytest.approx(
-        100 * 2.1009 * math.sqrt(2 / 3) * u / 0.93, rel=1e-4
+
+    def quantities(values: NDArray[np.float64]) -> NDArray[np.float64]:
+        mean = values.mean()
+        amplitude = math.sqrt(2 * float(np.mean((values - mean) ** 2)))
+        return np.array([mean, 100 * amplitude / mean])
+
+    h = 1e-6
+    gradients = np.array(
+        [
+            (quantities(slopes + h * d) - quantities(slopes - h * d)) / (2 * h)
+            for d in np.eye(3)
+        ]
     )
+    terms = gradients * widths[:, None] / t.ppf(0.975, 9)
+    variance = (terms**2).sum(axis=0)
+    dof = 9 * variance**2 / (terms**4).sum(axis=0)
+    assert [kt, ripple] == pytest.approx(quantities(slopes))
+    assert [kt_ci, ripple_ci] == pytest.approx(
+        np.sqrt(variance) * t.ppf(0.975, np.floor(dof))
+    )
+
+
+@pytest.mark.parametrize("record_s", [57.9, 58.0, 58.1])
+def test_trial_fits_cradle_history_before_enable(record_s: float) -> None:
+    # Audit F104. Settling and discarded time each occupy one second.
+    bench = SimBench()
+    test = TorqueConstantTest(replace(DEFAULT_SETTINGS, record_s=record_s))
+    if record_s > 58.0:
+        with pytest.raises(ValueError, match=r"Shorten.*recording"):
+            test.check_rig(bench.rig())
+    else:
+        test.check_rig(bench.rig())
+    assert not bench.drive.enabled
+    assert bench.clock.now_s() == 0.0
 
 
 def test_the_angles_resolution_widens_kts_interval() -> None:

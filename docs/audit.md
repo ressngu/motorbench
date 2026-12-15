@@ -143,6 +143,10 @@ The run folders and datasheet of this baseline are the reference for every later
 | F98 | SAF, RIG | S1 | P1 | Fixed (PR 35) | Shorted drag completed from 115 °C despite the 100 °C limit. While the absorber runs, the passive motor's readings now undergo timestamp, finite-value, temperature, speed and bus checks. `test_hot_shorted_motor_stops_the_absorber` checks shutdown and the recorded stop. `test_passive_motor_limits_apply_only_while_absorber_runs` covers stale and invalid readings and idle display. |
 | F99 | SAF, RIG, RT | S2 | P1 | Fixed (PR 36) | A brief overload or silence could escape detection until a trial ended. The run clock now checks overlapping raw cradle history during waits. `test_cradle_fault_during_settling_stops_within_two_ticks` bounds the delay for both faults. |
 | F103 | SAF, RT, RIG | S2 | P1 | Fixed (PR 36) | Sensor reads extended a 250 ms step to 280 ms. The drive now commands zero before readback and the analysis selects samples by timestamp. `test_step_ends_before_slow_sensor_reads` checks both records and the command duration. |
+| F100 | SAF, MOT | S3 | P2 | Fixed (PR 37) | The shorted-current bound used warm resistance. The cap now uses 5 °C and reserves 10% for overshoot. The F55 motor-specific test checks three temperatures. The 50 rpm sweep gives less curvature than the former 60 rpm sweep and a wider L/R interval. |
+| F101 | UNC, RES | S3 | P2 | Fixed (PR 37) | The ripple interval omitted the denominator. Both slope and angle terms use the ratio derivative. The ripple interval test checks unequal uncertainties by finite differences. |
+| F102 | RES, TST | S3 | P2 | Fixed (PR 37) | The gain margin was lost without an earlier unity crossing. The searches now run independently, and of several −180° crossings the gain margin is read at the one whose gain is nearest unity, so noise near T = 1 cannot set it. The tests cover gains 0.5 and 10 and a noisy Type-2 speed loop. |
+| F104 | DES, SIM | S3 | P2 | Fixed (PR 37) | A trial could exceed the cradle buffer after enabling. The rig check now compares all three durations with sensor history. The trial length test checks either side of 60 s and equality. |
 
 ## Results by item
 
@@ -180,15 +184,15 @@ The simulator's parameters are the truth; each result should come back within it
 | Quantity | Truth | Result | Bias | 95% interval | Bias / interval | SIL tolerance |
 | --- | --- | --- | --- | --- | --- | --- |
 | Kt, three angles (N·m/A) | 0.951 | 0.951097 | +0.010% | ±0.085% | 0.1 | 2% |
-| Torque ripple (% of Kt) | 2 | 2.021 | +1.1% | ±4.3% | 0.2 | Its interval |
+| Torque ripple (% of Kt) | 2 | 2.021 | +1.1% | ±4.2% | 0.3 | Its interval |
 | ke_ll (V·s/rad) | 1.09812 | 1.09810 | −0.002% | ±0.011% | 0.2 | 1% |
 | THD | 0.04472 | 0.04477 | +0.12% | none | – | ±0.003 |
 | R (Ω) | 0.8 | 0.7984 | −0.20% | ±0.54% | 0.4 | 1% |
 | L (mH) | 1.7 | 1.6998 | −0.013% | ±1.19% | 0.0 | 2% |
 | Cogging amplitude (N·m), PR 25 (F53) | 0.025 | 0.024769 | −0.93% | ±0.25% | **3.7** | 2% |
 | Cogging amplitude less the drag on its speed ripple, datasheet (N·m), PR 25 (F53) | 0.025 | 0.024987 | −0.051% | ±0.25% | 0.2 | 1·10⁻³ and within 95% interval |
-| Shorted damping (N·m·s/rad) | 0.75367 | 0.75370 | +0.004% | ±0.017% | 0.2 | 0.1% |
-| L/R (ms) | 2.125 | 2.1287 | +0.17% | ±0.31% | 0.6 | 1% |
+| Shorted damping (N·m·s/rad) | 0.75367 | 0.75363 | −0.006% | ±0.021% | 0.3 | 0.1% |
+| L/R (ms) | 2.125 | 2.1244 | −0.026% | ±0.55% | 0.05 | 1% |
 | Inertia (kg·m²) | 0.004 | 0.0039942 | −0.15% | ±0.11% | 1.3 | 0.3% |
 | Coulomb friction (N·m) | 0.06 | 0.05989 | −0.18% | ±1.3% | 0.1 | 2% |
 | Viscous friction (N·m·s/rad) | 0.0025 | 0.0025110 | +0.44% | ±2.4% | 0.2 | 3% |
@@ -202,7 +206,7 @@ The simulator's parameters are the truth; each result should come back within it
 | Torque per amp at 10 A over 5 A | 1 | 1.00095 | +0.095% | ±0.24% | 0.4 | Its interval |
 | Torque per amp at 15 A over 5 A | 1 | 1.00083 | +0.083% | ±0.14% | 0.6 | Its interval |
 | Cradle resonance gain, one angle (N·m/A) | 0.93198 | 0.93187 | −0.012% | ±0.015% | 0.8 | 0.1% |
-Every bias is inside its SIL tolerance. Two results lie well outside their intervals, and both are explained: the cogging amplitude as read (F12, which the datasheet now corrects) and the speed loop's bandwidth. The bandwidth's interval holds only the noiseless simulator's trial-to-trial scatter, ±0.001%, and its +0.010% is what remains of the interpolation's bias once the spline replaced straight lines (F13; −0.63% before). Its truth is now the model's exact −3 dB point, 12.7526 Hz, where the table used to give 12.754 Hz, the first point below −3 dB on a fine grid. The position loop's 4.0 Hz against the frictionless model's 5.0 Hz is friction, as its own test expects (F18). Three more sit just outside, 1.3 to 1.5 times their intervals: the inertia and two of the thermal fit's values. That is more than a 95% interval allows by chance across 22 results. For the inertia, the shaft's 1 ms steps leave it 0.15% low, as decision 013 found. For the thermal fit they do not: without noise, the fit at 1 ms steps comes back within 0.0002% of every value, so the C winding's −0.55% is the seed's thermistor noise, not the step (audit F74). They are far inside the tolerances and matter only on the simulator; they are not chased further. Until PR 6 this table said the current step's torque per amp had no interval; its summary has had one, ±0.063%, since decision 023. The intervals here are each test's own. Since PR 27, `run_every_test.py` runs the cradle's calibration first (F49), so the datasheet adds its W, 0.081%, to every cradle result: Kt ±0.12%, the cogging amplitude ±0.26% as read and after the drag correction, the shorted damping ±0.082%, the cradle resonance's gain and the current step's torque per amp as before.
+Every bias is inside its SIL tolerance. Two results lie well outside their intervals, and both are explained: the cogging amplitude as read (F12, which the datasheet now corrects) and the speed loop's bandwidth. The bandwidth's interval holds only the noiseless simulator's trial-to-trial scatter, ±0.001%, and its +0.010% is what remains of the interpolation's bias once the spline replaced straight lines (F13; −0.63% before). Its truth is now the model's exact −3 dB point, 12.7526 Hz, where the table used to give 12.754 Hz, the first point below −3 dB on a fine grid. The position loop's 4.0 Hz against the frictionless model's 5.0 Hz is friction, as its own test expects (F18). Three more sit just outside, 1.3 to 1.5 times their intervals: the inertia and two of the thermal fit's values. That is more than a 95% interval allows by chance across 22 results. For the inertia, the shaft's 1 ms steps leave it 0.15% low, as decision 013 found. For the thermal fit they do not: without noise, the fit at 1 ms steps comes back within 0.0002% of every value, so the C winding's −0.55% is the seed's thermistor noise, not the step (audit F74). They are far inside the tolerances and matter only on the simulator; they are not chased further. Until PR 6 this table said the current step's torque per amp had no interval; its summary has had one, ±0.063%, since decision 023. The intervals here are each test's own. Since PR 27, `run_every_test.py` runs the cradle's calibration first (F49), so the datasheet adds its W, 0.081%, to every cradle result: Kt ±0.12%, the cogging amplitude ±0.26% as read and after the drag correction, the shorted damping ±0.083%, the cradle resonance's gain and the current step's torque per amp as before.
 
 ### RES-5: each test against its sources
 
@@ -392,14 +396,14 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 639 in 35 files | Each module alone, with test doubles |
+| Unit | 641 in 35 files | Each module alone, with test doubles |
 | Window | 40 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 18 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table, audit scope, `COM-2` `D1`, user-manual cradle, supply, CSV, and reference scope, the decision records' and documents' register, the manual's example headline, and the references and failure-mode counts |
 | Architecture | 8 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
 | Scripts | 7 in `test_scripts.py` | The scripts run as documented, in commissioning order, with their files' provenance |
 | Software in the loop | 72 in 19 files | Each test's analysis on the simulator against the model, and both rig checks through a run folder |
 
-Counted on 2026-12-14, after PR 36: 784 test functions; with parameters, pytest collects 1117 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-14, after PR 37: 787 test functions; with parameters, pytest collects 1125 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI at v1.0.0 was 98.68% (6,413 statements, 1,114 branches), with no module under 95% (audit F95). At v0.18.0 it was 98% overall (5,038 statements, 750 branches), and three modules were under 95%:
 
@@ -594,5 +598,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-13, PR 34: F96 found and fixed: the audit's GUI-4, SAF-1, DOC-6, COM-3, COM-4 and TST-1, `failure-modes.md`, `sprints.md`, the README, `AGENTS.md` and `.agents/rules/project-state.md` brought up to v1.1.0, the README reorganized, and SAF-1's count held to `failure-modes.md` by a test. Only documents and one documentation test changed; every result is as at v1.1.0.
 - 2026-12-14, PR 35: F97 and F98 fixed. STOP and the phase start share the latch lock. The passive motor remains monitored while the absorber runs (decisions 006 and 017).
 - 2026-12-14, PR 36: F99 and F103 fixed. The cradle is checked during holds and each current step ends before readback.
+- 2026-12-14, PR 37: F100, F101, F102 and F104 fixed. Corrected the shorted speed bound, ripple interval, crossover search and trial history check.
 
 AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.

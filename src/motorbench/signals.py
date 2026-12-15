@@ -416,6 +416,11 @@ class TracedTorqueSensor(TorqueSensor):
         self._log = log
         self._key = key
 
+    @property
+    def history_s(self) -> float:
+        """History held by the underlying cradle."""
+        return self._inner.history_s
+
     def tare(self) -> None:
         """Note the command, then tare the sensor."""
         self._log.note_sent(self._key, "tare", None)

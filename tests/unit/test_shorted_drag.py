@@ -4,8 +4,8 @@ The analysis is checked against points made from the model; the
 protocol, on a short run of the simulator with an operator that keeps
 a list of what it was asked.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -68,7 +68,7 @@ def points_of(
 def test_the_speeds_follow_the_settings() -> None:
     settings = ShortedDragSettings()
     assert settings.speeds_rad_s() == pytest.approx(
-        [rpm(v) for v in range(5, 61, 5)]
+        [rpm(v) for v in range(5, 51, 5)]
     )
     with pytest.raises(ValueError, match="highest speed"):
         ShortedDragSettings(low_speed_rpm=30.0, high_speed_rpm=10.0)
@@ -176,7 +176,7 @@ def test_it_needs_an_operator_the_driven_rig_and_a_capped_speed() -> None:
     assert ShortedDragTest.calibrated_cradle
     capped = ShortedDragTest().absorber_safety_limits(ABSORBER_LIMITS)
     assert capped.max_speed_rad_s == SPEED_CAP_RAD_S
-    assert SPEED_CAP_RAD_S > rpm(60.0)
+    assert SPEED_CAP_RAD_S > rpm(50.0)
     rig = replace(
         SimBench(configuration=Configuration.DRIVEN).rig(), operator=None
     )
@@ -309,9 +309,11 @@ def test_upward_curved_drag_falls_back_to_linear_fit_with_finite_intervals(
     assert path.stat().st_size > 0
 
 
-def test_motor_specific_speed_cap_protects_higher_kt_or_lower_r_motor() -> (
-    None
-):
+@pytest.mark.parametrize("temp_c", [5.0, 7.0, 25.0])
+def test_motor_specific_speed_cap_protects_higher_kt_or_lower_r_motor(
+    temp_c: float,
+) -> None:
+    # Audit F100. Include a 10% speed overshoot at each temperature.
     # Audit F55 (decision 3.11 Option 1): conservative R-only shorted
     # current bound sqrt(3) * I_cont * R / ke_ll protects non-BotWheel
     # motors while the motor drive stays off.
@@ -329,10 +331,11 @@ def test_motor_specific_speed_cap_protects_higher_kt_or_lower_r_motor() -> (
         / motor.ke_v_s_rad
     )
     scaled = ShortedDragTest.for_motor(motor)
-    assert max(scaled.speeds_rad_s()) <= cap_rad_s
+    cold_factor = 1 + 0.0039 * (temp_c - 25)
+    assert 1.1 * max(scaled.speeds_rad_s()) <= cap_rad_s * cold_factor
     ShortedDragTest(scaled).check_limits(BOTWHEEL_LIMITS, motor)
 
-    # BotWheel's 60 rpm default would exceed 8x continuous current here.
+    # BotWheel's 50 rpm default would exceed 8x continuous current here.
     with pytest.raises(ValueError, match="shorted"):
         ShortedDragTest().check_limits(BOTWHEEL_LIMITS, motor)
 
@@ -340,11 +343,19 @@ def test_motor_specific_speed_cap_protects_higher_kt_or_lower_r_motor() -> (
         ABSORBER_LIMITS, motor
     )
     assert absorber.max_speed_rad_s < SPEED_CAP_RAD_S
-    # BotWheel keeps its exact 7.0 rad/s (67 rpm) absorber cap.
+    # The absorber trips at or below the cold winding current bound.
     botwheel_absorber = ShortedDragTest().absorber_safety_limits(
         ABSORBER_LIMITS, BOTWHEEL_MOTOR.values
     )
-    assert botwheel_absorber.max_speed_rad_s == SPEED_CAP_RAD_S
+    bot = BOTWHEEL_MOTOR.values
+    bound = math.sqrt(3) * bot.continuous_current_a * bot.phase_resistance_ohm
+    assert (
+        botwheel_absorber.max_speed_rad_s
+        <= bound * cold_factor / bot.ke_v_s_rad
+    )
+    assert 1.1 * max(ShortedDragSettings().speeds_rad_s()) <= (
+        bound * cold_factor / bot.ke_v_s_rad
+    )
     # A slower absorber's own speed limit is never raised.
     slow_absorber = replace(ABSORBER_LIMITS, max_speed_rad_s=4.0)
     capped_slow = ShortedDragTest().absorber_safety_limits(slow_absorber)

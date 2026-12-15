@@ -139,6 +139,11 @@ class CalibratedTorqueSensor(TorqueSensor):
         self.sensor = sensor
         self.calibration = calibration
 
+    @property
+    def history_s(self) -> float:
+        """History held by the underlying cradle."""
+        return self.sensor.history_s
+
     def tare(self) -> None:
         """Zero the cradle, which the correction then starts from."""
         self.sensor.tare()
@@ -205,6 +210,11 @@ class GuardedTorqueSensor(TorqueSensor):
         if elapsed_s >= GUARD_PERIOD_S:
             self._last_check_s = now_s
             self.read_block(min(now_s, 2 * GUARD_PERIOD_S))
+
+    @property
+    def history_s(self) -> float:
+        """History held by the underlying cradle."""
+        return self.sensor.history_s
 
     def tare(self) -> None:
         """Zero the cradle."""

@@ -10,8 +10,8 @@ the open loop L = T / (1 - T), its Nyquist plot and stability margins
 (decision 012). Every reading is sent out as events, so the run
 folder keeps them (decision 005).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
-reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -1139,12 +1139,18 @@ def margins(
     """Return the stability margins of the open loop L = T / (1 - T).
 
     With unity feedback, T = L / (1 + L), so L follows from T. The
-    phase margin is read where the gain of L first falls through 1,
-    and the gain margin where its phase then falls through -180°
+    phase margin is read where the gain of L first falls through 1
     (Åström and Murray, 2008, Sec. 9.3). Points where T == 1 are
     omitted, and phase unwrapping starts at the gain crossover in
     (-360°, 0°] so low-frequency noise near T = 1 or Type-2 start
     phases cannot shift margins by 360° (audit F60).
+
+    The gain margin is read where the phase falls through -180°,
+    whether or not the gain crosses 1 (audit F102). Of several such
+    crossings, it is read at the one whose gain is nearest 1: the
+    smallest change in gain that brings L to -1. Noise in T near 1
+    is multiplied by |1 + L| in L, so the crossings it makes at low
+    frequency come where |L| is large and are never the nearest.
     """
     valid = np.isfinite(closed) & (closed != 1.0)
     frequencies_hz = frequencies_hz[valid]
@@ -1163,16 +1169,16 @@ def margins(
             phase_deg = phase_deg - 360.0
         crossover = _crossing(frequencies_hz[i], gain_db[i], 0.0)
         phase_margin = 180.0 + _at(crossover, frequencies_hz[i], phase_deg[:2])
-        after = np.flatnonzero(
-            (phase_deg[:-1] >= -180.0) & (phase_deg[1:] < -180.0)
-        )
-        if after.size:
-            m = int(after[0])
-            j = slice(k + m, k + m + 2)
-            phase_crossover = _crossing(
-                frequencies_hz[j], phase_deg[m : m + 2], -180.0
-            )
-            gain_margin = -_at(phase_crossover, frequencies_hz[j], gain_db[j])
+    # Audit F102. At a downward phase crossing, the principal angle
+    # wraps from -180 to +180 degrees independently of unity gain.
+    phase = np.angle(open_loop)
+    for m in np.flatnonzero(np.diff(phase) > math.pi):
+        j = slice(int(m), int(m) + 2)
+        local = np.degrees(np.unwrap(phase[j]))
+        at_hz = _crossing(frequencies_hz[j], local, -180.0)
+        margin = -_at(at_hz, frequencies_hz[j], gain_db[j])
+        if gain_margin is None or abs(margin) < abs(gain_margin):
+            phase_crossover, gain_margin = at_hz, margin
     return Margins(crossover, phase_margin, phase_crossover, gain_margin)
 
 

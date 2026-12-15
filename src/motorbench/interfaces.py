@@ -256,6 +256,11 @@ class MotorDrive(ABC):
 class TorqueSensor(ABC):
     """A torque sensor that buffers timestamped samples."""
 
+    @property
+    def history_s(self) -> float:
+        """Available history in seconds, unlimited unless specified."""
+        return math.inf
+
     @abstractmethod
     def tare(self) -> None:
         """Zero the sensor. Call with no load on the shaft."""
