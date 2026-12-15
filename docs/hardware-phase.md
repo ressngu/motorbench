@@ -7,6 +7,7 @@ What motorbench needs before, and on, the first day with the rig (audit items CO
 | Item | Why | Finding |
 | --- | --- | --- |
 | The absorber's fast link: an analog torque command from the hub or the AD3, with the drive's current monitor read by the hub; or a drive with CANopen or EtherCAT; or the absorber at 10 ms | Modbus RTU cannot carry a command and a reading every 1 ms (`timing.md`, Bus load). Choose before buying the absorber's drive | F34 |
+| Enforce 90% of full scale in the hub and report overload as a latched flag | Host scheduling and link delays can interrupt the 0.1 s cradle checks. Preserve raw history for overlapping reads. | F99 |
 | A low-pass filter below 500 Hz in front of the hub's load-cell ADC, or faster sampling | A cradle mode above 500 Hz would alias into the band the resonance test reads | F25 |
 | The cradle's 150 mm arm, or a longer one, for the current step | 15 A makes about 14 N·m, more than the 200 N cells' ±10 N·m at 50 mm | F32 |
 | The voltage and current probes' calibrations, with their uncertainties | No interval holds the probes' gains yet: the back-EMF constant's and the current step's would grow by them | COM-5 |

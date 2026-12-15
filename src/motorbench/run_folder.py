@@ -16,8 +16,8 @@ A test whose cradle readings come corrected reads them through the
 latest cradle calibration on the same cradle setup, and ``run.json``
 says which (decisions 019 and 031).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import csv
@@ -440,6 +440,7 @@ class Run[DataT, ResultT]:
                 datetime.now().astimezone(),
                 positive=None if rig_file is None else rig_file.positive,
             )
+        self._guard: GuardedTorqueSensor | None = None
         torque = rig.torque
         if cradle is not None:
             torque = GuardedTorqueSensor(
@@ -449,6 +450,7 @@ class Run[DataT, ResultT]:
                 rig.clock,
                 timeout_s,
             )
+            self._guard = torque
         if self.calibration is not None:
             torque = CalibratedTorqueSensor(torque, self.calibration)
         self.folder: Path | None = None
@@ -520,8 +522,11 @@ class Run[DataT, ResultT]:
         failed = False
         try:
             try:
+                if self._guard is not None:
+                    clock.monitor = self._guard.monitor
                 result = procedure.run(self._rig, FanOut(folder, *self._sinks))
             finally:
+                clock.monitor = None
                 write_error = folder.close()  # everything queued, on disk
             if write_error is not None:
                 raise OSError(

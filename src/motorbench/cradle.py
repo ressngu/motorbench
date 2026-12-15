@@ -8,8 +8,8 @@ scale (decision 031; audit item SAF-2). They live here, not with the
 calibration test, because the run folder applies them to every cradle
 test (audit finding F23).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -158,6 +158,10 @@ an overload never reaches the cells' rating (decision 031).
 """
 
 
+GUARD_PERIOD_S = 0.1
+"""Check the raw history every 100 ms during waits (decision 031)."""
+
+
 class GuardedTorqueSensor(TorqueSensor):
     """A cradle that stops the run before its load cells overload.
 
@@ -193,6 +197,14 @@ class GuardedTorqueSensor(TorqueSensor):
         self._trip = trip
         self._clock = clock
         self._timeout_s = timeout_s
+        self._last_check_s = 0.0 if clock is None else clock.now_s()
+
+    def monitor(self, now_s: float) -> None:
+        """Check overlapping history without consuming samples (F99)."""
+        elapsed_s = now_s - self._last_check_s
+        if elapsed_s >= GUARD_PERIOD_S:
+            self._last_check_s = now_s
+            self.read_block(min(now_s, 2 * GUARD_PERIOD_S))
 
     def tare(self) -> None:
         """Zero the cradle."""

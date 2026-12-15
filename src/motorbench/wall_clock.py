@@ -6,7 +6,8 @@ a ``Ticker`` is an absolute time, so a slow pass never stretches the
 period (Lecture 21, slides 5 and 8), and each tick's lateness is
 recorded, so every run says how well it kept time (slide 16).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and GPT-6 in Codex; reviewed and
+edited by me.
 """
 
 import time
@@ -62,6 +63,8 @@ class WallClock(Clock):
         while True:
             if self.stop_requested:
                 raise RunStoppedError
+            if self.monitor is not None:
+                self.monitor(self.now_s())
             remaining_s = t_s - self.now_s()
             if remaining_s <= 0.0:
                 return

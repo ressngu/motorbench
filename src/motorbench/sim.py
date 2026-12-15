@@ -295,6 +295,8 @@ class SimClock(Clock):
         for _ in range(round(duration_s / self._dt_s)):
             self._steps += 1
             self._step(self._dt_s)
+            if self.monitor is not None:
+                self.monitor(self.now_s())
             if self.stop_requested:
                 raise RunStoppedError
             if self._speed and self._steps % self._pace_steps == 0:

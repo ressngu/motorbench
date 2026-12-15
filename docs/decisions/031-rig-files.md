@@ -40,9 +40,11 @@ Decision 019's classes for the calibration also lived in the calibration test's 
 - The cogging test wants the smaller load-cell pair (decision 008); its rig file names that pair, and its calibration is then that pair's (F30).
 - What the rig file does not hold yet: the voltage probe's ratio and the shaft encoder's counts, which come with the adapters (RIG-3), and the interlocks (SAF-3). (Added 2026-12-08: decision 032 adds a `[safety]` table, with the interlocks and how old a reading may be.)
 
+(Added 2026-12-14: During waits the clock checks the last 0.2 s of raw cradle history at 0.1 s intervals, independently of the procedure's non-destructive reads. With the simulated 0.1 s timeout, an overload or lost stream trips within 0.2 s under normal scheduling (audit F99). A stalled host cannot guarantee that bound. The hub must also latch an overload locally.)
+
 ## References
 
 - Rig plan and design summary (Rev B, updated 2026-11-30): arm positions 50, 150 and 300 mm with 200 N cells, about ±10, 30 and 60 N·m; cradle at most 90% of full scale; the 24 to 60 V bus and the 48 V supply.
 - Decisions 006 (safety layer), 007 (the absorber's limits), 008 (cogging and the small load cells), 019 (applying the calibration), 024 and 030 (motor files) and 028 (the bus window).
 
-AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude and GPT-6 in Codex; I made the decisions and reviewed the text.

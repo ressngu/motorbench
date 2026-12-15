@@ -12,8 +12,8 @@ checks the torque, as LR-1 compares the torque made with the torque
 estimated. Every reading is sent out as events, so the run folder
 keeps them (decision 005).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
-reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -428,9 +428,10 @@ class CurrentStepTest(
     def execute(self, rig: Rig, events: EventSink) -> tuple[StepRecord, ...]:
         """Tare, then step each level in each trial, resting between.
 
-        The drive is read every 10 ms. After each hold, the probe's
-        samples from just before the step and the cradle's over the
-        hold are read. The first step is measured at once, so a probe
+        The drive is read every 10 ms. Each hold ends with a zero
+        current command before readback. The probe record includes
+        the baseline just before the step. The first step is measured
+        at once, so a probe
         on a phase that carries too little stops the test early.
 
         Raises:
@@ -461,7 +462,9 @@ class CurrentStepTest(
                     s.hold_s,
                     STATE_PERIOD_S,
                 )
-                elapsed_s = max(s.hold_s, rig.clock.now_s() - command_s)
+                send(0.0)
+                end_s = rig.clock.now_s()
+                elapsed_s = max(s.hold_s, end_s - command_s)
                 current = probe.read_block(elapsed_s + BEFORE_S)
                 if (
                     current.t_s.size == 0
@@ -473,8 +476,20 @@ class CurrentStepTest(
                     current = probe.read_block(
                         retry_elapsed_s + PROBE_MARGIN_S
                     )
-                torque = rig.torque.read_block(s.hold_s)
-                send(0.0)
+                # Audit F103. Reads may finish after the step ends.
+                keep = (current.t_s > command_s - BEFORE_S + 1e-10) & (
+                    current.t_s <= end_s + 1e-10
+                )
+                current = CurrentSeries(
+                    current.t_s[keep], current.current_a[keep]
+                )
+                torque = rig.torque.read_block(
+                    rig.clock.now_s() - command_s + PROBE_MARGIN_S
+                )
+                keep = (torque.t_s > command_s + 1e-10) & (
+                    torque.t_s <= end_s + 1e-10
+                )
+                torque = TorqueSeries(torque.t_s[keep], torque.torque_nm[keep])
                 events.emit(CurrentSamples(current))
                 events.emit(TorqueSamples(torque))
                 record = StepRecord(

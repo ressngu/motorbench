@@ -141,6 +141,8 @@ The run folders and datasheet of this baseline are the reference for every later
 | F96 | DOC | S4 | P0 | Fixed (PR 34) | After v1.1.0, several documents still described the state before it: GUI-4 said the red error text fails on a dark theme, which F36 fixed; SAF-1 counted 24 failure modes, where `failure-modes.md` has had 26 since F75 and F81, and that page said the software checks the switches only at a test's start; DOC-6 dated the report's evidence map to v0.25.0; COM-3 and COM-4 stopped at v1.0.0; `sprints.md` gave the fix package as Dec 12 to 16 without GitHub's numbers and dated Ress's decision to merge it before the report to December 11, where `decisions.md` records it on December 12; the log's v1.1.0 line had no date; the README described the audit as the one before v1.0.0; and `AGENTS.md` and `.agents/rules/project-state.md` described v1.0.0 as current. Each is corrected, and a test holds SAF-1's count to the table |
 | F97 | SAF, RIG, RT | S1 | P1 | Fixed (PR 35) | STOP could return after preflight and before the drive started measuring. The adapter now issues the start under the latch lock and waits outside it. `test_stop_before_phase_start_blocks_energizing` places STOP in that gap. The F77 test still covers STOP during calibration. |
 | F98 | SAF, RIG | S1 | P1 | Fixed (PR 35) | Shorted drag completed from 115 °C despite the 100 °C limit. While the absorber runs, the passive motor's readings now undergo timestamp, finite-value, temperature, speed and bus checks. `test_hot_shorted_motor_stops_the_absorber` checks shutdown and the recorded stop. `test_passive_motor_limits_apply_only_while_absorber_runs` covers stale and invalid readings and idle display. |
+| F99 | SAF, RIG, RT | S2 | P1 | Fixed (PR 36) | A brief overload or silence could escape detection until a trial ended. The run clock now checks overlapping raw cradle history during waits. `test_cradle_fault_during_settling_stops_within_two_ticks` bounds the delay for both faults. |
+| F103 | SAF, RT, RIG | S2 | P1 | Fixed (PR 36) | Sensor reads extended a 250 ms step to 280 ms. The drive now commands zero before readback and the analysis selects samples by timestamp. `test_step_ends_before_slow_sensor_reads` checks both records and the command duration. |
 
 ## Results by item
 
@@ -390,14 +392,14 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 637 in 35 files | Each module alone, with test doubles |
+| Unit | 639 in 35 files | Each module alone, with test doubles |
 | Window | 40 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 18 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table, audit scope, `COM-2` `D1`, user-manual cradle, supply, CSV, and reference scope, the decision records' and documents' register, the manual's example headline, and the references and failure-mode counts |
 | Architecture | 8 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
 | Scripts | 7 in `test_scripts.py` | The scripts run as documented, in commissioning order, with their files' provenance |
 | Software in the loop | 72 in 19 files | Each test's analysis on the simulator against the model, and both rig checks through a run folder |
 
-Counted on 2026-12-14, after PR 35: 782 test functions; with parameters, pytest collects 1114 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-14, after PR 36: 784 test functions; with parameters, pytest collects 1117 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI at v1.0.0 was 98.68% (6,413 statements, 1,114 branches), with no module under 95% (audit F95). At v0.18.0 it was 98% overall (5,038 statements, 750 branches), and three modules were under 95%:
 
@@ -591,5 +593,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-13, PR 33: v1.1.0, the post-release audit's fix package, PRs 21 to 32, released. All 47 of its findings (F49 to F95) are fixed, F85 in software; of the first audit's, F10, F17, F25, F28 and F35 stay open for after the course and F14 is deferred past v1.1.0, as `decisions.md` asks; and every result on the simulated defaults is explained against the plan's section 6.2 in its pull request. The version is 1.1.0 in `pyproject.toml`, `src/motorbench/__init__.py`, `uv.lock` and the README.
 - 2026-12-13, PR 34: F96 found and fixed: the audit's GUI-4, SAF-1, DOC-6, COM-3, COM-4 and TST-1, `failure-modes.md`, `sprints.md`, the README, `AGENTS.md` and `.agents/rules/project-state.md` brought up to v1.1.0, the README reorganized, and SAF-1's count held to `failure-modes.md` by a test. Only documents and one documentation test changed; every result is as at v1.1.0.
 - 2026-12-14, PR 35: F97 and F98 fixed. STOP and the phase start share the latch lock. The passive motor remains monitored while the absorber runs (decisions 006 and 017).
+- 2026-12-14, PR 36: F99 and F103 fixed. The cradle is checked during holds and each current step ends before readback.
 
 AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.

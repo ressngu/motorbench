@@ -3,8 +3,8 @@
 The analysis is checked against steps made from known responses; the
 protocol, on a short run of the simulator.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
-reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -353,3 +353,44 @@ def test_execute_widens_probe_read_when_latency_clips_pre_step_window() -> (
     records = test.execute(wrapped, ListSink())
     assert len(records) == 2
     assert calls[1] > calls[0]
+
+
+def test_step_ends_before_slow_sensor_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Audit F103. Read latency must not extend the commanded hold.
+    bench = SimBench()
+    rig = bench.rig()
+    assert rig.current_probe is not None
+    probe = rig.current_probe.read_block
+    torque = rig.torque.read_block
+    send = rig.drive.set_current
+    edges: list[float] = []
+    active = False
+
+    def command(value: float) -> None:
+        nonlocal active
+        if bool(value) != active:
+            edges.append(rig.clock.now_s())
+            active = bool(value)
+        send(value)
+
+    def slow_probe(duration_s: float) -> CurrentSeries:
+        rig.clock.wait(0.01)
+        return probe(duration_s)
+
+    def slow_torque(duration_s: float) -> TorqueSeries:
+        rig.clock.wait(0.01)
+        return torque(duration_s)
+
+    monkeypatch.setattr(rig.drive, "set_current", command)
+    monkeypatch.setattr(rig.current_probe, "read_block", slow_probe)
+    monkeypatch.setattr(rig.torque, "read_block", slow_torque)
+    settings = CurrentStepSettings(top_current_a=5.0, steps=1, trials=2)
+    records = CurrentStepTest(settings).execute(rig, ListSink())
+    for i, record in enumerate(records):
+        end = edges[2 * i + 1]
+        assert end - edges[2 * i] == pytest.approx(settings.hold_s, abs=0.001)
+        assert record.probe.t_s[-1] == pytest.approx(end)
+        assert record.torque.t_s[-1] == pytest.approx(end)
+        assert record.torque.t_s.size == 250

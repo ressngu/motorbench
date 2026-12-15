@@ -2,7 +2,7 @@
 
 The "?" button beside the test in the window opens this guide at the chosen test ([decision 033](../../docs/decisions/033-setup-choice-guide-and-signals.md)). The guide begins with three general pages, which describe the purpose of motorbench, the rig-day workflow and the Signals view. Each setup then follows in the window's order, together with the pages of its tests. Every simulated result below comes from the simulated BotWheel at the default settings and seed 1, and it is compared with the values built into the simulator.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.
 
 ## About motorbench
 
@@ -234,7 +234,7 @@ A fast current probe is clamped on one phase lead. The drive steps its current f
 
 ### Rig setup and signals
 
-The rotor is locked and the probe is clamped on a phase lead. The program sends enable, each current step and disable to the motor's drive, and a tare to the cradle. It reads the probe's samples, the drive's current and the cradle's torque.
+The rotor is locked and the probe is clamped on a phase lead. The program sends enable, each current step and disable to the motor's drive, and a tare to the cradle. The drive reports its current throughout the hold. The program commands zero before reading back the probe and cradle samples for that step.
 
 ### Simulated result
 
