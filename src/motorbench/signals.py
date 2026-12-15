@@ -15,11 +15,13 @@ each device. A traced device passes every call on unchanged and records
 it, and a run's results are identical with and without tracing
 (``tests/unit/test_signals.py``).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and GPT-6 in Codex; reviewed and
+edited by me.
 """
 
 import math
 import threading
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -390,10 +392,17 @@ class TracedDrive(MotorDrive):
         self._log.note_received(self._key, state)
         return state
 
-    def measure_phase(self, current_a: float) -> PhaseMeasurement:
+    def measure_phase(
+        self,
+        current_a: float,
+        *,
+        start_guard: AbstractContextManager[None] | None = None,
+    ) -> PhaseMeasurement:
         """Note the command, then return the measurement, noted."""
         self._log.note_sent(self._key, "measure_phase", current_a)
-        measured = self._inner.measure_phase(current_a)
+        measured = self._inner.measure_phase(
+            current_a, start_guard=start_guard
+        )
         self._log.note_received(self._key, measured)
         return measured
 

@@ -106,6 +106,8 @@ P = 1.5 · i_q² · R(T_w),   R(T) = R_25 · (1 + 0.0039 · (T − 25 °C))
 - With these values the model's two time constants are about 47 s (winding) and 32 min (housing); 15 A takes about 40 s to reach 100 °C. The simulated thermistor reads the winding node, the worst case. (Corrected 2026-11-29 in the thermal-model PR: the first figures, 54 s and 40 min, were single-node estimates, R_wh · C_w and (R_wh + R_ha) · (C_w + C_h).)
 - Forward Euler at the simulator's 1 ms step: the step is more than 40,000 times shorter than the fastest thermal time constant, so the error is negligible.
 
+(Added 2026-12-14: The adapter enters `start_guard` to check the latch and issue the phase measurement start under the same lock as STOP. It releases the lock before waiting for completion, so STOP can still interrupt calibration (audits F77 and F97). While either drive is enabled, both drives' readings must be finite, within the rig's timestamp tolerance and within their temperature, speed and bus limits. A passive motor has no command deadline or commanded-current budget. With both drives off, idle display readings cannot trip the latch (audit F98).)
+
 ## How it is tested, and why
 
 | Test | Why |
@@ -158,4 +160,4 @@ P = 1.5 · i_q² · R(T_w),   R(T) = R_25 · (1 + 0.0039 · (T − 25 °C))
 
 ---
 
-AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude and GPT-6 in Codex; I made the decisions and reviewed the text.

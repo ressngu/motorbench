@@ -3,14 +3,15 @@
 The wrapped drive is a mock that reports injected readings: faults we
 would never create on the real machine (Lecture 17, slides 9-10).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
 import threading
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 
@@ -284,7 +285,7 @@ def test_the_phases_are_measured_with_the_drive_off() -> None:
     safe, drive, _ = setup()
     drive.measure_phase.return_value = MEASURED
     assert safe.measure_phase(2.5) is MEASURED
-    drive.measure_phase.assert_called_once_with(2.5)
+    drive.measure_phase.assert_called_once_with(2.5, start_guard=ANY)
     safe.enable()
     with pytest.raises(RuntimeError, match="disable"):
         safe.measure_phase(2.5)
@@ -304,7 +305,9 @@ def test_a_measuring_current_above_continuous_is_never_used(
 def test_a_winding_too_hot_after_measuring_stops_the_run() -> None:
     safe, drive, clock = setup()
 
-    def warm(current_a: float) -> PhaseMeasurement:
+    def warm(
+        current_a: float, *, start_guard: AbstractContextManager[None]
+    ) -> PhaseMeasurement:
         report(drive, clock, temp_c=BOTWHEEL_LIMITS.max_temp_c + 1.0)
         return MEASURED
 
@@ -320,7 +323,9 @@ def test_readings_go_through_while_the_drive_measures() -> None:
     safe.read_state()
     read: list[DriveState | None] = []
 
-    def measure(current_a: float) -> PhaseMeasurement:
+    def measure(
+        current_a: float, *, start_guard: AbstractContextManager[None]
+    ) -> PhaseMeasurement:
         window = threading.Thread(
             target=lambda: read.append(safe.last_reading)
         )
@@ -529,8 +534,11 @@ def test_stop_during_measure_phase_reissues_disable_and_raises() -> None:
     proceed = threading.Event()
     enable_error: list[Exception] = []
 
-    def slow_measure(current_a: float) -> PhaseMeasurement:
-        entered.set()
+    def slow_measure(
+        current_a: float, *, start_guard: AbstractContextManager[None]
+    ) -> PhaseMeasurement:
+        with start_guard:
+            entered.set()
         proceed.wait(timeout=2.0)
         return MEASURED
 
@@ -560,3 +568,59 @@ def test_stop_during_measure_phase_reissues_disable_and_raises() -> None:
     assert len(outcome) == 1
     assert isinstance(outcome[0], SafetyStopError)
     assert "STOP pressed" in str(outcome[0])
+
+
+def test_stop_before_phase_start_blocks_energizing() -> None:
+    # Audit F97. STOP returns between preflight and the start command.
+    safe, drive, _ = setup()
+    starts: list[float] = []
+
+    def measure(
+        current_a: float,
+        *,
+        start_guard: AbstractContextManager[None] | None = None,
+    ) -> PhaseMeasurement:
+        stop = threading.Thread(target=safe.stop, args=("STOP pressed",))
+        stop.start()
+        stop.join(timeout=2.0)
+        assert not stop.is_alive()
+        with start_guard if start_guard is not None else nullcontext():
+            starts.append(current_a)
+        return MEASURED
+
+    drive.measure_phase.side_effect = measure
+    with pytest.raises(SafetyStopError, match="STOP pressed"):
+        safe.measure_phase(2.5)
+    assert starts == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("t_s", -1.0, "silent"),
+        ("angle_rad", math.nan, "non-finite"),
+        ("speed_rad_s", -1000.0, "speed"),
+        ("vbus_v", 0.0, "bus voltage"),
+    ],
+)
+def test_passive_motor_limits_apply_only_while_absorber_runs(
+    field: str, value: float, reason: str
+) -> None:
+    # Audit F98. The same reading is harmless at idle.
+    _, raw, clock = setup()
+    latch = SafetyLatch()
+    absorber = SafeDrive(
+        raw, clock, BOTWHEEL_LIMITS, latch=latch, name="absorber"
+    )
+    drive = Mock(spec=MotorDrive)
+    motor = SafeDrive(
+        drive, clock, BOTWHEEL_LIMITS, latch=latch, reading_timeout_s=0.2
+    )
+    state = DriveState(t_s=0.0, **NORMAL)
+    drive.read_state.return_value = replace(state, **{field: value})
+    motor.read_state()
+    absorber.enable()
+    with pytest.raises(SafetyStopError, match=reason):
+        motor.read_state()
+    raw.disable.assert_called_once()
+    assert absorber.stop_reason == motor.stop_reason

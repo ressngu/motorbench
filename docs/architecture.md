@@ -29,7 +29,7 @@ classDiagram
         +set_velocity(speed_rad_s)*
         +set_position(angle_rad)*
         +read_state()* DriveState
-        +measure_phase(current_a)* PhaseMeasurement
+        +measure_phase(current_a, start_guard)* PhaseMeasurement
     }
     class TorqueSensor {
         <<abstract>>
@@ -560,4 +560,4 @@ No shared module imports a test's module, except `controller.py`, which lists th
 
 ---
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

@@ -9,7 +9,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [003](003-tooling.md) | Development tooling | 2026-11-26 | 1 |
 | [004](004-gui.md) | Graphical user interface | 2026-11-27 | 10 |
 | [005](005-events-and-run-folders.md) | Progress events and run folders | 2026-11-27 | 7 |
-| [006](006-safety-layer.md) | Safety layer and simulated motor temperature | 2026-11-29 | 5 |
+| [006](006-safety-layer.md) | Safety layer and simulated motor temperature | 2026-11-29 | 6 |
 | [007](007-driven-configuration.md) | Driven configuration and back-EMF measurement | 2026-11-30 | 4 |
 | [008](008-cogging-measurement.md) | Cogging measurement | 2026-12-01 | 3 |
 | [009](009-datasheet.md) | Datasheet summary | 2026-12-01 | 8 |
@@ -20,7 +20,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [014](014-loaded-tests.md) | Loaded configuration and load tests | 2026-12-04 | 5 |
 | [015](015-disturbance-and-load-robustness.md) | Disturbance rejection and load robustness | 2026-12-04 | 4 |
 | [016](016-rig-dependent-tests.md) | Rig-dependent tests: the electrical model and the plan | 2026-12-04 | 8 |
-| [017](017-phase-resistance-and-inductance.md) | Phase resistance and inductance | 2026-12-04 | 4 |
+| [017](017-phase-resistance-and-inductance.md) | Phase resistance and inductance | 2026-12-04 | 5 |
 | [018](018-operator-steps-and-cradle-calibration.md) | Operator steps and cradle calibration | 2026-12-04 | 4 |
 | [019](019-applying-the-cradle-calibration.md) | Applying the cradle calibration | 2026-12-04 | 3 |
 | [020](020-efficiency-map-and-envelope.md) | Efficiency map and envelope | 2026-12-04 | 5 |
@@ -39,4 +39,4 @@ Each record gives a design decision: its context, the options weighed with the e
 | [033](033-setup-choice-guide-and-signals.md) | The setup choice, the guide and the Signals view | 2026-12-10 | 2 |
 | [034](034-guide-format-and-signals-diagram.md) | The guide's form and the Signals diagram | 2026-12-10 | 2 |
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

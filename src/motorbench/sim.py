@@ -27,13 +27,14 @@ Model:
       voltage sensors and the shaft encoder sample once per step (1 kHz
       by default) into fixed-length buffers, like the hub and the AD3.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
 import time
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass
 from typing import Literal
 
@@ -849,7 +850,12 @@ class SimMotorDrive(MotorDrive):
         self.iq_a += self._alpha * (target_a - self.iq_a)
         self.id_a += self._alpha * (d_target_a - self.id_a)
 
-    def measure_phase(self, current_a: float) -> PhaseMeasurement:
+    def measure_phase(
+        self,
+        current_a: float,
+        *,
+        start_guard: AbstractContextManager[None] | None = None,
+    ) -> PhaseMeasurement:
         """Measure the phases, as ODrive's motor calibration does.
 
         For MEASURE_S the drive holds the current on the d axis, which
@@ -864,8 +870,9 @@ class SimMotorDrive(MotorDrive):
             raise RuntimeError("disable the drive before measuring")
         if self._wait is None:
             raise RuntimeError("the drive has no clock to measure with")
-        self._mode = "measuring"
-        self._id_cmd_a = current_a
+        with start_guard if start_guard is not None else nullcontext():
+            self._mode = "measuring"
+            self._id_cmd_a = current_a
         try:
             self._wait(self.MEASURE_S)
         finally:
