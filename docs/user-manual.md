@@ -18,6 +18,8 @@ uv sync
 uv run motorbench
 ```
 
+The window opens on "1. Check and calibrate", with "Rig check, locked" selected. The form shows the range allowed by the setting, motor and rig. A tooltip explains each narrower limit. Start checks the settings again.
+
 The left side of the window follows the order of the work from top to bottom: choose a test, set it up and run it. The right side shows what the test is doing.
 
 ```text
@@ -36,7 +38,7 @@ The left side of the window follows the order of the work from top to bottom: ch
 | [Start]                           |  |                                    |
 | [Continue]                        |  |                                    |
 | [#######   STOP (Esc)   #######]  |  |                                    |
-| [Open results folder]             |  |                                    |
+| [Open last run]                   |  |                                    |
 | [Make datasheet]                  |  |                                    |
 +-----------------------------------+  +------------------------------------+
 Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
@@ -59,7 +61,8 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 3. Choose the simulation speed. 1x runs in real time, like the rig will. 10x and "As fast as possible" give the same results sooner, because the simulator's clock only counts steps.
 4. Press Start. The settings are locked until the test ends.
 5. Watch the readings, the plots and the progress bar. When the test ends, the status bar shows the result, such as `Kt = 0.95109 ± 0.00080 N·m/A (95%), R² = 1.00000; over 3 rotor angles, ripple 2.021 ± 0.084% of Kt` from the simulator. Results are rounded as on the datasheet: the interval to two significant digits and the value to match. `± < 0.000005` means the trials agreed to better than the last digit shown, which happens only on the simulator.
-6. Press "Open results folder" to see everything the run saved.
+   After a run ends or stops, the heading changes to "Last readings". A new run shows dashes until the first reading. Selecting another test clears the result, messages and progress and resets the plot scales. Frequency plots start at the selected limits and label 1, 2 and 5 in each decade.
+6. Press "Open last run" to see everything the run saved.
 
 Some tests need a change at the rig, such as hanging masses for the cradle calibration or shorting the motor's phases for the drag test. The test then waits: the status bar states the change, and Continue lights up. Make the change, then press Continue. STOP works while the test waits. On the simulated bench, the simulator makes the change when Continue is pressed.
 
@@ -89,6 +92,8 @@ A missing reading also stops the test. Decision 006 gives the evidence for each 
 ## The guide
 
 "?" beside the Test drop-down opens the guide beside the window, at the chosen test (decisions 033 and 034). Its list on the left holds three general pages, About motorbench, Rig-day workflow and Signals view, followed by each setup with its tests under it. Each test's page has the same parts: Purpose, which states what the test reveals about the motor; Procedure; Rig setup and signals, which lists what the test sends and reads on the rig; Simulated result, with the run's plot from the simulated BotWheel; and References. Constants appear with their subscripts, such as K<sub>t</sub>. Each source and decision is a link that opens in the web browser, at its DOI or on GitHub. The pages are [`src/motorbench/guide.md`](../src/motorbench/guide.md), which GitHub shows as well, and `scripts/guide_figures.py` copies the figures from a set of runs.
+
+The guide and Signals open beside the main window or in a narrower space on the right, leaving Start, Continue and STOP visible. Esc remains available to stop the run.
 
 ## The Signals view
 

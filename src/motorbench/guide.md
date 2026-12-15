@@ -22,6 +22,8 @@ The simulated results show that the software measures correctly, since every res
 
 The window lists the setups in the order in which a new rig is commissioned ([decision 026](../../docs/decisions/026-test-groups-in-the-window.md)), and [the hardware phase](../../docs/hardware-phase.md) describes each step in full. Working from the top changes the rig as little as possible, and every test that depends on the cradle's calibration follows the calibration.
 
+The window opens on "1. Check and calibrate", with "Rig check, locked" selected. The form shows the range allowed by the setting, motor and rig. A tooltip explains each narrower limit. Start checks the settings again. The guide and Signals leave the run controls visible. After a run, "Last readings" identifies the final values and "Open last run" opens the saved folder.
+
 ### Before the rig day
 
 Write the device adapters, the rig file and, for a motor other than the BotWheel, its motor file. On the rig's computer, measure the loop timing with `scripts/measure_timing.py`, align the devices' clocks and time the STOP button.
