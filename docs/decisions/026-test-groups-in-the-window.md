@@ -48,4 +48,6 @@ A drop-down in build order showed none of this, so the operator had to work out 
 - Qt forum. How to disable few lines in the QComboBox or change their color? (a disabled `QStandardItem`; give the box a model of its own). https://forum.qt.io/post/207911
 - Qt bug tracker. QTBUG-56064: `QStandardItem::setEnabled()` has no effect on QComboBox items when `SH_ComboBox_UseNativePopup` is applied. https://bugreports-test.qt.io/browse/QTBUG-56064
 
-AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
+(Added 2026-12-14: The window opens on the locked rig check in commissioning order. The datasheet order is unchanged (audit F109).)
+
+AI usage: options researched and text drafted with Claude and GPT-6 in Codex; I made the decisions and reviewed the text.

@@ -6,8 +6,8 @@ window empties with ``poll()`` every 50 ms, so the window never blocks
 (Lecture 19, slides 22-23). Nothing here imports Qt, so all of it can
 be tested without a display (Lecture 19, slide 16).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -24,6 +24,7 @@ from motorbench.cogging import CoggingTest
 from motorbench.cradle_resonance import CradleResonanceTest
 from motorbench.current_step import CurrentStepTest
 from motorbench.disturbance import DisturbanceTest
+from motorbench.driven import MAX_LOAD_NM, rpm
 from motorbench.efficiency_map import EfficiencyMapTest
 from motorbench.events import Event, EventSink
 from motorbench.inertia_friction import InertiaFrictionTest
@@ -40,15 +41,20 @@ from motorbench.loop_response import (
     PositionLoopTest,
     SpeedLoopTest,
 )
-from motorbench.motors import MotorFile
+from motorbench.motors import MotorFile, MotorValues
+from motorbench.params import ParamField, floor_decimals
 from motorbench.phase import PhaseTest
-from motorbench.procedure import Rig, TestProcedure
+from motorbench.procedure import COUPLED, Rig, TestProcedure
 from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
 from motorbench.rigs import RigFile
 from motorbench.rounding import with_unit
 from motorbench.run_folder import Run
 from motorbench.safety import SafetyLimits
-from motorbench.shorted_drag import ShortedDragTest
+from motorbench.shorted_drag import (
+    ABSORBER_SPEED_MARGIN,
+    ShortedDragTest,
+    shorted_drag_speed_cap,
+)
 from motorbench.signals import SignalLog
 from motorbench.thermal import ThermalTest
 from motorbench.torque_constant import TorqueConstantTest
@@ -140,7 +146,7 @@ The window shows it under the setup's name (decision 033), and the
 user manual's table of the tests says the same.
 """
 
-DEFAULT_TEST: type[TestProcedure[Any, Any]] = TorqueConstantTest
+DEFAULT_TEST: type[TestProcedure[Any, Any]] = LockedRigCheck
 """The test the window opens on."""
 
 
@@ -351,6 +357,84 @@ class RunController:
     def running(self) -> bool:
         """Whether a test is running."""
         return self._thread is not None and self._thread.is_alive()
+
+    def effective_range(
+        self,
+        test: type[TestProcedure[Any, Any]],
+        row: ParamField,
+        motor: MotorValues,
+    ) -> tuple[ParamField, str]:
+        """Apply static equipment limits to the setting (F108)."""
+        limits = self._limits
+        rig = self._rig_file
+        absorber = self._absorber_limits or (
+            rig.absorber_limits if rig else None
+        )
+        p = row.param
+        candidates = [(p.high, "")]
+        if row.name in ("load_nm", "amplitude_nm"):
+            load = rig.absorber_max_load_nm if rig else None
+            candidates.append(
+                (
+                    load or MAX_LOAD_NM,
+                    "The absorber's continuous torque limits the load.",
+                )
+            )
+        if row.name in ("current_a", "continuous_current_a"):
+            candidates.append(
+                (
+                    min(
+                        limits.continuous_current_a, motor.continuous_current_a
+                    ),
+                    "The motor's continuous current limits this setting.",
+                )
+            )
+        if row.name in ("top_current_a", "current_step_a", "rms_current_a"):
+            candidates.append(
+                (
+                    min(limits.peak_current_a, motor.peak_current_a),
+                    "The motor's peak current limits this setting.",
+                )
+            )
+        if row.name in ("ceiling_c", "rated_c"):
+            candidates.append(
+                (
+                    min(limits.max_temp_c, motor.max_temp_c),
+                    "The motor's temperature limit applies.",
+                )
+            )
+        if p.unit == "rpm":
+            candidates.append(
+                (
+                    limits.max_speed_rad_s / rpm(1),
+                    "The motor's speed limit applies.",
+                )
+            )
+            if absorber and test.configuration in COUPLED:
+                factor = (
+                    ABSORBER_SPEED_MARGIN if test is ShortedDragTest else 1.0
+                )
+                candidates.append(
+                    (
+                        absorber.max_speed_rad_s / rpm(1) / factor,
+                        "The absorber's speed limit applies.",
+                    )
+                )
+            if test is ShortedDragTest:
+                cap = shorted_drag_speed_cap(
+                    motor, limits.continuous_current_a
+                )
+                candidates.append(
+                    (
+                        min(50.0, cap / rpm(1)),
+                        "Cold shorted current and overshoot limit speed.",
+                    )
+                )
+        high, reason = min(candidates, key=lambda pair: pair[0])
+        high = floor_decimals(high, 0 if row.whole else p.decimals)
+        if high < p.low:
+            raise ValueError(f"{p.label} has no permitted range. {reason}")
+        return replace(row, param=replace(p, high=high)), reason
 
     def start(self, procedure: TestProcedure[Any, Any], bench: Bench) -> None:
         """Start a test in a worker thread and return at once.

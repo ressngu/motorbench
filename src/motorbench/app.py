@@ -17,8 +17,8 @@ sent and sent back. Both open beside the window, so STOP stays in reach.
 
 Run it with ``uv run motorbench``.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import argparse
@@ -32,7 +32,7 @@ from typing import Any
 import numpy as np
 import pyqtgraph as pg
 from numpy.typing import NDArray
-from PySide6.QtCore import QByteArray, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
@@ -299,6 +299,23 @@ class TracePoints:
         self._t_s, self._values = t_s, values
 
 
+class TrialAxis(pg.AxisItem):  # type: ignore[misc]
+    """Label only 1, 2 and 5 in each frequency decade (audit F107)."""
+
+    def tickStrings(  # noqa: N802
+        self, values: list[float], scale: float, spacing: float
+    ) -> list[str]:
+        """Keep the ordinary labels on linear plots."""
+        if not self.logMode:
+            return list(super().tickStrings(values, scale, spacing))
+        labels = []
+        for exponent in values:
+            mantissa = 10 ** (exponent % 1)
+            visible = any(math.isclose(mantissa, n) for n in (1, 2, 5, 10))
+            labels.append(f"{10.0**exponent:g}" if visible else "")
+        return labels
+
+
 class MainWindow(QMainWindow):
     """The motorbench window.
 
@@ -423,7 +440,7 @@ class MainWindow(QMainWindow):
         self.stop_shortcut = QShortcut(QKeySequence("Esc"), self)
         self.stop_shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
         self.stop_shortcut.activated.connect(self._stop)
-        self.folder_button = QPushButton("Open results folder")
+        self.folder_button = QPushButton("Open last run")
         self.folder_button.setEnabled(False)
         self.folder_button.clicked.connect(self._open_folder)
         self.datasheet_button = QPushButton("Make datasheet")
@@ -443,8 +460,8 @@ class MainWindow(QMainWindow):
         run_group.setLayout(run_form)
 
         # Right: live readings, then the plots.
-        readings = QGroupBox("Live readings")
-        tiles = QGridLayout(readings)
+        self.readings = QGroupBox("Live readings")
+        tiles = QGridLayout(self.readings)
         self.readout_values: dict[str, QLabel] = {}
         self.readout_names: dict[str, QLabel] = {}
         for column, name in enumerate(READOUT_NAMES):
@@ -467,7 +484,9 @@ class MainWindow(QMainWindow):
         surface = self.palette().color(QPalette.ColorRole.Base)
         ink = self.palette().color(QPalette.ColorRole.Text)
         pg.setConfigOptions(antialias=True, background=surface, foreground=ink)
-        self.live_plot = pg.PlotWidget()
+        self.live_plot = pg.PlotWidget(
+            axisItems={"bottom": TrialAxis("bottom")}
+        )
         self.live_plot.showGrid(x=True, y=True, alpha=0.15)
         # A ring in the background colour keeps overlapping points
         # apart.
@@ -511,7 +530,7 @@ class MainWindow(QMainWindow):
         central = QWidget()
         self.grid = QGridLayout(central)
         rows = (
-            (titled("Test", choose_widget, self.method_label), readings),
+            (titled("Test", choose_widget, self.method_label), self.readings),
             (settings_group, self.trial_group),
             (run_group, self.trace_group),
         )
@@ -584,19 +603,44 @@ class MainWindow(QMainWindow):
         _, tests = TEST_GROUPS[self.setup_box.currentIndex()]
         return tests[self.test_box.currentIndex()]
 
+    def _show_beside(self, dialog: QDialog) -> None:
+        """Keep the Run column clear of dialogs (F106)."""
+        screen = self.screen().availableGeometry()
+        frame = self.frameGeometry()
+        gap = 12
+        right = frame.right() + gap
+        left = frame.left() - gap - dialog.width()
+        if right + dialog.width() <= screen.right():
+            x = right
+        elif left >= screen.left():
+            x = left
+        else:
+            controls = self.stop_button.parentWidget()
+            assert controls is not None
+            edge = controls.mapToGlobal(QPoint(controls.width(), 0)).x()
+            x = max(edge + gap, screen.left())
+        dialog.resize(
+            min(dialog.width(), screen.right() - x - gap),
+            min(dialog.height(), screen.height() - 60),
+        )
+        y = max(
+            screen.top(),
+            min(frame.top(), screen.bottom() - dialog.height() - 50),
+        )
+        dialog.move(x, y)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
     def show_guide(self) -> None:
         """Open the guide beside the window, at the chosen test."""
         self.guide_window.show_page(self.chosen_test().title)
-        self.guide_window.show()
-        self.guide_window.raise_()
-        self.guide_window.activateWindow()
+        self._show_beside(self.guide_window)
 
     def show_signals(self) -> None:
         """Open the Signals view beside the window."""
         self.signals_window.show_log(self.controller.signals)
-        self.signals_window.show()
-        self.signals_window.raise_()
-        self.signals_window.activateWindow()
+        self._show_beside(self.signals_window)
 
     def _offer_tests(self, group: int) -> None:
         """Fill the test drop-down with one setup's tests."""
@@ -621,18 +665,33 @@ class MainWindow(QMainWindow):
     def _show_test(self) -> None:
         """Rebuild the form and the plots for the chosen test."""
         test_type = self.chosen_test()
+        self.progress.reset()
+        self.progress.resetFormat()
+        self._show_status("")
         self.method_label.setText(test_type.method)
         try:
-            rows = test_type.params(self.motor_values(test_type))
+            motor = self.motor_values(test_type)
+            rows = test_type.params(motor)
         except ValueError as error:
             self._show_status(str(error), error=True)
             rows = test_type.params()
         while self.form.rowCount():
             self.form.removeRow(0)  # deletes its widgets (slide 27)
         self.param_boxes = {}
+        self._range_error = False
         for row in rows:
+            try:
+                row, reason = self.controller.effective_range(
+                    test_type, row, motor
+                )
+            except ValueError as error:
+                self._show_status(str(error), error=True)
+                reason = str(error)
+                self._range_error = True
             box = make_box(row)
+            box.setToolTip(reason)
             label = QLabel(row_label(row))
+            label.setToolTip(reason)
             label.setWordWrap(True)  # a long label takes two lines
             self.form.addRow(label, box)
             self.param_boxes[row.name] = box
@@ -644,12 +703,31 @@ class MainWindow(QMainWindow):
         self.no_trials.setVisible(plot is None)
         self.live_plot.setLabel("bottom", plot.x_label if plot else "")
         self.live_plot.setLabel("left", plot.y_label if plot else "")
+        self._clear_plots()
         self.live_plot.setLogMode(x=bool(plot and plot.x_log), y=False)
+        if plot and plot.x_log:
+            for key in ("low_hz", "high_hz"):
+                self.param_boxes[key].valueChanged.connect(self._reset_ranges)
         reading = reading_for(test_type.trace)
         self._trace_reading = reading
         self.trace_group.setTitle(reading.title)
         self.trace_plot.setLabel("left", f"{reading.name} ({reading.unit})")
-        self._clear_plots()
+        self._reset_ranges()
+        self._update_controls()
+
+    def _reset_ranges(self) -> None:
+        """Discard the previous quantity's ranges before drawing."""
+        for widget in (self.trace_plot, self.live_plot):
+            widget.setRange(xRange=(0, 1), yRange=(0, 1), padding=0)
+            widget.enableAutoRange()
+        plot = self.chosen_test().live_plot
+        if plot and plot.x_log:
+            low = self.param_boxes["low_hz"].value()
+            high = self.param_boxes["high_hz"].value()
+            if 0 < low < high:
+                self.live_plot.setXRange(
+                    math.log10(low), math.log10(high), padding=0
+                )
 
     def motor_values(
         self, test_type: type[TestProcedure[Any, Any]]
@@ -702,7 +780,13 @@ class MainWindow(QMainWindow):
             self._show_status(str(error), error=True)
             return
         self._active_run = True
+        self.readings.setTitle("Live readings")
+        for value in self.readout_values.values():
+            value.setText(NO_READING)
+        angle = reading_for(ANGLE_FIELD).name
+        self.readout_names[angle].setText(angle)
         self._clear_plots()
+        self._reset_ranges()
         self._folder = None
         self._asking = False
         self.progress.reset()
@@ -766,11 +850,13 @@ class MainWindow(QMainWindow):
                     case Finished(headline, folder, passed):
                         self._asking = False
                         self._active_run = False
+                        self.readings.setTitle("Last readings")
                         self._show_status(headline, error=not passed)
                         self._folder = folder
                     case Stopped(reason, folder):
                         self._asking = False
                         self._active_run = False
+                        self.readings.setTitle("Last readings")
                         self._show_status(f"Stopped: {reason}", error=True)
                         self._folder = folder
             previewed = self._show_reading()
@@ -836,7 +922,7 @@ class MainWindow(QMainWindow):
     def _update_controls(self) -> None:
         """Allow changes only while no test is running or draining."""
         idle = not (self._active_run or self.controller.running)
-        self.start_button.setEnabled(idle)
+        self.start_button.setEnabled(idle and not self._range_error)
         self.continue_button.setEnabled(self._asking and not idle)
         self.setup_box.setEnabled(idle)
         self.test_box.setEnabled(idle)
@@ -969,7 +1055,10 @@ class SignalsWindow(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(caption)
         layout.addWidget(self.bench)
-        layout.addWidget(self.diagram)
+        scroll = QScrollArea()
+        scroll.setWidget(self.diagram)
+        self.resize(self.diagram.width() + 50, self.diagram.height() + 130)
+        layout.addWidget(scroll)
         self.show_log(None)
 
     def show_log(

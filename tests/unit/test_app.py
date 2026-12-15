@@ -4,8 +4,8 @@ The controller's own tests cover running and stopping; these check
 that the window is wired to it. Each opens the real window on the
 simulated bench.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import csv
@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, Qt, QUrl
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QGroupBox
+from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QGroupBox, QLabel
 from pytestqt.qtbot import QtBot
 
 from motorbench import app
@@ -54,7 +54,7 @@ from motorbench.datasheet import DATASHEET_NAME
 from motorbench.guide import GENERAL_PAGES
 from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.interfaces import DriveState
-from motorbench.loop_response import SpeedLoopTest
+from motorbench.loop_response import LoadedSpeedLoopTest, SpeedLoopTest
 from motorbench.motors import BOTWHEEL, BOTWHEEL_FILE
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration
@@ -219,6 +219,7 @@ def test_open_folder_shows_the_last_run(
         app, "QDesktopServices", SimpleNamespace(openUrl=opened.append)
     )
     window.speed_box.setCurrentIndex(FASTEST)
+    window.select_test(TorqueConstantTest)
     window.param_boxes["trials"].setValue(1)
     window.param_boxes["lock_angles"].setValue(1)
     window.start_button.click()
@@ -235,6 +236,7 @@ def test_open_folder_shows_the_last_run(
 
 def test_form_is_built_from_the_tests_parameters(window: MainWindow) -> None:
     # Lecture 19, slide 17: the GUI adapts to what the model declares.
+    window.select_test(TorqueConstantTest)
     for row in TorqueConstantTest.params():
         box = window.param_boxes[row.name]
         assert box.minimum() == row.param.low
@@ -252,13 +254,16 @@ def test_every_form_shows_its_defaults_unrounded(window: MainWindow) -> None:
             box = window.param_boxes[row.name]
             assert box.value() == row.value, (test_type.name, row.name)
             assert box.minimum() == row.param.low, (test_type.name, row.name)
-            assert box.maximum() == row.param.high, (test_type.name, row.name)
+            assert box.maximum() <= row.param.high, (test_type.name, row.name)
+            if box.maximum() < row.param.high:
+                assert box.toolTip()
 
 
 def test_start_runs_a_test_and_shows_its_result(
     qtbot: QtBot, window: MainWindow
 ) -> None:
     window.speed_box.setCurrentIndex(FASTEST)
+    window.select_test(TorqueConstantTest)
     window.param_boxes["trials"].setValue(1)
     window.param_boxes["lock_angles"].setValue(1)
     assert window.readout_values["Current"].text() == NO_READING
@@ -279,6 +284,7 @@ def test_the_time_plot_is_the_runs_record(
     # At any simulation speed, the plot has every reading the run saved,
     # not only those the window happened to poll (decision 004).
     window.speed_box.setCurrentIndex(FASTEST)
+    window.select_test(TorqueConstantTest)
     window.param_boxes["trials"].setValue(1)
     window.param_boxes["lock_angles"].setValue(1)
     window.start_button.click()
@@ -344,8 +350,10 @@ def test_each_test_is_offered_under_its_setup(window: MainWindow) -> None:
         assert window.method_label.text() == tests[0].method
 
 
-def test_the_window_opens_on_the_torque_constant(window: MainWindow) -> None:
-    assert window.chosen_test() is DEFAULT_TEST is TorqueConstantTest
+def test_the_window_opens_on_the_locked_check(window: MainWindow) -> None:
+    # Audit F109. Start in commissioning order.
+    assert window.chosen_test() is DEFAULT_TEST is LockedRigCheck
+    assert window.setup_box.currentText() == "1. Check and calibrate"
     window.select_test(BackEmfTest)
     assert window.chosen_test() is BackEmfTest
     assert window.setup_box.currentIndex() == 3  # absorber turning it
@@ -552,6 +560,7 @@ def test_the_kt_test_asks_for_each_new_lock_angle(
     # Decision 027: between angles the status bar says where to turn
     # the rotor, and the Angle reading shows where it locked.
     window.speed_box.setCurrentIndex(FASTEST)
+    window.select_test(TorqueConstantTest)
     window.param_boxes["trials"].setValue(1)
     short = {"settle_s": 0.0, "record_s": 0.5, "drop_s": 0.0}
     for name, value in short.items():
@@ -611,6 +620,7 @@ def test_make_datasheet_writes_it_and_opens_it(
     assert "no completed runs" in window.status.text()
     assert opened == []
     window.speed_box.setCurrentIndex(FASTEST)
+    window.select_test(TorqueConstantTest)
     window.param_boxes["trials"].setValue(1)
     window.param_boxes["lock_angles"].setValue(1)
     window.start_button.click()
@@ -773,6 +783,7 @@ def test_out_of_range_motor_values_fall_back_without_blanking_form(
         huge_poles,
         rig_info=SimBench().describe(),
     )
+    win.select_test(TorqueConstantTest)
     qtbot.addWidget(win)
     assert win.form.rowCount() > 0
     assert win.status.styleSheet() == ERROR_STYLE
@@ -944,3 +955,82 @@ def test_error_text_keeps_its_contrast_on_light_and_dark_windows(
     colour = style.removeprefix("color: ").removesuffix(";")
     assert contrast(colour, window) >= MIN_CONTRAST
     assert colour == (RED if window in ("#ffffff", "#f0f0f0") else LIGHT_RED)
+
+
+def test_last_readings_and_reset_on_selection(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    # Audit F105. Keep the last folder and distinguish idle readings.
+    window.select_test(LockedRigCheck)
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.start_button.click()
+    qtbot.waitUntil(lambda: window.start_button.isEnabled(), timeout=15000)
+    assert box_at(window, 0, 1).title() == "Last readings"
+    assert window.folder_button.text() == "Open last run"
+    window.select_test(PhaseTest)
+    assert window.status.text() == ""
+    assert window.progress.value() < window.progress.minimum()
+    assert window.folder_button.isEnabled()
+    window.speed_box.setCurrentIndex(REAL_TIME)
+    window.start_button.click()
+    assert box_at(window, 0, 1).title() == "Live readings"
+    assert all(v.text() == NO_READING for v in window.readout_values.values())
+    window.stop_button.click()
+
+
+def test_dialogs_clear_the_run_controls(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    # Audit F106. Exercise the smaller placement on a full-width window.
+    window.showMaximized()
+    qtbot.wait(100)
+    for button, dialog in (
+        (window.guide_button, window.guide_window),
+        (window.signals_button, window.signals_window),
+    ):
+        dialog.move(window.start_button.mapToGlobal(QPoint(0, 0)))
+        button.click()
+        qtbot.wait(100)
+        for control in (
+            window.start_button,
+            window.continue_button,
+            window.stop_button,
+        ):
+            rect = control.rect()
+            rect.moveTopLeft(control.mapToGlobal(QPoint(0, 0)))
+            assert not dialog.frameGeometry().intersects(rect)
+        dialog.close()
+
+
+def test_frequency_plot_restarts_with_the_band(window: MainWindow) -> None:
+    # Audit F107. A linear range must not become exponents.
+    window.select_test(TorqueConstantTest)
+    window.live_plot.setXRange(-220, 170, padding=0)
+    window.select_test(SpeedLoopTest)
+    bounds = window.live_plot.viewRange()[0]
+    assert bounds == pytest.approx(
+        [
+            math.log10(window.param_boxes[key].value())
+            for key in ("low_hz", "high_hz")
+        ]
+    )
+    axis = window.live_plot.getAxis("bottom")
+    labels = axis.tickStrings([math.log10(v) for v in range(1, 11)], 1, 0.1)
+    assert [i + 1 for i, label in enumerate(labels) if label] == [1, 2, 5, 10]
+    window.select_test(TorqueConstantTest)
+    assert window.live_plot.viewRange()[0] == pytest.approx([0, 1])
+
+
+def test_form_applies_motor_and_absorber_limits(window: MainWindow) -> None:
+    # Audit F108. Both the box and its label must show the active bound.
+    for test, field, cap, reason in (
+        (PhaseTest, "current_a", 5.0, "continuous"),
+        (LoadedSpeedLoopTest, "load_nm", 2.39, "absorber"),
+    ):
+        window.select_test(test)
+        box = window.param_boxes[field]
+        assert box.maximum() == cap
+        assert reason in box.toolTip().lower()
+        label = window.form.labelForField(box)
+        assert isinstance(label, QLabel)
+        assert f"to {cap:g}" in label.text()

@@ -101,4 +101,6 @@ Every test so far runs on its own. This one needs a person to hang the masses an
 
 ---
 
-AI usage: options researched and text drafted with Claude and Gemini 4 Neon in Antigravity; I made the decisions and reviewed the text.
+(Added 2026-12-14: The window opens on the locked rig check in commissioning order. The datasheet order is unchanged (audit F109).)
+
+AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.

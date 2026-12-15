@@ -147,6 +147,11 @@ The run folders and datasheet of this baseline are the reference for every later
 | F101 | UNC, RES | S3 | P2 | Fixed (PR 37) | The ripple interval omitted the denominator. Both slope and angle terms use the ratio derivative. The ripple interval test checks unequal uncertainties by finite differences. |
 | F102 | RES, TST | S3 | P2 | Fixed (PR 37) | The gain margin was lost without an earlier unity crossing. The searches now run independently, and of several −180° crossings the gain margin is read at the one whose gain is nearest unity, so noise near T = 1 cannot set it. The tests cover gains 0.5 and 10 and a noisy Type-2 speed loop. |
 | F104 | DES, SIM | S3 | P2 | Fixed (PR 37) | A trial could exceed the cradle buffer after enabling. The rig check now compares all three durations with sensor history. The trial length test checks either side of 60 s and equality. |
+| F105 | GUI | S3 | P1 | Fixed (PR 38) | Old readings and results appeared current. The last-readings test checks the idle heading, the last run link, the cleared status and progress on selection and blank readings on restart. |
+| F106 | GUI, SAF | S3 | P1 | Fixed (PR 38) | The guide and Signals could cover STOP. Both open beside the window or shrink on the right. The dialog test checks their frames against Start, Continue and STOP. |
+| F107 | GUI | S4 | P2 | Fixed (PR 38) | A linear range carried into a logarithmic plot. The frequency plot test checks both changes of scale, the initial frequency band and labels at 1, 2 and 5 per decade. |
+| F108 | GUI, MOT | S3 | P1 | Fixed (PR 38) | The form offered settings above equipment limits. The form test checks the boxes, labels and reasons for the 5 A phase and 2.39 N·m load limits. Start still checks the settings. |
+| F109 | GUI | S4 | P2 | Fixed (PR 38) | The window opened on the torque constant. The opening selection test checks the first setup and its locked rig check. |
 
 ## Results by item
 
@@ -241,7 +246,7 @@ A unit test now starts each of the 18 tests on a bench in its own setup, presses
 
 ### GUI-1: choosing a test
 
-The tests are grouped by setup, in rig-day order (decision 026, F9); since PR 17 the setup is chosen first, then the test (decision 033, F37). Unit tests hold the rules: every test is grouped once, each group after the first is one setup, the rig checks come first, and the calibration comes before the tests that use it. The window still opens on the torque constant.
+The tests are grouped by setup, in rig-day order (decision 026, F9); since PR 17 the setup is chosen first, then the test (decision 033, F37). Unit tests hold the rules: every test is grouped once, each group after the first is one setup, the rig checks come first, and the calibration comes before the tests that use it. Since PR 38 the window opens on the locked rig check (F109).
 
 ### DOC-1: the decisions index
 
@@ -397,13 +402,13 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 | Level | Test functions | What they check |
 | --- | --- | --- |
 | Unit | 641 in 35 files | Each module alone, with test doubles |
-| Window | 40 in `test_app.py` | The window, on real Qt in CI |
+| Window | 44 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 18 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table, audit scope, `COM-2` `D1`, user-manual cradle, supply, CSV, and reference scope, the decision records' and documents' register, the manual's example headline, and the references and failure-mode counts |
 | Architecture | 8 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
 | Scripts | 7 in `test_scripts.py` | The scripts run as documented, in commissioning order, with their files' provenance |
 | Software in the loop | 72 in 19 files | Each test's analysis on the simulator against the model, and both rig checks through a run folder |
 
-Counted on 2026-12-14, after PR 37: 787 test functions; with parameters, pytest collects 1125 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-14, after PR 38: 791 test functions; with parameters, pytest collects 1129 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI at v1.0.0 was 98.68% (6,413 statements, 1,114 branches), with no module under 95% (audit F95). At v0.18.0 it was 98% overall (5,038 statements, 750 branches), and three modules were under 95%:
 
@@ -599,5 +604,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-14, PR 35: F97 and F98 fixed. STOP and the phase start share the latch lock. The passive motor remains monitored while the absorber runs (decisions 006 and 017).
 - 2026-12-14, PR 36: F99 and F103 fixed. The cradle is checked during holds and each current step ends before readback.
 - 2026-12-14, PR 37: F100, F101, F102 and F104 fixed. Corrected the shorted speed bound, ripple interval, crossover search and trial history check.
+- 2026-12-14, PR 38: F105 to F109 fixed. Distinguished last readings, kept STOP visible, reset plot ranges, applied equipment limits to the form and opened on the locked rig check.
 
 AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.
