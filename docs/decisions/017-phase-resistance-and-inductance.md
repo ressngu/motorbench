@@ -49,6 +49,8 @@ The ODrive measures both itself in its motor calibration: it raises a DC voltage
 - **Km on the datasheet.** Km = Kt / √(1.5 R₂₅), in N·m/√W, with Kt from the torque-constant test. It is the torque over the square root of the copper loss, 1.5 i² R (decision 006), so it does not depend on the current convention. Its interval adds Kt's and half of R's relative intervals in quadrature (GUM, Sec. 5.1.6). (Added 2026-12-04: decision 021 measures Km a second way, from the drag with the phases shorted, and the datasheet compares the two by E_n.)
 - **Window.** The live plot shows each trial's resistance at 25 °C; the time plot, the motor's temperature.
 
+(Added 2026-12-14: The F77 fix left a gap between checking the latch and energizing the motor. `MotorDrive.measure_phase` now accepts a keyword-only `start_guard` context manager. After configuring the current, the ODrive adapter enters the guard before taking the bus lock and sends `Set_Axis_State(MOTOR_CALIBRATION)` inside it. If STOP won the latch, entry raises and the adapter sends no start. Otherwise the start must precede any subsequent disable on the bus. The adapter releases both locks before waiting for IDLE and reading the results (audit F97).)
+
 ## How it will be tested, and why
 
 | Test | Why |
@@ -81,4 +83,4 @@ The ODrive measures both itself in its motor calibration: it raises a DC voltage
 
 ---
 
-AI usage: options researched and text drafted with Claude and Gemini 4 Neon in Antigravity; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.

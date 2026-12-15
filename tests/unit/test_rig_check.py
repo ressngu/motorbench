@@ -6,12 +6,13 @@ thing wrong, and every one of the 24 checks has a fault of its own: the
 check that should catch it fails, and only that check (audit item
 TST-4).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import fields, replace
 from pathlib import Path
 
@@ -156,8 +157,13 @@ class PassedOnDrive(MotorDrive):
     def read_state(self) -> DriveState:
         return self.inner.read_state()
 
-    def measure_phase(self, current_a: float) -> PhaseMeasurement:
-        return self.inner.measure_phase(current_a)
+    def measure_phase(
+        self,
+        current_a: float,
+        *,
+        start_guard: AbstractContextManager[None] | None = None,
+    ) -> PhaseMeasurement:
+        return self.inner.measure_phase(current_a, start_guard=start_guard)
 
 
 class LateDrive(PassedOnDrive):

@@ -1,8 +1,9 @@
 """The software safety layer: limits, and a drive that enforces them.
 
 ``SafeDrive`` wraps the rig's drive (decision 006). It checks every
-command before sending it and every reading after receiving it. If a
-limit is crossed it disables the drive, raises ``SafetyStopError``
+command before sending it and monitors readings while either drive
+is enabled. If a limit is crossed it disables the drive,
+raises ``SafetyStopError``
 and latches, like an E-stop: only ``disable()`` and reads go through
 until a new run starts. When the rig has two drives, the motor's and
 the absorber's, they share one ``SafetyLatch``: a trip in either, or
@@ -12,12 +13,14 @@ This layer catches mistakes and records why a run stopped. It is not
 a certified safety function: the E-stop and the drive's firmware are
 the real protection.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
 import threading
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 
 from motorbench.interfaces import (
     Clock,
@@ -70,6 +73,11 @@ class SafetyLatch:
         """Make ``drive`` one of the drives a trip disables."""
         with self.lock:
             self._drives.append(drive)
+
+    def any_enabled(self) -> bool:
+        """Whether either drive can still turn the shared shaft."""
+        with self.lock:
+            return any(drive.enabled for drive in self._drives)
 
     def trip(self, reason: str) -> None:
         """Disable every drive and latch. Safe from any thread.
@@ -137,8 +145,8 @@ class SafeDrive(MotorDrive):
         self._reading_timeout_s = reading_timeout_s
         self._latch = SafetyLatch() if latch is None else latch
         self._lock = self._latch.lock  # stop() may come from the GUI
-        self._latch.add(self)
         self._enabled = False
+        self._latch.add(self)
         self._measuring = False
         self._last_call_s: float | None = None
         # I^2*t: each reading's current counts until the next reading.
@@ -147,6 +155,11 @@ class SafeDrive(MotorDrive):
         self._held_since_s: float | None = None
         self._reading_lock = threading.Lock()
         self._last_reading: DriveState | None = None
+
+    @property
+    def enabled(self) -> bool:
+        """Whether the drive was enabled and has yet to disable."""
+        return self._enabled
 
     def enable(self) -> None:
         """Enable the drive, unless a reading is already out of limits.
@@ -226,8 +239,8 @@ class SafeDrive(MotorDrive):
     def read_state(self) -> DriveState:
         """Return a reading, after checking it against the limits.
 
-        Readings always go through. They are only checked while the
-        drive is enabled; once it is off, there is nothing to stop. If
+        While the absorber runs, a passive motor still needs fresh,
+        finite readings within its physical limits (audit F98). If
         ``disable()`` failed during a trip, ``_enabled`` stays True so
         limit monitoring remains active (audit F75).
 
@@ -237,13 +250,30 @@ class SafeDrive(MotorDrive):
         """
         with self._lock:
             if not self._enabled:
-                return self._take_reading()
+                state = self._take_reading()
+                if self._latch.any_enabled():
+                    self._check_physical_limits(state)
+                return state
             self._check_gap()
             state = self._take_reading()
             self._check_reading(state)
             return state
 
-    def measure_phase(self, current_a: float) -> PhaseMeasurement:
+    @contextmanager
+    def _phase_start(
+        self, outer: AbstractContextManager[None] | None
+    ) -> Iterator[None]:
+        """Order the start and STOP under one lock (audit F97)."""
+        with outer if outer is not None else nullcontext(), self._lock:
+            self._check_not_stopped()
+            yield
+
+    def measure_phase(
+        self,
+        current_a: float,
+        *,
+        start_guard: AbstractContextManager[None] | None = None,
+    ) -> PhaseMeasurement:
         """Let the drive measure its phases, within the limits.
 
         The current must be positive and at most the continuous
@@ -273,7 +303,9 @@ class SafeDrive(MotorDrive):
             self._check_reading(self._take_reading())
             self._measuring = True
         try:
-            result = self._drive.measure_phase(current_a)
+            result = self._drive.measure_phase(
+                current_a, start_guard=self._phase_start(start_guard)
+            )
         finally:
             with self._lock:
                 self._measuring = False
@@ -379,6 +411,17 @@ class SafeDrive(MotorDrive):
 
     def _check_reading(self, state: DriveState) -> None:
         """Trip if a reading is missing, non-finite or out of limits."""
+        self._check_physical_limits(state)
+        lim = self.limits
+        if self._i2t_a2s > lim.i2t_budget_a2s:
+            self._trip(
+                f"current above {lim.continuous_current_a:g} A for too"
+                f" long: I^2*t {self._i2t_a2s:.0f} of"
+                f" {lim.i2t_budget_a2s:.0f} A^2*s"
+            )
+
+    def _check_physical_limits(self, state: DriveState) -> None:
+        """Check the reading even when another drive turns the shaft."""
         lim = self.limits
         if not all(map(math.isfinite, state_values(state))):
             self._trip(f"non-finite reading (NaN or inf) in {state}")
@@ -408,10 +451,4 @@ class SafeDrive(MotorDrive):
             self._trip(
                 f"bus voltage {state.vbus_v:.2f} V is outside"
                 f" {lim.min_bus_v:g} to {lim.max_bus_v:g} V"
-            )
-        if self._i2t_a2s > lim.i2t_budget_a2s:
-            self._trip(
-                f"current above {lim.continuous_current_a:g} A for too"
-                f" long: I^2*t {self._i2t_a2s:.0f} of"
-                f" {lim.i2t_budget_a2s:.0f} A^2*s"
             )

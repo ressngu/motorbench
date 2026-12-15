@@ -4,14 +4,15 @@ Decision record 001 explains the choices. Each device (the simulator,
 an ODrive, the sensor hub) implements one of these abstract base
 classes, so a procedure runs unchanged on any of them.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
 import threading
 from abc import ABC, abstractmethod
 from array import array
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, fields
 from operator import attrgetter
 
@@ -227,7 +228,12 @@ class MotorDrive(ABC):
         """
 
     @abstractmethod
-    def measure_phase(self, current_a: float) -> PhaseMeasurement:
+    def measure_phase(
+        self,
+        current_a: float,
+        *,
+        start_guard: AbstractContextManager[None] | None = None,
+    ) -> PhaseMeasurement:
         """Measure the motor's phases with the drive's own calibration.
 
         Call with the drive disabled; it is disabled again after.
@@ -237,7 +243,9 @@ class MotorDrive(ABC):
         (``0x004``) and ``TxSdo`` (``0x005``) using the firmware's
         ``flat_endpoints.json`` endpoint IDs around the axis's
         ``MOTOR_CALIBRATION`` state (decision 017; audit F85).
-        ``SafeDrive`` releases its lock while this call blocks, so
+        Enter ``start_guard`` just for the start command, through
+        submission to the bus. If entry fails, do not start. Forward
+        the guard through decorators. Wait outside it (audit F97) so
         another thread may call ``disable()`` concurrently on STOP; an
         adapter must serialize bus access safely and leave the drive
         disabled (audit F77).

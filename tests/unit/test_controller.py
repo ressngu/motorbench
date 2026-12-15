@@ -3,8 +3,8 @@
 The controller has no Qt, so these run without a display: the window's
 50 ms timer is played by ``wait_for_end()``.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import json
@@ -13,6 +13,7 @@ import queue
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import AbstractContextManager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -666,7 +667,12 @@ def test_relock_polls_live_angle_on_hardware_bench_and_not_simulator(
                 0.0,
             )
 
-        def measure_phase(self, current_a: float) -> PhaseMeasurement:
+        def measure_phase(
+            self,
+            current_a: float,
+            *,
+            start_guard: AbstractContextManager[None] | None = None,
+        ) -> PhaseMeasurement:
             return PhaseMeasurement(0.8, 1.7e-3)
 
     class StaticTorque(TorqueSensor):
