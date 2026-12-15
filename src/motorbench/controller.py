@@ -426,7 +426,7 @@ class RunController:
                 )
                 candidates.append(
                     (
-                        min(50.0, cap / rpm(1)),
+                        cap / rpm(1),
                         "Cold shorted current and overshoot limit speed.",
                     )
                 )

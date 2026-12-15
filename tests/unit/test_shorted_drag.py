@@ -382,3 +382,26 @@ def test_the_intervals_are_students_t_on_the_fits_covariance(
     )
     assert result.damping_ci95_nm_s_rad == pytest.approx(t95(3) * 2e-3)
     assert result.time_constant_ci95_s == pytest.approx(t95(3) * 3e-5)
+
+
+def test_faster_motor_has_its_own_sweep_and_trip(tmp_path: Path) -> None:
+    # Audit F112. Double R doubles the cold current bound.
+    from motorbench.controller import RunController
+    from motorbench.shorted_drag import shorted_drag_speed_cap
+
+    motor = replace(BOTWHEEL_MOTOR.values, phase_resistance_ohm=1.6)
+    cap = shorted_drag_speed_cap(motor)
+    assert cap > rpm(60)
+    sweep = ShortedDragTest(ShortedDragSettings(high_speed_rpm=60))
+    sweep.check_limits(BOTWHEEL_LIMITS, motor)
+    trip = sweep.absorber_safety_limits(ABSORBER_LIMITS, motor)
+    assert trip.max_speed_rad_s == pytest.approx(1.1 * cap)
+    controller = RunController(tmp_path, BOTWHEEL_LIMITS)
+    row = next(r for r in sweep.params(motor) if r.name == "high_speed_rpm")
+    assert (
+        controller.effective_range(ShortedDragTest, row, motor)[0].param.high
+        == 60
+    )
+    with pytest.raises(ValueError, match="shorted"):
+        sweep.check_limits(BOTWHEEL_LIMITS)
+    assert SPEED_CAP_RAD_S == pytest.approx(rpm(55))
