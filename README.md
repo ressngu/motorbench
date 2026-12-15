@@ -2,7 +2,7 @@
 
 motorbench runs characterization tests on brushless motors, analyzes each by a published method, and reports every result with its 95% interval. It is my MECH 410G term project at UBC. Until the physical rig is built in January 2027, it runs on a simulated ODrive BotWheel, behind the same device interfaces that the rig's hardware will use.
 
-**Version 1.1.0**, released on 2026-12-13, runs 16 characterization tests and 2 rig checks, saves each run as a folder with its settings, raw data, results and plot, and builds a datasheet from the folders.
+**Version 1.2.0**, released on 2026-12-15, runs 16 characterization tests and 2 rig checks, saves each run as a folder with its settings, raw data, results and plot, and builds a datasheet from the folders.
 
 **Approval.** Jian approved the proposal and allowed me to proceed independently, on the condition that every change to the repository goes through a feature branch and a pull request.
 
@@ -95,7 +95,7 @@ How it is built:
 The project:
 
 - [Sprints](docs/sprints.md): the plan against what was merged.
-- [Audit](docs/audit.md): the audit before v1.0.0 and the post-release audit after it, with their findings (F1 to F96), each item's result and a log of the pull requests.
+- [Audit](docs/audit.md): the audit before v1.0.0 and the post-release audit after it, with their findings (F1 to F109), each item's result and a log of the pull requests.
 - [Hardware phase](docs/hardware-phase.md): what is left for the rig, and rig day in order.
 
 ## Development
@@ -115,6 +115,7 @@ Every change goes through a feature branch and a squash-merged pull request, and
 
 ## Releases
 
+- **v1.2.0**, 2026-12-15 (audit PRs 35 to 39). The fixes for F97 to F109 cover STOP, passive monitoring, cradle overloads, current-step timing, ripple uncertainty, loop margins, shorted drag and the window.
 - **v1.1.0**, 2026-12-13 (#67 to #79): the post-release audit's 47 findings fixed, among them one S1, an interlock left open after an operator step during a run, and 22 S2; intervals for the efficiency map, BWPI and UBUL; the cradle calibration's uncertainty by EURAMET cg-14's divisors.
 - **v1.0.0**, 2026-12-10 (#66): 16 tests and 2 rig checks on the simulator, after the first audit's fixes and a walk-through of the window on Windows.
 
@@ -124,4 +125,4 @@ Every version is tagged except v0.26.0, which was withdrawn; `docs/audit.md` and
 
 I use Claude and Antigravity to research options, explain trade-offs, and draft code, tests, documents and decision records. I make the design decisions, review every change in a pull request, and note AI involvement at the end of each Python module docstring, on the last line of each Markdown document, in a comment at the top of other files, and at the end of each pull request.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

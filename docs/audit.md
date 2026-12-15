@@ -605,5 +605,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-14, PR 36: F99 and F103 fixed. The cradle is checked during holds and each current step ends before readback.
 - 2026-12-14, PR 37: F100, F101, F102 and F104 fixed. Corrected the shorted speed bound, ripple interval, crossover search and trial history check.
 - 2026-12-14, PR 38: F105 to F109 fixed. Distinguished last readings, kept STOP visible, reset plot ranges, applied equipment limits to the form and opened on the locked rig check.
+- 2026-12-15, PR 39: v1.2.0, the fixes for F97 to F109 (PRs 35 to 38), released.
 
 AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.
