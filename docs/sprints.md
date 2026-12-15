@@ -26,6 +26,7 @@ The plan's scope was four test procedures. Once those were in, the rest of the r
 | Dec 7 | #46–#52 | The audit before v1.0.0 (`docs/audit.md`): its records, settings declared once, Kt at three rotor angles, and each result's conditions named on the datasheet |
 | Dec 9–10 | #53–#66 | The audit's fixes: results' accuracy, timing, motor values, rig files, interlocks, run folders, which way positive turns and a fault for every rig check; then the walk-through's: the setup chosen first, the guide and the Signals view, their formal text, figures, links and diagram, and the plots checked against their sources; #53 to #61 merged on Dec 9 and #62 to #66 on Dec 10 (audit F95) |
 | Dec 13 | #67–#79, the audit's PRs 21 to 33 | The post-release audit's fixes: the safety stop and interlocks, the calibration, resonance and rig checks, the loop and current-step analyses, the electromagnetic, thermal and efficiency results, run folders and the window, intervals for the efficiency map, BWPI and UBUL, tests for every interval's size, the decision records' register, the polish batch, and v1.1.0 |
+| Dec 15 | Audit PRs 35 to 39 | STOP and passive monitoring, cradle protection, current-step timing, analysis corrections and window fixes (F97 to F109), released as v1.2.0 |
 
 ## What changed and why
 
@@ -35,4 +36,4 @@ The plan's scope was four test procedures. Once those were in, the rest of the r
 - **Hardware classes.** The adapters with mocked connections wait for the rig: the interfaces and the simulator already show the design (decisions 001 and 016), and the rig checks (decision 025) will commission the adapters.
 - **Not done from the plan.** A PR template, a nightly workflow and review notes. CI on every pull request and the audit took their place.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and GPT-6 in Codex; reviewed and edited by me.

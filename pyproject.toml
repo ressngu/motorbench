@@ -1,8 +1,8 @@
-# AI usage: drafted with Claude; reviewed and edited by me.
+# AI usage: drafted with Claude and GPT-6 in Codex; reviewed and edited by me.
 
 [project]
 name = "motorbench"
-version = "1.1.0"
+version = "1.2.0"
 description = "Test software for characterizing brushless motors."
 readme = "README.md"
 authors = [{ name = "Ress Nguyen" }]
