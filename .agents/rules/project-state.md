@@ -5,14 +5,14 @@ description: The state of motorbench after v1.2.0 and the work that remains. Rea
 
 # State after v1.2.0
 
-Updated 2026-12-15. `docs/audit.md` is the authority; update this file when a pull request changes what follows.
+Updated 2026-12-15, PR 40. `docs/audit.md` is the authority; update this file when a pull request changes what follows.
 
 ## Where things stand
 
 - Version 1.2.0 (2026-12-15) includes the fixes from audit PRs 35 to 38, following v1.1.0 (#79) and PR 34's documentation corrections (#80). Every version is tagged except v0.26.0, which was withdrawn.
-- There are 791 test functions and 1129 cases with parameters. CI checks Ubuntu and Windows.
-- 109 audit findings in `docs/audit.md`. F1 to F48 come from the audit before v1.0.0. F49 to F95 come from the post-release audit and are all fixed in v1.1.0, F85 in software with its hardware adapters left for January. F96 is fixed in PR 34. F97 to F109 are fixed in v1.2.0. Of the S2 findings, F11 was checked and found right, and F32 and F34 are documented with their plans for the rig. F33 is accepted.
-- The MECH 410G report is due 2026-12-20 and is written outside the repository. It describes v1.1.0 and the audit, verification, review and fixes that led to it, with its numbers from the runs of v1.1.0 (`scripts/run_every_test.py` into a new, empty folder). For v1.2.0, the ripple interval and the shorted-drag results differ from that baseline (PR 37).
+- There are 792 test functions and 1130 cases with parameters. CI checks Ubuntu and Windows. A documentation test holds TST-1's counts to the test files (F110).
+- 111 audit findings in `docs/audit.md`. F1 to F48 come from the audit before v1.0.0. F49 to F95 come from the post-release audit and are all fixed in v1.1.0, F85 in software with its hardware adapters left for January. F96 is fixed in PR 34. F97 to F109 are fixed in v1.2.0. F110 is fixed and F111 documented in PR 40. Of the S2 findings, F11 was checked and found right, and F32 and F34 are documented with their plans for the rig. F33 is accepted.
+- The MECH 410G report is due 2026-12-20 and is written outside the repository. It describes the latest release and the audits, reviews and fixes that led to it, with its numbers from that release's runs (`scripts/run_every_test.py` into a new, empty folder).
 
 ## Open findings
 

@@ -95,7 +95,7 @@ How it is built:
 The project:
 
 - [Sprints](docs/sprints.md): the plan against what was merged.
-- [Audit](docs/audit.md): the audit before v1.0.0 and the post-release audit after it, with their findings (F1 to F109), each item's result and a log of the pull requests.
+- [Audit](docs/audit.md): the audit before v1.0.0, the post-release audit and the third review, with their findings (F1 to F111), each item's result and a log of the pull requests.
 - [Hardware phase](docs/hardware-phase.md): what is left for the rig, and rig day in order.
 
 ## Development
@@ -115,14 +115,22 @@ Every change goes through a feature branch and a squash-merged pull request, and
 
 ## Releases
 
-- **v1.2.0**, 2026-12-15 (audit PRs 35 to 39). The fixes for F97 to F109 cover STOP, passive monitoring, cradle overloads, current-step timing, ripple uncertainty, loop margins, shorted drag and the window.
-- **v1.1.0**, 2026-12-13 (#67 to #79): the post-release audit's 47 findings fixed, among them one S1, an interlock left open after an operator step during a run, and 22 S2; intervals for the efficiency map, BWPI and UBUL; the cradle calibration's uncertainty by EURAMET cg-14's divisors.
-- **v1.0.0**, 2026-12-10 (#66): 16 tests and 2 rig checks on the simulator, after the first audit's fixes and a walk-through of the window on Windows.
+Each release is tagged at its merge commit on `main`, with its notes on GitHub. Every earlier version is tagged too, except v0.26.0, which was withdrawn. [Sprints](docs/sprints.md) sets the plan against what was merged, and the [audit](docs/audit.md) gives the finding behind each fix.
 
-Every version is tagged except v0.26.0, which was withdrawn; `docs/audit.md` and `docs/sprints.md` give the history behind each.
+- **v1.2.0**, 2026-12-15 (#81 to #85). A third review, of the code and of the window in use, found 13 problems (F97 to F109), and this release fixes them all. Two were gaps in the safety layer. STOP could arrive just before a phase measurement energized the motor, and a drive that was switched off went unwatched while the absorber turned its motor. The cradle's overload guard now checks every 0.1 s during a hold, and each current step ends before its readings are taken. The torque ripple's interval now includes the uncertainty of Kt. The gain margin is found even when the loop's gain never crosses 1, and noise near that gain can no longer set it. The shorted drag's speed limit now allows for a cold winding. The window opens on the locked rig check, marks readings left from a finished run, fits each setting's range to the motor and the rig, and keeps STOP in view.
+- **v1.1.0**, 2026-12-13 (#67 to #79). After v1.0.0, a second and fuller audit found 47 problems (F49 to F95), and this release fixes them all. The most serious, rated S1, was an operator step during a run that could restart a drive while an interlock was open. Another 22, rated S2, could give a wrong result or miss a fault. The cradle's calibration now runs first, so every torque result carries the calibration's uncertainty, which is now combined as EURAMET cg-14 prescribes. The efficiency map, BWPI and UBUL gained 95% intervals. The safety layer now copes with a drive that fails to disable and with an infinite reading, and the rig check catches a drive that reports 0 °C. Ten deliberate errors planted in the analyses, which the tests had let through, are now caught.
+- **v1.0.0**, 2026-12-10 (#1 to #66). The base release. Sixteen characterization tests and two rig checks run on a simulated ODrive BotWheel, behind the device interfaces that the rig will use. Each test is analyzed by its published method and saved as a run folder, and a datasheet is built from the folders. The window adds a guide to every test and a diagram of the signals on the rig, and a safety layer stands between every test and the drives. It followed 34 tagged versions from v0.1.0 on 2026-11-27, and a first audit of 48 findings before its release.
 
 ## AI usage
 
-I use Claude and Antigravity to research options, explain trade-offs, and draft code, tests, documents and decision records. I make the design decisions, review every change in a pull request, and note AI involvement at the end of each Python module docstring, on the last line of each Markdown document, in a comment at the top of other files, and at the end of each pull request.
+AI tools helped at every stage, and the tools changed from one release to the next. In every case I set the goals, made the design decisions, reviewed each change in its pull request, and merged it only after both CI checks had passed.
+
+| Release | Tools | What they did |
+| --- | --- | --- |
+| v1.0.0 | Claude Opus 5.5 | Researched methods and sources, explained the trade-offs between options, and drafted the code, tests, documents and decision records. |
+| v1.1.0 | Gemini 4 Neon in Antigravity, and Claude Opus 5.5 | A Gemini workflow checked each of the audit's 47 findings against the code. Gemini 4 Neon drafted the first six fixes (#67 to #72), and Claude drafted the other fixes and the release (#73 to #79). |
+| v1.2.0 | GPT-6 in Codex, and Claude Opus 5.5 | GPT-6 in Codex reviewed the code, and operated the window to review it in use. Claude checked each finding against the code. Codex drafted the fixes and the release, and Claude reviewed each one before it merged and corrected one, the gain margin's search (#83). |
+
+Every file names the tools that drafted it, at the end of each Python module's docstring, on the last line of each Markdown document, and in a comment at the top of other files. Each pull request ends with the same line. The squash commits of #67 to #72 read "drafted with Claude", because the script that merged them gave every pull request one line. Their pull requests name Gemini 4 Neon in Antigravity, as the table does (audit F111).
 
 AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

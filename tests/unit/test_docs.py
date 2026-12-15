@@ -471,3 +471,57 @@ def test_the_audit_counts_the_failure_modes() -> None:
     audit = (ROOT / "docs" / "audit.md").read_text(encoding="utf-8")
     saf1 = audit.split("### SAF-1")[1].split("\n### ")[0]
     assert f"making {rows}." in saf1
+
+
+TEST_FUNCTION = re.compile(r"^\s*(?:async\s+)?def test_\w+", re.MULTILINE)
+"""A test function or method, as TST-1 counts them."""
+
+OWN_FILE_LEVELS = {
+    "Window": "test_app.py",
+    "Documents": "test_docs.py",
+    "Architecture": "test_architecture.py",
+    "Scripts": "test_scripts.py",
+}
+"""TST-1's levels that are one file in ``tests/unit``."""
+
+
+def count_tests(paths: list[Path]) -> int:
+    """Return the number of test functions in the files."""
+    return sum(
+        len(TEST_FUNCTION.findall(path.read_text(encoding="utf-8")))
+        for path in paths
+    )
+
+
+def test_the_audit_counts_the_tests_by_level() -> None:
+    # Audit F110: TST-1 kept 641 unit tests after PR 37 added one, while
+    # its total said 791. Each row and the total are held to the files.
+    unit = ROOT / "tests" / "unit"
+    own = set(OWN_FILE_LEVELS.values())
+    files = {
+        "Unit": [
+            p for p in sorted(unit.glob("test_*.py")) if p.name not in own
+        ],
+        "Software in the loop": sorted(
+            (ROOT / "tests" / "sil").glob("test_*.py")
+        ),
+    }
+    for level, name in OWN_FILE_LEVELS.items():
+        files[level] = [unit / name]
+    audit = AUDIT.read_text(encoding="utf-8")
+    tst1 = audit.split("### TST-1: tests by level")[1].split("\n### ")[0]
+    rows = {
+        level: (int(count), int(n) if n else None)
+        for level, count, n in re.findall(
+            r"^\| ([A-Z][a-z ]+?) \| (\d+) in (?:(\d+) files|`)",
+            tst1,
+            re.MULTILINE,
+        )
+    }
+    expected = {
+        level: (count_tests(paths), len(paths) if len(paths) > 1 else None)
+        for level, paths in files.items()
+    }
+    assert rows == expected
+    total = sum(count for count, _ in expected.values())
+    assert re.search(rf": {total} test functions;", tst1)
