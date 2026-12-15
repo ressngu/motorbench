@@ -7,7 +7,7 @@ What each reported interval holds, and what it leaves out (audit items UNC-1 and
 | Test | Result | Type A part (degrees of freedom) | Type B part | Left out |
 | --- | --- | --- | --- | --- |
 | Torque constant | Kt | A line through 11 current levels (9) at each of 3 lock angles, through the ripple fit's weights, with the effective degrees of freedom (GUM G.4.1) | The cradle's calibration, W (decision 019); the angle reading's resolution, half a count either way, through Kt's gradient against angle (decision 027) | The drive's current reading; the ripple's 18th harmonic, which the three angles cannot tell from Kt |
-| Torque constant | Torque ripple | As Kt's, to first order, which holds while the ripple is well above its interval | The angle reading's resolution | The ripple's 12th harmonic, which three angles cannot tell from the 6th |
+| Torque constant | Torque ripple | For amplitude A, the slope weights of 100 A/Kt are (100/Kt)(w_A − (A/Kt) w_Kt). The same weights carry the angle terms (GUM Sec. 5.1.3, audit F101). | The angle reading's resolution | The ripple's 12th harmonic, which three angles cannot tell from the 6th |
 | Phase | R and L | Mean of 5 trials (4) | – | The drive's method; the thermistor in the 25 °C correction |
 | Back-EMF | ke, and Kt, Kv and Ke from it | Line through 16 speeds (14) | – | The voltage probe's ratio and the AD3's gain, which the datasheet's notes name |
 | Back-EMF | THD | None | – | Harmonics above the one it names (F3) |
@@ -41,7 +41,7 @@ Each input was drawn from a Student's t with its own degrees of freedom, shifted
 | The same, two results of 2 trials each (1) | 5% expected | 7.1% | E_n alarms more often with very few trials; no datasheet comparison uses so few |
 | Speed-loop BWPI from J, friction, Kt, the nominal speed and the bandwidth, at the PR 27 runs' values and intervals, each input normal (`test_intervals.py`) | ±0.0253 percentage points (±0.16% of BWPI) | ±0.0252 | Within 1% (F24) |
 | Kt from three lock angles, each slope Student's t (9) and each angle rectangular within half a count, from the v0.19.0 run | ±0.00080 N·m/A | ±0.00078 | Within 3%, on the safe side: the angles' rectangular errors have shorter tails than the normal the coverage factor assumes |
-| The torque ripple, the same way | ±0.086% of Kt | ±0.082% | Within 5%, on the safe side |
+| The torque ripple, the same way | ±0.084% of Kt | ±0.082% | Within 5%, on the safe side |
 
 Adding expanded half-widths in quadrature, as the datasheet does, assumes each input's coverage factor is about the same. With these degrees of freedom the Monte Carlo agrees within 1%, so the shortcut holds here. Kt from three angles mixes Type A slopes with the angles' Type B terms, so it combines standard uncertainties and takes its coverage factor from the effective degrees of freedom instead (`combined_u95()`, GUM G.4.1).
 
@@ -59,4 +59,4 @@ E_n takes its two results as independent. Where one input moves both, the differ
 
 Two runs under different calibrations are taken as independent. They still share the masses and the arm, whose tolerances are part of each W, so that part of E_n stays slightly low; running the cradle tests on one calibration, as rig day's order does, avoids it.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

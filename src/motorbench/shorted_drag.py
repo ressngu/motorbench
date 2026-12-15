@@ -16,8 +16,8 @@ from the cradle alone, and the electrical time constant L/R from how
 the drag bends. Every reading is sent out as events, so the run folder
 keeps them (decision 005).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -61,20 +61,14 @@ from motorbench.winding import COPPER_COEFF_PER_K, REFERENCE_C
 STATE_PERIOD_S = 0.01
 """Time between speed commands and readings of both drives."""
 
-SPEED_CAP_RAD_S = 7.0
-"""The absorber's speed limit: 67 rpm, just above the highest speed.
+MIN_WINDING_C = 5.0
+"""Lower end of the idle temperature check (decision 021, F100)."""
 
-At 60 rpm the shorted current reaches the BotWheel's continuous 5 A,
-which the winding carries indefinitely. The motor's drive is off, and
-its current flows in the short, not the drive, so the safety layer
-cannot see it; capping the speed caps it (decision 021).
-"""
+ABSORBER_SPEED_MARGIN = 1.10
+"""Reserve 10% above the command for ramp overshoot (audit F100)."""
 
-ABSORBER_SPEED_MARGIN = SPEED_CAP_RAD_S / rpm(60.0)
-"""Headroom factor on the absorber's speed cap above the motor's shorted
-current speed bound (about 1.114, matching the BotWheel's 7.0 rad/s cap
-above 60 rpm so ramp overshoot stays below the safety trip; audit F55).
-"""
+SPEED_CAP_RAD_S = ABSORBER_SPEED_MARGIN * rpm(50.0)
+"""BotWheel trip speed, below the 5 degree cold current bound."""
 
 
 def shorted_drag_speed_cap(
@@ -82,9 +76,10 @@ def shorted_drag_speed_cap(
 ) -> float:
     """Return the conservative R-only speed cap for shorted phases.
 
-    Ignores phase inductance (strictly conservative, Lee et al. 2023,
+    Neglect phase inductance (Lee et al. 2023,
     App. D Eqs. 103 and 105; audit F55): peak shorted phase current is
-    bounded by ``(ke_ll / sqrt(3)) * w / R <= I_cont``.
+    bounded by ``(ke_ll / sqrt(3)) * w / R <= I_cont``. Use cold R
+    and reserve room for speed overshoot (audit F100).
     """
     current_a = (
         motor.continuous_current_a
@@ -95,7 +90,9 @@ def shorted_drag_speed_cap(
         math.sqrt(3.0)
         * current_a
         * motor.phase_resistance_ohm
+        * (1 + COPPER_COEFF_PER_K * (MIN_WINDING_C - REFERENCE_C))
         / motor.ke_v_s_rad
+        / ABSORBER_SPEED_MARGIN
     )
 
 
@@ -105,8 +102,7 @@ class ShortedDragSettings:
 
     Attributes:
         low_speed_rpm: The lowest speed, held both ways.
-        high_speed_rpm: The highest. At 60 rpm the BotWheel's shorted
-            current reaches its continuous 5 A.
+        high_speed_rpm: The highest speed, with cold current headroom.
         speed_step_rpm: Between speeds.
         settle_s: Time at each speed before recording.
         record_s: Time averaged at each speed.
@@ -119,7 +115,7 @@ class ShortedDragSettings:
         5.0, label="Lowest speed", unit="rpm", low=1.0, high=60.0
     )
     high_speed_rpm: float = param(
-        60.0, label="Highest speed", unit="rpm", low=5.0, high=60.0
+        50.0, label="Highest speed", unit="rpm", low=5.0, high=60.0
     )
     speed_step_rpm: float = param(
         5.0, label="Speed step", unit="rpm", low=1.0, high=30.0
@@ -340,7 +336,7 @@ class ShortedDragTest(
 
         Scales the speed range down when the conservative R-only
         shorted-current bound ``sqrt(3) * I_cont * R / ke_ll`` is below
-        the default 60 rpm top speed.
+        the default 50 rpm top speed.
         """
         if motor is None:
             return DEFAULT_SETTINGS
@@ -374,6 +370,8 @@ class ShortedDragTest(
                 f" must be at most {limits.max_speed_rad_s / rpm(1.0):.1f}"
                 " rpm, the motor's speed limit."
             )
+        if max_speed > rpm(50.0):
+            raise ValueError("The shorted speed must be at most 50 rpm.")
         if motor is not None:
             cap_rad_s = shorted_drag_speed_cap(
                 motor, limits.continuous_current_a
@@ -391,8 +389,8 @@ class ShortedDragTest(
     ) -> SafetyLimits:
         """Cap the shaft's speed, which caps the shorted current.
 
-        The motor's drive stays off, so its readings are not checked:
-        the absorber's guard the shaft (decision 007). Never raises a
+        The motor drive cannot measure current in the short. The
+        absorber guards shaft speed (decision 007). Never raises a
         slower absorber's own limit, and tightens to the motor's
         shorted-current bound when motor values are given (audit F55).
         """
@@ -431,6 +429,10 @@ class ShortedDragTest(
                 operator.carry_out(ShortPhases(shorted=True))
                 if rig.interlocks is not None:
                     self.check_interlocks(rig.interlocks.read())
+                if not rig.drive.read_state().temp_c >= MIN_WINDING_C:
+                    raise ValueError(
+                        "Shorted drag requires at least 5 degrees C."
+                    )
             absorber.drive.enable()
             for speed, sign in plan:
                 command = sign * speed

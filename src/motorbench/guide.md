@@ -178,7 +178,7 @@ The rotor is locked and the cradle is calibrated. The program sends a tare to th
 
 ### Simulated result
 
-K<sub>t</sub> is 0.9511 ± 0.0011 N·m/A against 0.951 in the simulator, a bias of +0.01%, its interval including the cradle calibration's W, and the ripple is 2.021 ± 0.086% against 2%. The angles are 20.25° apart, twelve counts of the drive's angle reading, so the weights of the three slopes are 0.328, 0.343 and 0.328, and their plain mean is 0.95095 N·m/A. K<sub>t</sub> from the back-EMF test agrees, with E<sub>n</sub> = 0.10.
+K<sub>t</sub> is 0.9511 ± 0.0011 N·m/A against 0.951 in the simulator, a bias of +0.01%, its interval including the cradle calibration's W, and the ripple is 2.021 ± 0.084% against 2%. The angles are 20.25° apart, twelve counts of the drive's angle reading, so the weights of the three slopes are 0.328, 0.343 and 0.328, and their plain mean is 0.95095 N·m/A. K<sub>t</sub> from the back-EMF test agrees, with E<sub>n</sub> = 0.10.
 
 ![Torque constant, simulated run](guide_figures/torque_constant.png)
 
@@ -495,7 +495,7 @@ With the phases shorted, the back-EMF drives a current around the winding that b
 
 ### Procedure
 
-The absorber turns the motor at each speed from 5 to 60 rpm, in both directions, first with the phases open. The operator then disconnects the leads from the drive and joins them, and the speeds are repeated with the phases shorted. The shorted drag minus the open drag is fitted with the torque of the short-circuit current. The safety layer cannot measure that current, so the test limits the absorber's speed. The test takes about 4 minutes in addition to the two changes of the leads.
+The absorber turns the motor at each speed from 5 to 50 rpm, in both directions, first with the phases open. The operator then disconnects the leads from the drive and joins them, and the speeds are repeated with the phases shorted. The shorted drag minus the open drag is fitted with the torque of the short-circuit current. The safety layer cannot measure that current, so the test sets the speed from the winding resistance at 5 °C with 10% headroom for overshoot. The test takes about 3.5 minutes in addition to the two changes of the leads.
 
 ### Rig setup and signals
 
@@ -503,7 +503,7 @@ The absorber is coupled and the motor's drive is off. The program sends enable, 
 
 ### Simulated result
 
-The drag per unit speed is 0.75370 ± 0.00062 N·m·s/rad against 0.7537 N·m·s/rad, its interval including the cradle calibration's W, L/R is 2.1287 ± 0.0066 ms against 2.125 ms, and K<sub>m</sub> is 0.86816 ± 0.00036 N·m/√W, in agreement with K<sub>m</sub> from K<sub>t</sub> and R.
+The drag per unit speed is 0.75363 ± 0.00063 N·m·s/rad against 0.7537 N·m·s/rad, its interval including the cradle calibration's W, L/R is 2.124 ± 0.012 ms against 2.125 ms, and K<sub>m</sub> is 0.86812 ± 0.00036 N·m/√W, in agreement with K<sub>m</sub> from K<sub>t</sub> and R.
 
 ![Drag with the phases shorted, simulated run](guide_figures/shorted_drag.png)
 

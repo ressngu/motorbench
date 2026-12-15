@@ -1112,6 +1112,7 @@ class SimTorqueSensor(TorqueSensor):
         """
         self._rng = rng
         self._measurement = measurement
+        self._history_s = measurement.buffer_s
         self._buffer = SampleBuffer(measurement.buffer_s, dt_s)
         self._zero_nm = 0.0
         self._held_nm = 0.0
@@ -1148,6 +1149,11 @@ class SimTorqueSensor(TorqueSensor):
             t_s,
             m.torque_gain * self._held_nm + m.torque_offset_nm + noise_nm,
         )
+
+    @property
+    def history_s(self) -> float:
+        """Length of the simulated cradle buffer."""
+        return self._history_s
 
     def tare(self) -> None:
         """Zero the sensor using the last ``tare_window_s`` of samples.

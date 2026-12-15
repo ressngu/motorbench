@@ -12,8 +12,8 @@ drift cannot look like a trend; Kt comes with a 95% confidence
 interval; and the protocol runs at three lock angles, 20° electrical
 apart, so the torque ripple at one angle cannot bias Kt (decision 027).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -298,6 +298,18 @@ class TorqueConstantTest(
             DEFAULT_SETTINGS, levels_a=levels, current_limit_a=limit_a
         )
         return for_motor(settings, motor)
+
+    def check_rig(self, rig: Rig) -> None:
+        """Check the trial length before enabling (audit F104)."""
+        super().check_rig(rig)
+        s = self.settings
+        duration = s.settle_s + s.record_s + s.drop_s
+        if duration > rig.torque.history_s:
+            raise ValueError(
+                f"The trial takes {duration:g} s but the cradle keeps"
+                f" {rig.torque.history_s:g} s. Shorten the recording time,"
+                " settling time or discarded time."
+            )
 
     def plan(self) -> list[float]:
         """Return every trial's current, in a seeded random order."""
@@ -597,7 +609,9 @@ def without_ripple(
         kt,
         u95(weights[0]),
         100.0 * amplitude / kt,
-        100.0 * u95(amplitude_weights) / kt,
+        u95(
+            (100.0 / kt) * (amplitude_weights - (amplitude / kt) * weights[0])
+        ),
     )
 
 

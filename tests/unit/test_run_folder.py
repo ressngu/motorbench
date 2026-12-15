@@ -304,6 +304,7 @@ def test_a_failed_write_stops_the_run_and_says_why(
 
 def test_record_run_notes_how_a_failed_run_ended(tmp_path: Path) -> None:
     torque = Mock(spec=TorqueSensor)
+    torque.history_s = 60.0
     torque.tare.side_effect = RuntimeError("sensor unplugged")
     clock = Mock(spec=Clock)
     clock.lateness = Lateness()

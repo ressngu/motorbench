@@ -58,7 +58,7 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 2. Change any settings. Each one is limited to the range beside its name, and the defaults follow the test's method.
 3. Choose the simulation speed. 1x runs in real time, like the rig will. 10x and "As fast as possible" give the same results sooner, because the simulator's clock only counts steps.
 4. Press Start. The settings are locked until the test ends.
-5. Watch the readings, the plots and the progress bar. When the test ends, the status bar shows the result, such as `Kt = 0.95109 ± 0.00080 N·m/A (95%), R² = 1.00000; over 3 rotor angles, ripple 2.021 ± 0.086% of Kt` from the simulator. Results are rounded as on the datasheet: the interval to two significant digits and the value to match. `± < 0.000005` means the trials agreed to better than the last digit shown, which happens only on the simulator.
+5. Watch the readings, the plots and the progress bar. When the test ends, the status bar shows the result, such as `Kt = 0.95109 ± 0.00080 N·m/A (95%), R² = 1.00000; over 3 rotor angles, ripple 2.021 ± 0.084% of Kt` from the simulator. Results are rounded as on the datasheet: the interval to two significant digits and the value to match. `± < 0.000005` means the trials agreed to better than the last digit shown, which happens only on the simulator.
 6. Press "Open results folder" to see everything the run saved.
 
 Some tests need a change at the rig, such as hanging masses for the cradle calibration or shorting the motor's phases for the drag test. The test then waits: the status bar states the change, and Continue lights up. Make the change, then press Continue. STOP works while the test waits. On the simulated bench, the simulator makes the change when Continue is pressed.
@@ -122,7 +122,7 @@ The torque constant varies a little with the rotor's angle: the back-EMF's 5th a
 | --- | --- | --- | --- |
 | Trials at each current | 1 to 20 | 5 | How many times each current is held |
 | Settling time | 0 to 5 s | 1 s | Time discarded at the start of each trial |
-| Recording time | 0.2 to 60 s | 7 s | Time averaged in each trial |
+| Recording time | 0.2 to 60 s | 7 s | Time averaged in each trial. Settling, recording and discarded time together must fit the cradle history (60 s on the simulator). |
 | Discarded time at the end | 0 to 5 s | 1 s | Time discarded at the end of each trial |
 | Trial order seed | 0 to 999999 | 0 | Sets the random trial order, so the same order can be run again |
 | Lock angles | 1 to 6 | 3 | Rotor angles, spread evenly over 60° electrical; three cancel the ripple's 6th and 12th harmonics |
@@ -171,14 +171,14 @@ The absorber is coupled to the motor, whose drive stays off, and turns it at eac
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
 | Lowest speed | 1 to 60 rpm | 5 rpm | First speed, held both ways |
-| Highest speed | 5 to 60 rpm | 60 rpm | Last speed. At 60 rpm the BotWheel's shorted current reaches its continuous 5 A, and the drag 4.5 N·m. |
+| Highest speed | 5 to 60 rpm | 50 rpm | Last speed. The BotWheel allows 50 rpm with a 10% overshoot allowance. |
 | Speed step | 1 to 30 rpm | 5 rpm | Between speeds |
 | Settling time | 0.2 to 10 s | 1 s | Time at each speed before recording |
 | Recording time | 0.2 to 10 s | 1 s | Time averaged at each speed |
 | Rest after each point | 0 to 60 s | 6 s | Time at rest after each shorted point, so the absorber's I²t and the winding recover |
 | Pole pairs | 1 to 50 | 15 | The motor's, to turn speed into electrical speed |
 
-The safety layer cannot measure the shorted current: it flows in the short, not the drive. The test caps the absorber's speed from the motor's continuous current, phase resistance and back-EMF constant instead (67 rpm for the BotWheel). If the test stops while the phases are shorted, separate them and connect the drive again before the next test.
+The safety layer cannot measure the shorted current: it flows in the short, not the drive. The test caps the absorber's speed from the motor's continuous current, phase resistance and back-EMF constant instead (55 rpm for the BotWheel, using the winding resistance at the minimum of 5 °C). If the test stops while the phases are shorted, separate them and connect the drive again before the next test.
 
 ### Thermal model
 
@@ -502,4 +502,4 @@ The decision records in [decisions](decisions) give the full references and the 
 
 ---
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

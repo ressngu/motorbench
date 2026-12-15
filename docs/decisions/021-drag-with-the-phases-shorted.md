@@ -97,6 +97,8 @@ Three things limit the test:
 - On the rig, the open phases are the S1's leads with the drive off. At 60 rpm, the back-EMF, 7 V, is far below the bus voltage, so its diodes do not conduct.
 - On the rig, the open drag includes iron loss as well as friction, and the difference takes both out.
 
+(Added 2026-12-14: The locked rig check admits a winding as cold as 5 °C. Check that minimum before the shorted sweep and use R at 5 °C, 0.922 times R at 25 °C by the copper coefficient of 0.0039 per kelvin (decision 011). Neglecting inductance in Lee et al. (2023), App. D, Eqs. 103 and 105, gives the speed bound √3 I_cont R_cold / k_e. Divide by 1.10 to reserve 10% for ramp overshoot. The BotWheel uses the last 5 rpm increment below that bound, 50 rpm, with a 55 rpm absorber trip. A lower motor or rig limit still applies (audit F100).)
+
 ## References
 
 - Lee, U. H., Shepherd, T., Kim, S., De, A., Su, H., Gregg, R., Mooney, L., & Rouse, E. (2023). How to model brushless electric motors for the design of lightweight robotic systems. arXiv:2310.00080. Sec. II-D (Eqs. 35, 39), App. D (Eq. 105; Eq. 103 added 2026-12-07). https://arxiv.org/abs/2310.00080
@@ -107,4 +109,4 @@ Three things limit the test:
 
 ---
 
-AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude and GPT-6 in Codex; I made the decisions and reviewed the text.

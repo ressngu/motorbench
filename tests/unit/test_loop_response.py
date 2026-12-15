@@ -3,8 +3,8 @@
 The analysis is checked against systems whose answers are known in
 closed form; the protocol, on a short run of the simulator.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity;
-reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -804,3 +804,45 @@ def test_a_known_outside_delay_comes_out_exactly(
             a.phase_margin_deg, abs=1e-6
         )
         assert b.crossover_hz == pytest.approx(a.crossover_hz)
+
+
+@pytest.mark.parametrize("gain", [0.5, 10.0])
+def test_phase_crossing_without_an_earlier_gain_crossing(gain: float) -> None:
+    # Audit F102. At sqrt(3) rad/s the open loop equals -gain/8.
+    s = 2j * math.pi * F_HZ
+    m = margins(F_HZ, closed_loop(gain / (s + 1.0) ** 3))
+    assert m.phase_crossover_hz == pytest.approx(
+        math.sqrt(3) / (2 * math.pi), rel=1e-3
+    )
+    assert m.gain_margin_db == pytest.approx(
+        20 * math.log10(8 / gain), abs=0.01
+    )
+    if gain < 1.0:
+        assert m.crossover_hz is None
+    else:
+        assert m.crossover_hz is not None
+        assert m.phase_crossover_hz is not None
+        assert m.crossover_hz > m.phase_crossover_hz
+
+
+def test_noise_near_t_equal_to_one_does_not_set_the_gain_margin() -> None:
+    # Audit F102. A PI speed loop on an inertia with little friction is
+    # Type 2 at low frequency, so its phase starts just above -180° and
+    # 1% noise in T, multiplied by |1 + L| in L, wraps it there. Its
+    # real phase crossing is at 83.8 Hz, with a 12.39 dB gain margin.
+    f = np.geomspace(0.05, 100.0, 300)
+    s = 2j * math.pi * f
+    pi_gain = 0.6 * (1.0 + 2.0 * math.pi * 3.0 / s)
+    motor = 0.951 / (0.004 * s + 1e-5)
+    lag = np.exp(-0.002 * s) / (1.0 + s / (2.0 * math.pi * 160.0))
+    closed = closed_loop(pi_gain * motor * lag)
+    clean = margins(f, closed)
+    assert clean.phase_crossover_hz == pytest.approx(83.77, abs=0.05)
+    assert clean.gain_margin_db == pytest.approx(12.39, abs=0.01)
+    rng = np.random.default_rng(1)
+    for _ in range(20):
+        noise = rng.standard_normal(f.size) + 1j * rng.standard_normal(f.size)
+        noisy = np.asarray(closed * (1.0 + 0.01 * noise), dtype=np.complex128)
+        m = margins(f, noisy)
+        assert m.phase_crossover_hz == pytest.approx(83.77, rel=0.02)
+        assert m.gain_margin_db == pytest.approx(12.39, abs=0.5)

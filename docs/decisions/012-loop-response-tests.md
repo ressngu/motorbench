@@ -86,6 +86,8 @@ Neither paper reports stability margins or a Nyquist plot, which the proposal as
 - The default runs take about 5 and 6 minutes at 1×, and about 5 s as fast as possible. Each run's `drive_states.csv` holds about 30 MB.
 - On the rig, the commands go as CAN `Set_Input_Vel` and `Set_Input_Pos` messages, with no input filter, ramp or trajectory, since those input modes change the command before it reaches the loop (ODrive Robotics, Control).
 
+(Added 2026-12-14: Following Åström and Murray (2008), Sec. 9.3, the two crossings are found independently. The first downward crossing of unity gain gives the phase margin. A downward crossing of −180° gives the gain margin, even if the gain never crosses unity or crosses it later. Where the phase crosses −180° more than once, the gain margin is read at the crossing whose gain is nearest unity, which is the smallest change in gain that brings the loop to −1. Noise in T near 1 is multiplied by |1 + L| in L, so a PI speed loop, whose phase starts just above −180°, can wrap below 1 Hz with 1% noise. Those crossings come where |L| is large, so they are never the one chosen; reading the lowest one instead gave a wrong gain margin in 200 of 200 such trials. With several crossings these values alone cannot establish stability. The search ignores T = 1 and detects a downward phase crossing locally at the wrap, so the initial phase cannot shift the result by a turn (audits F60 and F102).)
+
 ## References
 
 - Torres Rodríguez, I. J., et al. (2026). Toward reproducible actuator characterization: a comprehensive framework for robotics applications. *Actuators*, 15(6), 301. Sec. 4.1 (NL-1 to NL-4), Sec. 5.1.1 (Eq. 5), Sec. 5.1.2 (Eq. 6). https://doi.org/10.3390/act15060301
@@ -98,4 +100,4 @@ Neither paper reports stability margins or a Nyquist plot, which the proposal as
 
 ---
 
-AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude and GPT-6 in Codex; I made the decisions and reviewed the text.
