@@ -152,6 +152,8 @@ The run folders and datasheet of this baseline are the reference for every later
 | F107 | GUI | S4 | P2 | Fixed (PR 38) | A linear range carried into a logarithmic plot. The frequency plot test checks both changes of scale, the initial frequency band and labels at 1, 2 and 5 per decade. |
 | F108 | GUI, MOT | S3 | P1 | Fixed (PR 38) | The form offered settings above equipment limits. The form test checks the boxes, labels and reasons for the 5 A phase and 2.39 N·m load limits. Start still checks the settings. |
 | F109 | GUI | S4 | P2 | Fixed (PR 38) | The window opened on the torque constant. The opening selection test checks the first setup and its locked rig check. |
+| F110 | DOC, TST | S4 | P2 | Fixed (PR 40) | TST-1 gave 641 unit tests after PR 37 added one; its total, 791, was right. The row reads 642, and a documentation test now holds every row of TST-1, and its total, to the test files. |
+| F111 | DOC, COM | S4 | P2 | Documented (PR 40) | The squash commits of #67 to #72 end "drafted with Claude", because the merge script of v1.1.0 gave every pull request one AI usage line; their pull requests and files name Gemini 4 Neon in Antigravity, which drafted them. Published commits are not rewritten (`AGENTS.md`, Rule 3), so the README's AI usage section gives each release's tools. The landing script of v1.2.0 takes each pull request's own line, and Rule 6 now asks for it. |
 
 ## Results by item
 
@@ -401,14 +403,14 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 641 in 35 files | Each module alone, with test doubles |
+| Unit | 642 in 35 files | Each module alone, with test doubles |
 | Window | 44 in `test_app.py` | The window, on real Qt in CI |
-| Documents | 18 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table, audit scope, `COM-2` `D1`, user-manual cradle, supply, CSV, and reference scope, the decision records' and documents' register, the manual's example headline, and the references and failure-mode counts |
+| Documents | 19 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table, audit scope, `COM-2` `D1`, user-manual cradle, supply, CSV, and reference scope, the decision records' and documents' register, the manual's example headline, the references and failure-mode counts, and these counts (F110) |
 | Architecture | 8 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
 | Scripts | 7 in `test_scripts.py` | The scripts run as documented, in commissioning order, with their files' provenance |
 | Software in the loop | 72 in 19 files | Each test's analysis on the simulator against the model, and both rig checks through a run folder |
 
-Counted on 2026-12-14, after PR 38: 791 test functions; with parameters, pytest collects 1129 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-15, after PR 40: 792 test functions; with parameters, pytest collects 1130 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI at v1.0.0 was 98.68% (6,413 statements, 1,114 branches), with no module under 95% (audit F95). At v0.18.0 it was 98% overall (5,038 statements, 750 branches), and three modules were under 95%:
 
@@ -606,5 +608,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-14, PR 37: F100, F101, F102 and F104 fixed. Corrected the shorted speed bound, ripple interval, crossover search and trial history check.
 - 2026-12-14, PR 38: F105 to F109 fixed. Distinguished last readings, kept STOP visible, reset plot ranges, applied equipment limits to the form and opened on the locked rig check.
 - 2026-12-15, PR 39: v1.2.0, the fixes for F97 to F109 (PRs 35 to 38), released.
+- 2026-12-15, PR 40: F110 fixed and F111 documented. Corrected TST-1's unit count and added a test that holds TST-1 to the test files; described each release and its AI tools in the README.
 
 AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.
