@@ -20,7 +20,13 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, Qt, QUrl
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QGroupBox, QLabel
+from PySide6.QtWidgets import (
+    QApplication,
+    QDoubleSpinBox,
+    QFileDialog,
+    QGroupBox,
+    QLabel,
+)
 from pytestqt.qtbot import QtBot
 
 from motorbench import app
@@ -1034,3 +1040,43 @@ def test_form_applies_motor_and_absorber_limits(window: MainWindow) -> None:
         label = window.form.labelForField(box)
         assert isinstance(label, QLabel)
         assert f"to {cap:g}" in label.text()
+
+
+def test_unit_selection_follows_the_run(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    # Decision 035. The unit stays visible and fixed through the run.
+    window.select_unit("BW-01", "Left")
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.start_button.click()
+    assert not window.motor_button.isEnabled()
+    assert not window.unit_box.isEnabled()
+    qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
+    info = json.loads(
+        next(window.controller.root.glob("*/run.json")).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert info["unit"] == {"id": "BW-01", "label": "Left"}
+    assert info["motor_file"]["sha256"] == BOTWHEEL.sha256
+    assert "Left" in window.unit_box.currentText()
+    with pytest.raises(ValueError, match="unit ID"):
+        window.select_unit("../out", "")
+
+
+def test_change_motor_file_while_idle(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Decision 035. A new file clears the previous unit.
+    file = tmp_path / "other.toml"
+    file.write_text(
+        BOTWHEEL_FILE.read_text(encoding="utf-8") + "\n# change\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName", lambda *_: (str(file), "")
+    )
+    window.select_unit("BW-02")
+    window.motor_button.click()
+    assert window.controller.unit == "unassigned"
+    assert window._motor.sha256 != BOTWHEEL.sha256

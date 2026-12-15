@@ -1,22 +1,22 @@
 """Datasheet: everything measured on one motor, in one table.
 
-Implements decision 009. It reads the run folders, takes the latest
+Implements decisions 009 and 035. It reads the folders for the latest
 completed run of each test on the same motor, and writes
-``datasheet.md`` beside them. Each test supplies its own lines from
+a sheet for the selected unit. Each test supplies its own lines from
 its saved summary (a hook, as with the window's forms). The datasheet
 adds the published values beside them, compares two tests that
 measure the same thing, and records where each number came from.
 
 Run it from the window, or with ``uv run motorbench-datasheet``.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and
+GPT-6.3 Astra in Codex; reviewed and edited by me.
 """
 
 import argparse
 import math
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -28,7 +28,7 @@ from motorbench.intervals import propagated_u95
 from motorbench.motors import BOTWHEEL, PublishedSpec, load_motor
 from motorbench.procedure import DatasheetRow, TestProcedure
 from motorbench.rounding import with_interval
-from motorbench.run_folder import SavedRun, completed_runs
+from motorbench.run_folder import SavedRun, check_unit, saved_runs
 
 DATASHEET_NAME = "datasheet.md"
 """File name of the datasheet, written in the runs folder."""
@@ -38,23 +38,52 @@ BOTWHEEL_PUBLISHED = BOTWHEEL.published
 """What ODrive publishes for the BotWheel, from its motor file."""
 
 
-def latest_runs(root: Path) -> list[SavedRun]:
-    """Return the latest completed run of each test, all on one motor.
-
-    The motor is the newest completed run's, so the datasheet follows
-    whatever was tested last. The runs come in the window's order of
-    tests, and tests it does not offer are left out.
-
-    Raises:
-        ValueError: If there is no completed run.
-    """
-    runs = completed_runs(root)
-    if not runs:
+def latest_runs(
+    root: Path,
+    unit: str = "unassigned",
+    *,
+    digest: str | None = None,
+    rig: Mapping[str, object] | None = None,
+    excluded: list[str] | None = None,
+) -> list[SavedRun]:
+    """Select one unit, motor file and bench before grouping by test."""
+    check_unit(unit)
+    runs = saved_runs(root)
+    # Before motor files, the rig description was the only identity.
+    if (
+        digest
+        and unit == "unassigned"
+        and not any(r.digest for r in runs if r.unit == unit)
+    ):
+        digest = ""
+    latest: dict[str, SavedRun] = {}
+    names = {test.name for test in TESTS}
+    for run in reversed(runs):
+        outcome = run.info.get("outcome", "interrupted")
+        if outcome != "completed":
+            why = str(outcome)
+        elif run.unit != unit:
+            why = "different unit"
+        elif run.test not in names:
+            why = "unknown test"
+        elif digest is not None and run.digest != digest:
+            why = "different motor file"
+        elif rig is not None and not run.matches(unit, run.digest, rig):
+            why = "different motor or bench"
+        elif run.test in latest:
+            why = "superseded"
+        else:
+            digest = run.digest
+            rig = {"type": run.bench, "motor": run.motor}
+            latest[run.test] = run
+            continue
+        if excluded is not None:
+            excluded.append(f"- {run.folder.name}: {why}.")
+    if not latest:
         raise ValueError(
-            f"There are no completed runs in {root}: complete a run first."
+            f"There are no completed runs in {root} for unit {unit}"
+            " and this motor. Check the selection or complete a run first."
         )
-    motor = runs[-1].motor
-    latest = {run.test: run for run in runs if run.motor == motor}
     return [latest[test.name] for test in TESTS if test.name in latest]
 
 
@@ -103,6 +132,8 @@ def build_datasheet(
     count = f"{len(runs)} run{'' if len(runs) == 1 else 's'}"
     lines = [
         f"# Datasheet: {motor}",
+        "",
+        f"Unit **{runs[0].unit}** {runs[0].label}".rstrip() if runs else "",
         "",
         f"Made {made:%Y-%m-%d %H:%M} by motorbench {__version__} from the"
         f" latest completed run of each test on this motor ({count}).",
@@ -883,8 +914,12 @@ def write_datasheet(
     root: Path,
     published: PublishedSpec | None = None,
     made: datetime | None = None,
+    *,
+    unit: str = "unassigned",
+    digest: str | None = None,
+    rig: Mapping[str, object] | None = None,
 ) -> Path:
-    """Write ``datasheet.md`` in the runs folder and return its path.
+    """Write the unit sheet in the runs folder and return its path.
 
     A rig that names its motor in ``run.json`` must name the one the
     published values are for (decision 024). The simulator describes
@@ -894,7 +929,8 @@ def write_datasheet(
         ValueError: If there is no completed run to report, or the runs
             are of another motor than the published values.
     """
-    runs = latest_runs(root)
+    excluded: list[str] = []
+    runs = latest_runs(root, unit, digest=digest, rig=rig, excluded=excluded)
     named = runs[-1].motor
     if published and isinstance(named, str) and named != published.motor:
         raise ValueError(
@@ -902,7 +938,11 @@ def write_datasheet(
             f" are the {published.motor}'s. Give its motor file."
         )
     text = build_datasheet(runs, published, made or datetime.now())
-    path = root / DATASHEET_NAME
+    if excluded:
+        text += "\n## Runs left out\n\n" + "\n".join(excluded) + "\n"
+    path = root / (
+        DATASHEET_NAME if unit == "unassigned" else f"datasheet-{unit}.md"
+    )
     path.write_text(text, encoding="utf-8")
     return path
 
@@ -924,10 +964,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--motor", type=Path, help="motor file (default: the BotWheel's)"
     )
+    parser.add_argument("--unit", default="unassigned")
     args = parser.parse_args(argv)
     try:
         motor = BOTWHEEL if args.motor is None else load_motor(args.motor)
-        path = write_datasheet(args.runs, motor.published)
+        path = write_datasheet(
+            args.runs, motor.published, unit=args.unit, digest=motor.sha256
+        )
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1

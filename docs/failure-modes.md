@@ -42,4 +42,6 @@ Drive monitoring covers readings from either drive while at least one is enabled
 | A switch opened during a run, such as the guard | The hub drops the drives' enables itself; software checks the switches at a test's start and again after an operator step during a run (audit F81) | SAF-3, rig |
 | The PC stops entirely | The hub's heartbeat drops the drives' enables after 100 ms; ODrive's own watchdog | RT-10, rig |
 
+Runs on two units of the same model can be mistaken for one series. Decision 035 separates the datasheet and measured Kt by unit, motor file and bench. An incorrect ID still requires operator review.
+
 AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

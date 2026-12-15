@@ -404,14 +404,14 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 643 in 35 files | Each module alone, with test doubles |
-| Window | 44 in `test_app.py` | The window, on real Qt in CI |
+| Unit | 645 in 35 files | Each module alone, with test doubles |
+| Window | 46 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 19 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table, audit scope, `COM-2` `D1`, user-manual cradle, supply, CSV, and reference scope, the decision records' and documents' register, the manual's example headline, the references and failure-mode counts, and these counts (F110) |
 | Architecture | 8 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
-| Scripts | 7 in `test_scripts.py` | The scripts run as documented, in commissioning order, with their files' provenance |
+| Scripts | 8 in `test_scripts.py` | The scripts run as documented, in commissioning order, with their files' provenance |
 | Software in the loop | 72 in 19 files | Each test's analysis on the simulator against the model, and both rig checks through a run folder |
 
-Counted on 2026-12-15, after PR 41: 793 test functions; with parameters, pytest collects 1131 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-15, after PR 42: 798 test functions; with parameters, pytest collects 1137 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI at v1.0.0 was 98.68% (6,413 statements, 1,114 branches), with no module under 95% (audit F95). At v0.18.0 it was 98% overall (5,038 statements, 750 branches), and three modules were under 95%:
 
@@ -611,5 +611,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-15, PR 39: v1.2.0, the fixes for F97 to F109 (PRs 35 to 38), released.
 - 2026-12-15, PR 40: F110 fixed and F111 documented. Corrected TST-1's unit count and added a test that holds TST-1 to the test files; described each release and its AI tools in the README.
 - 2026-12-15, PR 41: F112 fixed. The shorted sweep and absorber use the selected winding (decision 021).
+- 2026-12-15, PR 42: Decision 035 separates runs and inherited values by motor unit.
 
 AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.

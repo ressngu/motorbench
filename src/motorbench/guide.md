@@ -22,6 +22,8 @@ The simulated results show that the software measures correctly, since every res
 
 The window lists the setups in the order in which a new rig is commissioned ([decision 026](../../docs/decisions/026-test-groups-in-the-window.md)), and [the hardware phase](../../docs/hardware-phase.md) describes each step in full. Working from the top changes the rig as little as possible, and every test that depends on the cradle's calibration follows the calibration.
 
+Select the motor file and unit before the first check. "Add unit…" records an ID and an optional label. The datasheet and inherited K<sub>t</sub> use only that unit on the matching bench and motor file. Older runs remain unassigned ([decision 035](../../docs/decisions/035-motor-units.md)).
+
 The window opens on "1. Check and calibrate", with "Rig check, locked" selected. The form shows the range allowed by the setting, motor and rig. A tooltip explains each narrower limit. Start checks the settings again. The guide and Signals leave the run controls visible. After a run, "Last readings" identifies the final values and "Open last run" opens the saved folder.
 
 ### Before the rig day
