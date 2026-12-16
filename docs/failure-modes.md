@@ -44,4 +44,6 @@ Drive monitoring covers readings from either drive while at least one is enabled
 
 Runs on two units of the same model can be mistaken for one series. Decision 035 separates the datasheet and measured Kt by unit, motor file and bench. An incorrect ID still requires operator review.
 
+An archived or restored form can exceed present limits. Review reports file differences and adjusted values. Session restoration rejects inadmissible values, and Start repeats the equipment checks (decision 036).
+
 AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

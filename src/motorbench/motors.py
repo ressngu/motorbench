@@ -12,8 +12,8 @@ states its convention, and is converted to motorbench's when read; a
 the thermistor; and ``MotorValues`` collects the values the tests'
 settings take their defaults from.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and
+GPT-6.3 Astra in Codex; reviewed and edited by me.
 """
 
 import hashlib
@@ -227,6 +227,7 @@ class MotorFile:
         published: What its maker publishes.
         limits: What the safety layer holds it to.
         values: What the tests' settings start from.
+        source_text: The UTF-8 text read at load time.
         sha256: The file's SHA-256, so a run can name the exact file.
     """
 
@@ -235,6 +236,7 @@ class MotorFile:
     limits: SafetyLimits
     values: MotorValues
     sha256: str = ""
+    source_text: str = ""
 
 
 BOTWHEEL_FILE: Traversable = (
@@ -274,7 +276,7 @@ def load_motor(path: Path | Traversable) -> MotorFile:
     except MotorFileError as error:
         raise MotorFileError(f"{path.name}: {error}") from None
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    return replace(motor, sha256=digest)
+    return replace(motor, sha256=digest, source_text=content)
 
 
 def _motor_from(data: dict[str, Any]) -> MotorFile:

@@ -22,23 +22,26 @@ in Codex; reviewed and edited by me.
 """
 
 import argparse
+import json
 import math
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pyqtgraph as pg
 from numpy.typing import NDArray
-from PySide6.QtCore import QByteArray, QPoint, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QPoint, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
     QDesktopServices,
     QKeySequence,
     QPalette,
+    QPixmap,
     QShortcut,
 )
 from PySide6.QtSvgWidgets import QSvgWidget
@@ -75,6 +78,7 @@ from motorbench.controller import (
     READINGS,
     TEST_GROUPS,
     TEST_SETUPS,
+    TESTS,
     AskOperator,
     Bench,
     Finished,
@@ -100,7 +104,13 @@ from motorbench.motors import BOTWHEEL, MotorFile, MotorValues, load_motor
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration, TestProcedure
 from motorbench.rigs import SIMULATED_RIG, RigFile, load_rig
-from motorbench.run_folder import check_unit, saved_runs, with_measured_kt
+from motorbench.run_folder import (
+    SavedRun,
+    check_unit,
+    read_saved_run,
+    saved_runs,
+    with_measured_kt,
+)
 from motorbench.signal_diagram import (
     ActivityTracker,
     Colours,
@@ -318,6 +328,25 @@ class TrialAxis(pg.AxisItem):  # type: ignore[misc]
         return labels
 
 
+SESSION_FILE = Path.home() / ".motorbench" / "session.ini"
+"""Window preferences, kept out of run folders (decision 036)."""
+
+
+def session_settings(path: Path) -> QSettings:
+    """Open an explicit INI file, isolated from system preferences."""
+    settings = QSettings(str(path), QSettings.Format.IniFormat)
+    settings.setFallbacksEnabled(False)
+    return settings
+
+
+def test_named(name: object) -> type[TestProcedure[Any, Any]]:
+    """Look up a saved test in the same registry as the selectors."""
+    for test in TESTS:
+        if name == test.name:
+            return test
+    raise ValueError(f"Unknown test {name}. Select a supported test.")
+
+
 class MainWindow(QMainWindow):
     """The motorbench window.
 
@@ -336,11 +365,15 @@ class MainWindow(QMainWindow):
         rig_info: Mapping[str, object] | None = None,
         bench_factory: RigBenchFactory | None = None,
         motor_path: Path | None = None,
+        rig_path: Path | None = None,
+        session: QSettings | None = None,
     ) -> None:
         """Build the window.
 
         Args:
             bench_factory: Reconfigure a physical bench between runs.
+            session: Optional preferences. None bypasses persistence.
+            rig_path: Selected rig file, if supplied.
             motor_path: Selected motor file, if supplied.
             controller: Runs the tests.
             make_bench: Makes the bench for each run; the simulator
@@ -354,6 +387,10 @@ class MainWindow(QMainWindow):
                 test selection (audit F85).
         """
         super().__init__()
+        self.session = session
+        self._rig_path = rig_path
+        self._edits: dict[str, dict[str, float]] = {}
+        self._saved: SavedRun | None = None
         self.controller = controller
         self._make_bench = make_bench
         self._motor = motor
@@ -506,6 +543,12 @@ class MainWindow(QMainWindow):
         identity.addWidget(QLabel("Unit"))
         identity.addWidget(self.unit_box, 1)
         identity.addWidget(self.add_button)
+        self.open_button = QPushButton("Open run…")
+        self.open_button.clicked.connect(self._open_run)
+        identity.addWidget(self.open_button)
+        self.reset_button = QPushButton("Reset to defaults")
+        self.reset_button.clicked.connect(self._reset_test)
+        identity.addWidget(self.reset_button)
         tiles.addLayout(identity, 2, 0, 1, len(READOUT_NAMES) + 1)
         tiles.setRowStretch(3, 1)  # names and values stay together
         self.signals_button = QPushButton("Signals…")
@@ -538,7 +581,17 @@ class MainWindow(QMainWindow):
         self.no_trials.setWordWrap(True)
         self.no_trials.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.no_trials.hide()
-        self.trial_group = titled("Each trial", self.live_plot, self.no_trials)
+        self.saved_note = QLabel()
+        self.saved_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.saved_note.setWordWrap(True)
+        self.saved_result = QTextBrowser()
+        self.trial_group = titled(
+            "Each trial",
+            self.live_plot,
+            self.no_trials,
+            self.saved_note,
+            self.saved_result,
+        )
         self.trace_plot = pg.PlotWidget()
         self.trace_plot.showGrid(x=True, y=True, alpha=0.15)
         self.trace_plot.setLabel("bottom", "Time (s)")
@@ -552,7 +605,14 @@ class MainWindow(QMainWindow):
         self.trace_item = self.trace_plot.plot(
             [], [], pen=pg.mkPen(DATA_COLOUR, width=2), antialias=False
         )
-        self.trace_group = titled("", self.trace_plot)  # named by the test
+        self.saved_plot = QLabel()
+        self.saved_plot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.saved_plot.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored
+        )
+        self.trace_group = titled(
+            "", self.trace_plot, self.saved_plot
+        )  # named by the test
         # A plot asks for the size it already has, so its box ignores
         # that, and the Run box alone sets the bottom row's height.
         self.trace_group.setSizePolicy(
@@ -609,6 +669,98 @@ class MainWindow(QMainWindow):
         self.poll_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.poll_timer.timeout.connect(self._tick)
         self.poll_timer.start(POLL_MS)
+        if session is not None:
+            self._restore(session)
+
+    def _restore(self, settings: QSettings) -> None:
+        geometry = settings.value("geometry")
+        if isinstance(geometry, QByteArray):
+            self.restoreGeometry(geometry)
+        try:
+            speed = int(str(settings.value("speed", 0)))
+            if 0 <= speed < len(SPEEDS):
+                self.speed_box.setCurrentIndex(speed)
+            self.select_unit(
+                str(settings.value("unit", "unassigned")),
+                str(settings.value("label", "")),
+            )
+            changes = json.loads(str(settings.value("edits", "{}")))
+            if isinstance(changes, dict):
+                self._edits = {
+                    k: v for k, v in changes.items() if isinstance(v, dict)
+                }
+            self.select_test(
+                test_named(settings.value("test", DEFAULT_TEST.name))
+            )
+            rig = self.controller.rig_file
+            if settings.value(
+                "motorHash", self._motor.sha256
+            ) != self._motor.sha256 or (
+                rig and settings.value("rigHash", rig.sha256) != rig.sha256
+            ):
+                self._show_status(
+                    (
+                        "Equipment files changed. Review settings. "
+                        + self.status.text()
+                    ).strip(),
+                    error=True,
+                )
+        except (ValueError, TypeError, OverflowError) as error:
+            self._show_status(f"Session incomplete. {error}", error=True)
+
+    def _save(self, settings: QSettings) -> None:
+        settings.setValue("geometry", self.saveGeometry())
+        settings.setValue("speed", self.speed_box.currentIndex())
+        settings.setValue("test", self.chosen_test().name)
+        settings.setValue("unit", self.controller.unit)
+        settings.setValue("label", self.controller.unit_label)
+        settings.setValue(
+            "motor", str(self.motor_path.resolve()) if self.motor_path else ""
+        )
+        settings.setValue(
+            "rig", str(self._rig_path.resolve()) if self._rig_path else ""
+        )
+        settings.setValue("motorHash", self._motor.sha256)
+        if self.controller.rig_file:
+            settings.setValue("rigHash", self.controller.rig_file.sha256)
+        settings.setValue("edits", json.dumps(self._edits))
+        settings.sync()
+
+    def _edit(self, test: str, key: str, value: float) -> None:
+        self._edits.setdefault(test, {})[key] = value
+
+    def _reset_test(self) -> None:
+        self._edits.pop(self.chosen_test().name, None)
+        self._show_test()
+
+    def _apply(self, values: Mapping[str, object]) -> list[str]:
+        """Reject out-of-range values before Qt clamps them."""
+        skipped: list[str] = []
+        for key, box in self.param_boxes.items():
+            if key not in values:
+                continue
+            v = values[key]
+            if (
+                isinstance(v, bool)
+                or not isinstance(v, (int, float))
+                or not box.minimum() <= v <= box.maximum()
+                or (isinstance(box, QSpinBox) and not float(v).is_integer())
+            ):
+                skipped.append(key)
+                continue
+            if (
+                isinstance(box, QDoubleSpinBox)
+                and round(v, box.decimals()) != v
+            ):
+                skipped.append(key)
+                continue
+            if isinstance(box, QSpinBox):
+                box.setValue(int(v))
+            else:
+                box.setValue(v)
+            if box.value() != v:
+                skipped.append(key)
+        return skipped
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         """Stop any running test before the window closes.
@@ -618,6 +770,8 @@ class MainWindow(QMainWindow):
         self.poll_timer.stop()
         try:
             self.controller.close()
+            if self.session is not None:
+                self._save(self.session)
         finally:
             event.accept()
 
@@ -699,6 +853,8 @@ class MainWindow(QMainWindow):
         return index
 
     def _unit_changed(self, index: int) -> None:
+        if self.controller.unit != self.unit_box.itemData(index):
+            self._edits.clear()
         self.controller.unit = self.unit_box.itemData(index)
         self.controller.unit_label = (
             self.unit_box.itemData(index, Qt.ItemDataRole.ToolTipRole) or ""
@@ -750,6 +906,7 @@ class MainWindow(QMainWindow):
         except ValueError as error:
             self._show_status(str(error), error=True)
             return
+        self._edits.clear()
         self.controller.choose_motor(motor)
         self._motor = motor
         self.motor_path = path
@@ -769,6 +926,7 @@ class MainWindow(QMainWindow):
     def _show_test(self) -> None:
         """Rebuild the form and the plots for the chosen test."""
         test_type = self.chosen_test()
+        self._leave_review()
         self.progress.reset()
         self.progress.resetFormat()
         self._show_status("")
@@ -800,6 +958,35 @@ class MainWindow(QMainWindow):
             label.setWordWrap(True)  # a long label takes two lines
             self.form.addRow(label, box)
             self.param_boxes[row.name] = box
+        edits = self._edits.get(test_type.name, {})
+        if edits:
+            skipped = self._apply(edits)
+            for key in skipped:
+                edits.pop(key, None)
+            try:
+                test_type.from_params(
+                    {k: b.value() for k, b in self.param_boxes.items()}, motor
+                )
+            except ValueError:
+                skipped.extend(edits)
+                edits.clear()
+                for row in rows:
+                    editor = self.param_boxes[row.name]
+                    if isinstance(editor, QSpinBox):
+                        editor.setValue(int(row.value))
+                    else:
+                        editor.setValue(row.value)
+            if skipped:
+                self._show_status(
+                    "Defaults restored for " + ", ".join(skipped) + ".",
+                    error=True,
+                )
+            elif not self.status.text():
+                self._show_status("Restored settings. Review before Start.")
+        for key, editor in self.param_boxes.items():
+            editor.valueChanged.connect(
+                partial(self._edit, test_type.name, key)
+            )
         plot = test_type.live_plot
         # A test without trials, such as a rig check, greys the box
         # and says where its result goes instead.
@@ -865,6 +1052,133 @@ class MainWindow(QMainWindow):
                 return self._motor.values
         return values
 
+    def _leave_review(self) -> None:
+        if self._saved:
+            self._folder = None
+            self.readings.setTitle("Live readings")
+        self._saved = None
+        self.start_button.setText("Start")
+        self.saved_note.hide()
+        self.saved_result.hide()
+        self.saved_plot.hide()
+        self.trace_plot.show()
+        self.trial_group.setTitle("Each trial")
+        plot = self.chosen_test().live_plot
+        self.trial_group.setEnabled(plot is not None)
+        self.live_plot.setVisible(plot is not None)
+        self.no_trials.setVisible(plot is None)
+        self.trace_group.setTitle(reading_for(self.chosen_test().trace).title)
+
+    def _open_run(self) -> None:
+        folder = QFileDialog.getExistingDirectory(
+            self, "Open run", str(self.controller.root)
+        )
+        if folder:
+            try:
+                self.open_run(Path(folder))
+            except (OSError, ValueError) as error:
+                self._show_status(str(error), error=True)
+
+    def open_run(self, folder: Path) -> None:
+        """Review a folder without applying its equipment or limits."""
+        if self._active_run or self.controller.running:
+            return
+        run = read_saved_run(folder)
+        if not run or not isinstance(run.info.get("settings"), dict):
+            raise ValueError("Choose a run folder with readable settings.")
+        test = test_named(run.test)
+        values = run.info["settings"]
+        warnings = []
+        for name, source in (
+            ("motor", self._motor),
+            ("rig", self.controller.rig_file),
+        ):
+            file = folder / f"{name}.toml"
+            record = run.info.get(name + "_file", {})
+            if (
+                isinstance(record, dict)
+                and source
+                and record.get("sha256") not in (None, source.sha256)
+            ):
+                warnings.append(f"The {name} hash differs.")
+            if not file.is_file():
+                warnings.append(f"{file.name} is unavailable.")
+            elif (
+                not source
+                or file.read_text(encoding="utf-8", errors="replace")
+                != source.source_text
+            ):
+                warnings.append(f"{file.name} differs from the current file.")
+        if run.bench != self._rig_info.get("type"):
+            warnings.append("The bench type has changed.")
+        self.select_unit(run.unit, run.label)
+        self._edits.pop(test.name, None)
+        self.select_test(test)
+        skipped = self._apply(values)
+        if skipped:
+            warnings.append(
+                "Check adjusted settings: " + ", ".join(skipped) + "."
+            )
+        try:
+            procedure = test.from_params(
+                {k: b.value() for k, b in self.param_boxes.items()},
+                self.motor_values(test),
+            )
+            fixed = json.loads(json.dumps(procedure.settings_dict()))
+            if any(
+                values.get(k) != v
+                for k, v in fixed.items()
+                if k not in self.param_boxes
+            ):
+                warnings.append("Fixed settings differ. Current values apply.")
+        except ValueError as error:
+            warnings.append(str(error))
+        self._saved = run
+        self._folder = folder
+        self.readings.setTitle("Saved run")
+        for label in self.readout_values.values():
+            label.setText(NO_READING)
+        self.live_plot.hide()
+        self.no_trials.hide()
+        self.trace_plot.hide()
+        self.trace_group.setTitle("Saved plot")
+        self.trial_group.setEnabled(True)
+        self.trial_group.setTitle("Saved result")
+        self.saved_note.setText(
+            f"{run.started:%Y-%m-%d %H:%M}  {folder.name}\n"
+            + " ".join(warnings)
+        )
+        self.saved_note.setToolTip(str(folder.resolve()))
+        self.saved_note.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        self.saved_note.show()
+        self.saved_result.setPlainText(
+            str(run.info.get("outcome", "interrupted"))
+            + "\n"
+            + "\n".join(f"{k} = {v}" for k, v in run.summary.items())
+        )
+        self.saved_result.show()
+        image = QPixmap(str(folder / "plot.png"))
+        if image.isNull():
+            self.saved_plot.setText("No saved plot is available.")
+        else:
+            self.saved_plot.setPixmap(
+                image.scaled(
+                    max(1, self.trace_group.width() - 28),
+                    max(1, self.trace_group.height() - 40),
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        self.saved_plot.show()
+        self.start_button.setText("Run again")
+        self._show_status(
+            " ".join(warnings) or "Saved run. Run again uses current limits.",
+            error=bool(warnings),
+        )
+        self._update_controls()
+
     def _start(self) -> None:
         """Start the chosen test with the form's values."""
         test_type = self.chosen_test()
@@ -888,6 +1202,7 @@ class MainWindow(QMainWindow):
         except ValueError as error:  # the rig is not set up for it
             self._show_status(str(error), error=True)
             return
+        self._leave_review()
         self._active_run = True
         self.readings.setTitle("Live readings")
         for value in self.readout_values.values():
@@ -1039,6 +1354,8 @@ class MainWindow(QMainWindow):
         idle = not (self._active_run or self.controller.running)
         self.start_button.setEnabled(idle and not self._range_error)
         self.continue_button.setEnabled(self._asking and not idle)
+        self.open_button.setEnabled(idle)
+        self.reset_button.setEnabled(idle)
         self.unit_box.setEnabled(idle)
         self.add_button.setEnabled(idle)
         self.motor_button.setEnabled(idle)
@@ -1322,6 +1639,7 @@ def main(
     argv: Sequence[str] | None = None,
     *,
     bench_factory: RigBenchFactory | None = None,
+    session_path: Path | None = None,
 ) -> int:
     """Open the window on the simulated bench or a configured rig bench.
 
@@ -1342,22 +1660,60 @@ def main(
         type=Path,
         help="rig file (default: the simulated bench's)",
     )
+    parser.add_argument(
+        "--fresh", action="store_true", help="Bypass saved preferences."
+    )
     args, qt_args = parser.parse_known_args(argv)
+    session = (
+        None if args.fresh else session_settings(session_path or SESSION_FILE)
+    )
+    warnings = []
+
+    def load_file[T](
+        key: str, path: Path | None, loader: Callable[[Path], T], default: T
+    ) -> tuple[T, Path | None]:
+        if path is not None:
+            return loader(path), path
+        saved = session.value(key) if session else None
+        if saved:
+            try:
+                return loader(Path(str(saved))), Path(str(saved))
+            except ValueError:
+                warnings.append(
+                    f"Saved {key} file unavailable. Using the default."
+                )
+        return default, None
+
     try:
-        rig_file = SIMULATED_RIG if args.rig is None else load_rig(args.rig)
+        rig_file, rig_path = load_file(
+            "rig", args.rig, load_rig, SIMULATED_RIG
+        )
         make_bench: BenchFactory
         if bench_factory is None:
-            motor = simulated_motor(args.motor)
+            motor, motor_path = load_file(
+                "motor", args.motor, simulated_motor, BOTWHEEL
+            )
 
             def sim_bench(
                 speed: float | None, configuration: Configuration
             ) -> Bench:
-                return SimBench(configuration=configuration, speed=speed)
+                seed = 0
+                if window._saved:
+                    rig = window._saved.info.get("rig")
+                    if isinstance(rig, dict):
+                        value = rig.get("seed")
+                        if isinstance(value, int) and value >= 0:
+                            seed = value
+                return SimBench(
+                    configuration=configuration, speed=speed, seed=seed
+                )
 
             make_bench = sim_bench
             rig_info: Mapping[str, object] = SimBench().describe()
         else:
-            motor = BOTWHEEL if args.motor is None else load_motor(args.motor)
+            motor, motor_path = load_file(
+                "motor", args.motor, load_motor, BOTWHEEL
+            )
             make_bench, rig_info = bench_factory(rig_file, motor)
     except ValueError as error:
         print(error, file=sys.stderr)
@@ -1377,7 +1733,11 @@ def main(
         motor,
         rig_info=rig_info,
         bench_factory=bench_factory,
-        motor_path=args.motor,
+        motor_path=motor_path,
+        rig_path=rig_path,
+        session=session,
     )
+    if warnings:
+        window._show_status(" ".join(warnings), error=True)
     window.show()
     return qt_app.exec()
