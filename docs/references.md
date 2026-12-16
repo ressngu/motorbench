@@ -84,8 +84,16 @@ The guide links each source by the DOI or address given here (decision 034); the
 
 Software documentation (Python, Qt, pyqtgraph, uv, pytest-qt, GitHub, WCAG) is cited in decisions 003, 004, 010 and 024 for how the tools behave. It was not re-checked in this audit.
 
+## Interface design
+
+Decision 038 applies the following design guidance to the Qt window. WCAG is a contrast and focus reference for this desktop interface.
+
+- Nielsen, J. [10 Usability Heuristics for User Interface Design](https://www.nngroup.com/articles/ten-usability-heuristics/), heuristics 1, 3 and 6. Show the current state, permit cancellation and keep context visible.
+- Yablonski, J. *Laws of UX*, [Fitts’s Law](https://lawsofux.com/fittss-law/) and [Law of Proximity](https://lawsofux.com/law-of-proximity/). Keep STOP large and group related actions.
+- W3C. WCAG 2.2, [1.4.3 Contrast (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) and [2.4.7 Focus Visible](https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html). Check normal text at 4.5:1 and retain keyboard focus indicators.
+
 ## Citation form
 
 Two inconsistencies were found. Decision 025 gave Lecture 17 a title it does not have; corrected with a dated note. Lee et al. (2023) appears both with its full author list and as "Lee, U. H., et al."; this page gives the full list, and the accepted records are left as they are. Every entry above is the form to cite: a report or a new record takes its references from this page (audit F21).
 
-AI usage: options researched and text drafted with Claude and Gemini 4 Neon in Antigravity; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6.3 Astra in Codex; I made the decisions and reviewed the text.

@@ -97,7 +97,10 @@ DEVICES: tuple[Device, ...] = (
     Device("voltage", "Voltage probe, 10:1", AD3, "USB"),
     Device("current_probe", "Current probe, ACS724", AD3, "USB"),
     Device(
-        "operator", "Operator", "Operator at the rig", "Status bar, Continue"
+        "operator",
+        "Operator",
+        "Operator at the rig",
+        "Operator panel, Continue",
     ),
 )
 """Every device of the rig, grouped by board, in the window's order.

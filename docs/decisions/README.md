@@ -41,5 +41,6 @@ Each record gives a design decision: its context, the options weighed with the e
 | [035](035-motor-units.md) | Motor units and datasheets | 2026-12-15 | 0 |
 | [036](036-saved-runs-and-session.md) | Saved runs and session restoration | 2026-12-15 | 0 |
 | [037](037-test-status-and-readiness.md) | Test status and readiness | 2026-12-15 | 0 |
+| [038](038-operator-steps-and-checks.md) | Operator steps, check results and setting sources | 2026-12-15 | 2 |
 
 AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

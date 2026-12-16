@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, Qt, QUrl
 from PySide6.QtGui import QColor, QPalette
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QDoubleSpinBox,
@@ -61,7 +62,7 @@ from motorbench.guide import GENERAL_PAGES
 from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.interfaces import DriveState
 from motorbench.loop_response import LoadedSpeedLoopTest, SpeedLoopTest
-from motorbench.motors import BOTWHEEL, BOTWHEEL_FILE
+from motorbench.motors import BOTWHEEL, BOTWHEEL_FILE, load_motor
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration
 from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
@@ -119,7 +120,7 @@ def test_the_window_is_three_rows_of_two_boxes(window: MainWindow) -> None:
     ]
     assert titles == [
         ["Test", "Live readings"],
-        ["Settings", "Each trial"],
+        ["Settings", "Rig checks"],
         ["Run", "Drive current"],
     ]
     assert [window.grid.rowStretch(row) for row in (0, 1, 2)] == [0, 1, 0]
@@ -223,6 +224,8 @@ def test_a_failed_rig_check_shows_as_an_error(
         lambda: "rig checks failed" in window.status.text(), timeout=15_000
     )
     assert window.status.styleSheet() == ERROR_STYLE
+    # Decision 038. The two reversed holds also fail in the table.
+    assert any(cell(window, i, 3) == "Fail" for i in range(11))
 
 
 def test_open_folder_shows_the_last_run(
@@ -338,7 +341,14 @@ def test_escape_is_wired_to_stop(qtbot: QtBot, window: MainWindow) -> None:
 def test_closing_the_window_stops_the_test(window: MainWindow) -> None:
     window.speed_box.setCurrentIndex(REAL_TIME)
     window.start_button.click()
-    window.close()
+    # Decision 038. An accidental close leaves the run in progress.
+    assert not window.close()
+    assert window.exit_prompt.isVisible()
+    window.exit_prompt.reject()
+    assert window.controller.running
+    assert not window.close()
+    window.exit_prompt.accept()
+    assert not window.isVisible()
     assert not window.controller.running
 
 
@@ -358,7 +368,7 @@ def test_each_test_is_offered_under_its_setup(window: MainWindow) -> None:
         offered = [
             window.test_box.itemText(i) for i in range(window.test_box.count())
         ]
-        assert offered == [f"○ {test.title}" for test in tests]
+        assert offered == [f"○\u2003{test.title}" for test in tests]
         assert window.chosen_test() is tests[0]  # the setup's first
         assert window.setup_note.text() == TEST_SETUPS[heading]
         assert window.method_label.text() == tests[0].method
@@ -378,14 +388,16 @@ def test_the_window_opens_on_the_locked_check(window: MainWindow) -> None:
 
 
 def test_a_test_without_trials_greys_its_plot(window: MainWindow) -> None:
-    # The rig checks and the resonance have no trials to plot as they
-    # run: the box is greyed, and says where the result goes instead.
+    # Decision 038. Rig checks have a table. Resonance still has
+    # neither a table nor trials.
     for test_type in TESTS:
         window.select_test(test_type)
         has_trials = test_type.live_plot is not None
-        assert window.trial_group.isEnabled() is has_trials
+        table = test_type in (DrivenRigCheck, LockedRigCheck)
+        assert window.trial_group.isEnabled() is (has_trials or table)
+        assert window.check_table.isHidden() is not table
         assert window.live_plot.isHidden() is not has_trials
-        assert window.no_trials.isHidden() is has_trials
+        assert window.no_trials.isHidden() is (has_trials or table)
     without = {t for t in TESTS if t.live_plot is None}
     assert without == {LockedRigCheck, DrivenRigCheck, CradleResonanceTest}
 
@@ -534,7 +546,7 @@ def test_a_loop_test_plots_gain_against_log_frequency(
 def test_a_test_that_needs_the_operator_waits_for_continue(
     qtbot: QtBot, window: MainWindow
 ) -> None:
-    # Decision 018: the status bar says what to hang, and the test goes
+    # Decisions 018 and 038. The panel gives the mass. The test goes
     # on only when Continue is pressed.
     window.select_test(CalibrationTest)
     window.speed_box.setCurrentIndex(FASTEST)
@@ -560,8 +572,17 @@ def test_a_test_that_needs_the_operator_waits_for_continue(
         qtbot.waitUntil(asked_or_done, timeout=10_000)
         if not window.continue_button.isEnabled():
             break
-        assert window.status.text().startswith(("Hang", "Take"))
+        assert window.operator_panel.isVisible()
+        assert "Paused" in window.progress.format()
+        assert window.instruction.text().startswith(("Hang", "Take"))
+        assert f"{asked + 1} of 16" in window.operator_panel.title()
+        assert window.status.text() == "Waiting for operator."
+        if not asked:
+            start = window._started_s
+            qtbot.wait(120)
         window.continue_button.click()
+        if not asked:
+            assert window._started_s >= start + 0.1
         asked += 1
     assert asked == 16  # 2 sides, 2 series, up 2, down 1, off
     qtbot.waitUntil(lambda: window.status.text().startswith("Sensitivity"))
@@ -571,7 +592,7 @@ def test_a_test_that_needs_the_operator_waits_for_continue(
 def test_the_kt_test_asks_for_each_new_lock_angle(
     qtbot: QtBot, window: MainWindow
 ) -> None:
-    # Decision 027: between angles the status bar says where to turn
+    # Decisions 027 and 038. The panel gives the next angle of
     # the rotor, and the Angle reading shows where it locked.
     window.speed_box.setCurrentIndex(FASTEST)
     window.select_test(TorqueConstantTest)
@@ -582,10 +603,11 @@ def test_the_kt_test_asks_for_each_new_lock_angle(
         assert isinstance(box, QDoubleSpinBox)
         box.setValue(value)
     window.start_button.click()
-    asked = []
+    asked: list[str] = []
     for _ in range(2):
         qtbot.waitUntil(window.continue_button.isEnabled, timeout=15_000)
-        asked.append(window.status.text())
+        assert f"angle {len(asked) + 2} of 3" in window.operator_panel.title()
+        asked.append(window.instruction.text())
         window.continue_button.click()
     qtbot.waitUntil(
         lambda: window.status.text().startswith("Kt = "), timeout=15_000
@@ -643,10 +665,31 @@ def test_make_datasheet_writes_it_and_opens_it(
     )
     window.datasheet_button.click()
     path = tmp_path / DATASHEET_NAME
-    assert window.status.text() == f"Datasheet written to {path}"
-    assert opened == [QUrl.fromLocalFile(str(path.resolve()))]
+    # Decision 038. A one-test report has one labelled figure.
+    report = path.with_suffix(".html")
+    assert window.status.text() == f"Datasheet written to {report}"
+    assert opened == [QUrl.fromLocalFile(str(report.resolve()))]
+    html = report.read_text(encoding="utf-8")
+    assert html.count("<figure>") == 1
+    assert "Figure 1" in html
+    assert "Torque constant" in html
+    assert "plot.png" in html
+    assert "Speed loop" not in html
+    assert "Published, not measured" not in html
+    assert "lock_angles" in html
+    assert "@media print" in html
     text = path.read_text(encoding="utf-8")
     assert "| Torque constant, Kt |" in text
+    assert "Published, not measured" not in text
+    # Decision 038. Do not describe an unperformed second method.
+    window.select_test(PhaseTest)
+    window.start_button.click()
+    qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
+    window.datasheet_button.click()
+    combined = report.read_text(encoding="utf-8")
+    assert "Figure 2" in combined
+    assert "Motor constant Km" in combined
+    assert "shorted-drag test" not in combined
 
 
 def test_the_inertia_test_starts_from_the_measured_kt(
@@ -656,6 +699,8 @@ def test_the_inertia_test_starts_from_the_measured_kt(
     # on this bench and motor, the tests that turn current into torque
     # start from its Kt, as the box can hold it.
     window.select_test(InertiaFrictionTest)
+    # Decision 038. Default sources stay beside the form.
+    assert "motor file" in window.source_note.text()
     assert window.param_boxes["kt_nm_a"].value() == 0.951  # published
     bench = SimBench()
     settings = replace(TorqueConstantTest.defaults(), trials=1, lock_angles=1)
@@ -671,6 +716,8 @@ def test_the_inertia_test_starts_from_the_measured_kt(
     measured = round(result.kt_nm_a, 4)  # Kt at one lock angle: 0.9319
     assert measured != 0.951
     assert window.param_boxes["kt_nm_a"].value() == measured
+    folder = next(window.controller.root.glob("*_torque_constant"))
+    assert folder.name in window.source_note.text()
 
 
 @pytest.mark.parametrize("bad_kt", [-0.951, 50.0])
@@ -1120,6 +1167,10 @@ def test_review_and_repeat(
     assert not window.controller.running
     assert all(v.text() == NO_READING for v in window.readout_values.values())
     assert not window.saved_plot.pixmap().isNull()
+    # Decision 038. Open the original plot without starting a run.
+    window.enlarge_button.click()
+    assert window.plot_window.isVisible()
+    assert not window.controller.running
     window.speed_box.setCurrentIndex(FASTEST)
     window.start_button.click()
     qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
@@ -1183,6 +1234,8 @@ def test_legacy_folder_can_be_reviewed(window: MainWindow) -> None:
     assert window.chosen_test() is TorqueConstantTest
     assert "unavailable" in window.saved_note.text()
     assert "kt_nm_a" in window.saved_result.toPlainText()
+    # Decision 038. Read the estimate and unit before raw field names.
+    assert "N·m/A" in window.saved_result.toPlainText().split("kt_nm_a")[0]
     assert window.controller.unit == "unassigned"
     window.reset_button.click()
     assert window.start_button.text() == "Start"
@@ -1309,3 +1362,176 @@ def test_readiness_uses_current_calibration_and_rig(
     window.select_test(TorqueConstantTest)
     assert "correction available" in window.readiness.text()
     assert "needs review" in window.readiness.text()
+
+
+def test_check_table_is_live_and_reopens(
+    window: MainWindow, qtbot: QtBot, tmp_path: Path
+) -> None:
+    # Decision 038. Clock and cradle rows arrive before both holds.
+    window.start_button.click()
+    table = window.check_table
+    qtbot.waitUntil(lambda: table.rowCount() >= 1, timeout=8000)
+    assert window.controller.running
+    window.stop_button.click()
+    qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
+    window.speed_box.setCurrentIndex(FASTEST)
+    for test in (DrivenRigCheck, LockedRigCheck):
+        count = 13 if test is DrivenRigCheck else 11
+        window.select_test(test)
+        window.start_button.click()
+        qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
+        assert table.rowCount() == count
+        rows = [[cell(window, i, j) for j in range(4)] for i in range(count)]
+        assert all(row[1] and row[2] and row[3] == "Pass" for row in rows)
+        folder = next(
+            p.parent for p in tmp_path.glob(f"*_{test.name}*/summary.json")
+        )
+        window.open_run(folder)
+        assert rows == [
+            [cell(window, i, j) for j in range(4)] for i in range(count)
+        ]
+
+
+def test_form_fits_at_default_width(window: MainWindow, qtbot: QtBot) -> None:
+    # Decision 038. The whole form is accessible by vertical scroll.
+    for test in TESTS:
+        window.select_test(test)
+        qtbot.wait(25)
+        assert window.settings_scroll.horizontalScrollBar().maximum() == 0
+        for box in window.param_boxes.values():
+            assert box.width() >= box.minimumSizeHint().width()
+
+
+def test_keyboard_and_contrast_in_the_refined_window(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    # Decision 038. A keyboard path connects the form to the actions.
+    assert contrast("#075e68", "#ffffff") >= MIN_CONTRAST
+    assert contrast("#8ddcdc", "#2b2b2b") >= MIN_CONTRAST
+    assert contrast("#374955", "#f3f3f3") >= MIN_CONTRAST
+    assert contrast("#d7dfe6", "#303437") >= MIN_CONTRAST
+    assert contrast("#374955", "#e8eef2") >= MIN_CONTRAST
+    window.resize(1024, 700)
+    assert window.width() == 1024
+    assert window.motor_button.width() >= 140
+    assert window.unit_box.width() < window.motor_button.width()
+    assert window.method_label.contentsMargins().top() >= 8
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow)
+    # Decision 038. Launch at the test, with room before its notes.
+    assert window.test_box.hasFocus()
+    assert not window.motor_button.hasFocus()
+    assert window.settings_divider.isVisible()
+    assert window.settings_divider.y() >= (
+        window.settings_scroll.geometry().bottom() + 7
+    )
+    QTest.keyClick(window.test_box, Qt.Key.Key_Tab)
+    assert window.guide_button.hasFocus()
+    QTest.keyClick(window.guide_button, Qt.Key.Key_Tab)
+    first = next(iter(window.param_boxes.values()))
+    assert first.hasFocus()
+    assert first.accessibleName()
+    assert window.stop_button.isVisible()
+
+
+def test_legacy_checks_have_verdicts(window: MainWindow) -> None:
+    # Decision 038. Reconstruct the bands without an archive.
+    root = Path(__file__).parents[1] / "data" / "runs-0.25.0"
+    for test in (LockedRigCheck, DrivenRigCheck):
+        count = 10 if test is LockedRigCheck else 13
+        window.open_run(next(root.glob(f"*_{test.name}")))
+        assert window.check_table.rowCount() == count
+
+
+def cell(window: MainWindow, row: int, column: int) -> str:
+    """Return a populated rig-check cell."""
+    item = window.check_table.item(row, column)
+    assert item is not None
+    return item.text()
+
+
+def test_guide_navigation_and_signals_detail(window: MainWindow) -> None:
+    # Decision 038. Search the page and read unabridged signals.
+    window.guide_button.click()
+    guide = window.guide_window
+    guide.search.setText("cradle")
+    assert guide.shown == "Rig check, locked"
+    assert guide.match_count.text().startswith("1 of ")
+    start = guide.text.textCursor().position()
+    QTest.keyClick(guide.search, Qt.Key.Key_Return)
+    assert guide.text.textCursor().position() > start
+    guide.previous_match.click()
+    assert guide.text.textCursor().position() == start
+    guide.search.setText("absent phrase")
+    assert guide.match_count.text() == "No matches"
+    assert not guide.next_match.isEnabled()
+    window.guide_button.click()
+    assert not guide.search.text()
+    assert guide.shown == window.chosen_test().title
+    window.signals_button.click()
+    signals = window.signals_window
+    assert signals.details.rowCount() == len(DEVICES)
+    assert "Operator panel" in signals.svg
+    device = signals.details.item(0, 0)
+    assert device
+    assert device.text() == DEVICES[0].name
+
+
+def test_prepare_a_motor_file_without_changing_the_simulation(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Decision 038. Never inherit a BotWheel limit or overwrite a file.
+    out = tmp_path / "sample.toml"
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", lambda *_: (str(out), "")
+    )
+    window.new_motor.trigger()
+    form = window.motor_editor
+    assert all(not entry.text() for entry in form.fields.values())
+    form.save.click()
+    assert not out.exists()
+    assert form.error.text()
+    for key, entry in form.fields.items():
+        entry.setText(
+            {
+                "name": "Another model",
+                "source": 'Lab "A"',
+                "continuous_current_a": "2",
+                "peak_current_a": "6",
+                "min_bus_v": "30",
+                "max_bus_v": "40",
+                "max_temp_c": "80",
+                "encoder_counts": "256",
+            }.get(key, "1")
+        )
+    form.direct.setChecked(True)
+    form.save.click()
+    assert load_motor(out).name == "Another model"
+    assert window._motor == BOTWHEEL
+    assert "simulator" in window.status.text()
+    assert window.isVisible()
+
+
+def test_report_requires_the_selected_rig(
+    window: MainWindow,
+    tmp_path: Path,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Decision 038. A different rig file cannot supply a result.
+    monkeypatch.setattr(
+        app, "QDesktopServices", SimpleNamespace(openUrl=lambda *_: None)
+    )
+    window.controller._rig_file = SIMULATED_RIG
+    window.select_test(TorqueConstantTest)
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.param_boxes["lock_angles"].setValue(1)
+    window.start_button.click()
+    qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
+    file = next(tmp_path.glob("*/run.json"))
+    meta = json.loads(file.read_text(encoding="utf-8"))
+    meta["rig_file"]["sha256"] = "different"
+    file.write_text(json.dumps(meta), encoding="utf-8")
+    window.datasheet_button.click()
+    assert "no completed runs" in window.status.text()
+    assert not (tmp_path / DATASHEET_NAME).exists()

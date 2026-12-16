@@ -4,9 +4,11 @@ A procedure calls ``events.emit(...)`` whenever it has new data. It
 does not know who is listening: the run folder, the GUI, a test, or
 nobody. That is the observer pattern.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and GPT-6.3 Astra in Codex; reviewed and
+edited by me.
 """
 
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
@@ -90,8 +92,44 @@ class Progress:
     unit: str = "trials"
 
 
+@dataclass(frozen=True)
+class Check:
+    """One measurement against what the tests assume.
+
+    Attributes:
+        key: Short name, for the summary, such as ``"cradle_rate_hz"``.
+        label: What is checked, in the operator's words.
+        measured: What the rig gave.
+        low: Smallest value that passes.
+        high: Largest value that passes.
+        unit: Unit of the three values.
+    """
+
+    key: str
+    label: str
+    measured: float
+    low: float
+    high: float
+    unit: str = ""
+
+    @property
+    def passed(self) -> bool:
+        """Whether the measurement is within its band (NaN fails)."""
+        return self.low <= self.measured <= self.high
+
+    def describe(self) -> str:
+        """Say what was measured and what was expected."""
+        unit = f" {self.unit}" if self.unit else ""
+        if math.isinf(self.high):
+            expected = f"at least {self.low:.4g}{unit}"
+        else:
+            expected = f"{self.low:.4g} to {self.high:.4g}{unit}"
+        return f"{self.label}: {self.measured:.4g}{unit}, expected {expected}"
+
+
 type Event = (
-    TorqueSamples
+    Check
+    | TorqueSamples
     | VoltageSamples
     | CurrentSamples
     | AngleSamples

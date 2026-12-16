@@ -495,7 +495,7 @@ sequenceDiagram
         Run->>TestProcedure: run(rig, events)
         loop each trial
             TestProcedure->>Sinks: emit(DriveStates, TorqueSamples, ...)
-            TestProcedure->>Sinks: emit(TrialRow, Progress)
+            TestProcedure->>Sinks: emit(TrialRow, Check, Progress)
         end
         TestProcedure-->>Run: result
         Run->>Sinks: run.json outcome, summary.json, plot.png
@@ -555,11 +555,14 @@ No shared module imports a test's module, except `controller.py`, which lists th
 | `signals.py` | `SignalLog` and the traced devices: what a run sent each device and what it returned, and `DEVICES`, with each device's board and link (decision 033) |
 | `signal_diagram.py` | The Signals view's diagram of the rig's boards, links and traffic, built as SVG; `ActivityTracker` marks the arrows with recent traffic (decision 034) |
 | `guide.py`, `guide.md`, `guide_figures/` | The guide the window's "?" opens: the purpose of motorbench, the rig day, the Signals view, each setup and each test with its figure and references; `page_html` converts a page to the HTML the window shows (decisions 033 and 034) |
-| `app.py` | The window; `TracePoints`, the time plot's points in arrays that grow; `GuideWindow` and `SignalsWindow`, which open beside it |
+| `report.py` | Printable HTML using the datasheet calculations, recorded settings and embedded plots of the selected runs (decision 038) |
+| `app.py` | The window and `MotorEditor`, which validates a new file through the motor loader before saving it; `TracePoints`, the time plot's points in arrays that grow; `GuideWindow` and `SignalsWindow`, which open beside it |
 | `datasheet.py` | The datasheet summary, the comparisons between tests, Km, BWPI and UBUL, the cradle calibration each run used, and its command |
 
 ---
 
 MainWindow reads one SavedRun for review and stores preferences through QSettings in an explicit INI file (decision 036). The motor and rig loaders retain the text that Run archives before execution. Preferences never reach the device interfaces directly.
+
+The Check value in events.py travels through the same queue as Progress. Rig checks emit rows as readings become available. Their analysis and saved-run display share the band calculations in rig_check.py (decision 038).
 
 AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

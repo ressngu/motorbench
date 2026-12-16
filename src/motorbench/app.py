@@ -22,13 +22,16 @@ in Codex; reviewed and edited by me.
 """
 
 import argparse
+import itertools
 import json
 import math
+import re
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from functools import partial
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -43,11 +46,15 @@ from PySide6.QtGui import (
     QKeySequence,
     QPalette,
     QPixmap,
+    QResizeEvent,
     QShortcut,
+    QTextCursor,
 )
 from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDoubleSpinBox,
@@ -57,15 +64,24 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMainWindow,
+    QMenu,
     QProgressBar,
     QPushButton,
     QScrollArea,
     QSizePolicy,
     QSpinBox,
+    QSplitter,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
     QTextBrowser,
+    QTextEdit,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -87,14 +103,16 @@ from motorbench.controller import (
     Stopped,
     angle_name,
     display_value,
+    operator_steps,
     preceding_check,
     progress_text,
     reading_for,
     readout,
+    saved_checks,
     test_status,
 )
-from motorbench.datasheet import write_datasheet
-from motorbench.events import DriveStates, Progress, TrialRow
+from motorbench.datasheet import with_cradle, write_datasheet
+from motorbench.events import Check, DriveStates, Progress, TrialRow
 from motorbench.guide import (
     GENERAL_PAGES,
     GuidePage,
@@ -102,11 +120,19 @@ from motorbench.guide import (
     package_dir,
     page_html,
 )
-from motorbench.interfaces import DriveState
-from motorbench.motors import BOTWHEEL, MotorFile, MotorValues, load_motor
+from motorbench.interfaces import DriveState, RelockRotor
+from motorbench.motors import (
+    BOTWHEEL,
+    CONVENTIONS,
+    MotorFile,
+    MotorValues,
+    load_motor,
+    parse_motor,
+)
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration, TestProcedure
 from motorbench.rigs import SIMULATED_RIG, RigFile, load_rig
+from motorbench.rounding import with_interval
 from motorbench.run_folder import (
     SavedRun,
     check_unit,
@@ -143,7 +169,7 @@ SPEEDS: tuple[tuple[str, float | None], ...] = (
 READOUT_NAMES = tuple(reading.name for reading in READINGS)
 """The live readings shown along the top, such as ``"Current"``."""
 
-LEFT_WIDTH = 392
+LEFT_WIDTH = 420
 """Width of the left column: the test, its settings and the Run box."""
 
 NO_READING = "—"
@@ -219,10 +245,9 @@ GUIDE_TREE_WIDTH = 280
 """Width of the guide's list of pages."""
 
 SIGNALS_CAPTION = (
-    "Each test calls the devices through their interfaces, below the"
-    " run's safety layer. The simulator serves these calls now; on the"
-    " rig, each board's adapter carries the same calls over the link"
-    " shown (decisions 001 and 034)."
+    "Arrows show commands and responses. Highlighted links carried"
+    " traffic in the last second. The Latest values tab lists full messages"
+    " and counts since Start."
 )
 """The Signals view's explanation of what the diagram shows."""
 
@@ -412,6 +437,23 @@ class MainWindow(QMainWindow):
             self._rig_info = dict(rig_info)
         self._is_simulator = self._rig_info.get("type") == "simulator"
         self._active_run = False
+        self._confirmed = False
+        self.exit_prompt = QDialog(self)
+        self.exit_prompt.setWindowTitle("Close motorbench?")
+        prompt = QVBoxLayout(self.exit_prompt)
+        prompt.addWidget(
+            QLabel("A test is running. Stop the test and close motorbench?")
+        )
+        actions = QHBoxLayout()
+        prompt.addLayout(actions)
+        stay = QPushButton("Keep running")
+        stay.setDefault(True)
+        stay.clicked.connect(self.exit_prompt.reject)
+        leave = QPushButton("Stop and close")
+        leave.clicked.connect(self.exit_prompt.accept)
+        actions.addWidget(stay)
+        actions.addWidget(leave)
+        self.exit_prompt.accepted.connect(self._confirm_exit)
         self._folder: Path | None = None
         self._started_s = 0.0
         self.live_points: tuple[list[float], list[float]] = ([], [])
@@ -421,6 +463,23 @@ class MainWindow(QMainWindow):
         self._trace_reading = READINGS[0]  # set for each test
         self.setWindowTitle("motorbench")
         self.resize(1200, 750)
+        # Decision 038. Retain native editors and palette contrast.
+        dark = self.palette().window().color().lightness() < 128
+        accent = "#8ddcdc" if dark else "#075e68"
+        edge = "#515b65" if dark else "#ced8df"
+        locked_ink = "#d7dfe6" if dark else "#374955"
+        self.setStyleSheet(
+            f"QGroupBox {{ border: 1px solid {edge}; border-radius: 6px;"
+            " margin-top: 10px; padding: 9px 4px 3px; }"
+            f"QGroupBox::title {{ color: {accent}; subcontrol-origin: margin;"
+            " left: 9px; padding: 0 4px; }"
+            "QPushButton, QToolButton, QComboBox { min-height: 24px; }"
+            "QComboBox:disabled, QAbstractSpinBox:disabled"
+            f" {{color: {locked_ink};}}"
+            "QPushButton:focus,QToolButton:focus {"
+            f" border: 2px solid {accent};"
+            " border-radius: 4px; }"
+        )
 
         # Left: the test, its settings, and the Run box.
         # First the rig's setup, numbered in the order a new rig is
@@ -432,8 +491,12 @@ class MainWindow(QMainWindow):
         self.setup_note = QLabel()
         self.setup_note.setWordWrap(True)
         self.test_box = QComboBox()
+        self.test_box.setAccessibleName("Test")
+        self.setup_box.setAccessibleName("Setup")
         self.guide_button = QToolButton()
         self.guide_button.setText("?")
+        self.guide_button.setAccessibleName("Test guide")
+        self.guide_button.setMinimumWidth(30)
         self.guide_button.setToolTip(
             "Open the guide to this test: its purpose, procedure, rig"
             " signals and references"
@@ -463,25 +526,55 @@ class MainWindow(QMainWindow):
         # the test (decision 004).
         form_widget = QWidget()
         form_widget.setLayout(self.form)
-        settings_scroll = QScrollArea()
+        self.settings_scroll = settings_scroll = QScrollArea()
+        self.form.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        )
+        self.form.setVerticalSpacing(5)
         settings_scroll.setWidget(form_widget)
         settings_scroll.setWidgetResizable(True)
         settings_scroll.setFrameShape(QFrame.Shape.NoFrame)
         settings_scroll.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
+        self.settings_divider = QFrame()
+        self.settings_divider.setFixedHeight(1)
+        self.settings_divider.setStyleSheet(f"background-color:{edge};")
         self.readiness = QLabel()
         self.readiness.setWordWrap(True)
         self.readiness.setTextFormat(Qt.TextFormat.PlainText)
         self.readiness.setSizePolicy(
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
-        settings_group = titled("Settings", settings_scroll, self.readiness)
+        self.source_note = QLabel()
+        self.source_note.setWordWrap(True)
+        self.source_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.source_note.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        self.reset_button = QPushButton("Reset to defaults")
+        self.reset_button.clicked.connect(self._reset_test)
+        footer = QWidget()
+        row_layout = QHBoxLayout(footer)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.addWidget(self.readiness, 1)
+        row_layout.addWidget(self.reset_button)
+        settings_group = titled(
+            "Settings",
+            settings_scroll,
+            self.settings_divider,
+            self.source_note,
+            footer,
+        )
         # Let the form scroll before a second warning displaces STOP.
         settings_scroll.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored
         )
-        settings_scroll.setMinimumHeight(60)
+        settings_scroll.setMinimumHeight(66)
+        layout = settings_group.layout()
+        assert isinstance(layout, QVBoxLayout)
+        layout.setSpacing(8)
+        layout.setStretch(0, 1)
         self.param_boxes: dict[str, QSpinBox | QDoubleSpinBox] = {}
         self.speed_box = QComboBox()
         for text, _ in SPEEDS:
@@ -489,7 +582,7 @@ class MainWindow(QMainWindow):
         self.start_button = QPushButton("Start")
         self.start_button.clicked.connect(self._start)
         # A test that needs the operator, such as hanging masses, waits
-        # here; the status bar says what to do (decision 018).
+        # here. The operator panel shows the action (decision 038).
         self.continue_button = QPushButton("Continue")
         self.continue_button.setEnabled(False)
         self.continue_button.clicked.connect(self._continue)
@@ -508,18 +601,44 @@ class MainWindow(QMainWindow):
         self.datasheet_button = QPushButton("Make datasheet")
         self.datasheet_button.clicked.connect(self._make_datasheet)
         self.speed_label = QLabel("Simulation speed")
-        run_form = QFormLayout()
-        run_form.addRow(self.speed_label, self.speed_box)
+        self.run_stack = QStackedWidget()
+        ready = QWidget()
+        controls = QFormLayout(ready)
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.addRow(self.speed_label, self.speed_box)
         if not self._is_simulator:
             self.speed_label.hide()
             self.speed_box.hide()
-        run_form.addRow(self.start_button)
-        run_form.addRow(self.continue_button)
-        run_form.addRow(self.stop_button)
-        run_form.addRow(self.folder_button)
-        run_form.addRow(self.datasheet_button)
-        run_group = QGroupBox("Run")
-        run_group.setLayout(run_form)
+        controls.addRow(self.start_button)
+        self.run_stack.addWidget(ready)
+        self.instruction = QLabel()
+        self.instruction.setWordWrap(True)
+        self.operator_panel = titled("Operator", self.instruction)
+        self.run_stack.addWidget(self.operator_panel)
+        self.run_stack.setFixedHeight(self.fontMetrics().height() * 3 + 44)
+        panel_layout = self.operator_panel.layout()
+        assert panel_layout is not None
+        panel_layout.setContentsMargins(6, 4, 6, 2)
+        self.continue_button.setStyleSheet(
+            "QPushButton:enabled {background: #075e68; color: white;"
+            "font-weight: bold; border-radius: 4px; padding: 2px;}"
+            "QPushButton:focus {border: 2px solid white;}"
+        )
+        controls.setVerticalSpacing(10)
+        self.start_button.setMinimumHeight(38)
+        self._step = 0
+        self._steps = 0
+        self._waiting_since = 0.0
+        self._prior_progress = ""
+        self.start_button.setStyleSheet(
+            "QPushButton {background: #075e68; color: white;"
+            "font-weight: bold; border-radius: 4px; padding: 5px;}"
+            "QPushButton:focus {border: 2px solid white;}"
+            "QPushButton:disabled {background: #52616b;}"
+        )
+        run_group = titled(
+            "Run", self.run_stack, self.continue_button, self.stop_button
+        )
 
         # Right: live readings, then the plots.
         self.readings = QGroupBox("Live readings")
@@ -534,14 +653,28 @@ class MainWindow(QMainWindow):
             tiles.addWidget(value, 1, column)
             tiles.setColumnStretch(column, 1)  # equal widths
             self.readout_values[name] = value
-        self.motor_button = QPushButton(motor.name + "…")
+        self.motor_button = QToolButton()
+        self.motor_button.setText(motor.name)
+        self.motor_button.setMinimumWidth(142)
+        self.motor_button.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
+        self.motor_button.setPopupMode(
+            QToolButton.ToolButtonPopupMode.MenuButtonPopup
+        )
+        menu = QMenu(self.motor_button)
+        menu.addAction("Open motor file…", self._choose_motor)
+        self.new_motor = menu.addAction("New motor file…")
+        self.new_motor.triggered.connect(self._new_motor)
+        self.motor_button.setMenu(menu)
         self.motor_button.clicked.connect(self._choose_motor)
-        self.motor_button.setToolTip(str(motor_path or motor.name))
         self.unit_box = QComboBox()
         self.unit_box.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
-        self.unit_box.setMinimumContentsLength(10)
+        self.unit_box.setMinimumContentsLength(7)
+        self.unit_box.setMinimumWidth(110)
+        self.unit_box.setMaximumWidth(200)
         self.unit_box.addItem("unassigned", "unassigned")
         if controller.root.is_dir():
             try:
@@ -553,20 +686,48 @@ class MainWindow(QMainWindow):
         self.unit_box.currentIndexChanged.connect(self._unit_changed)
         self.add_button = QPushButton("Add unit…")
         self.add_button.clicked.connect(self._add_unit)
-        identity = QHBoxLayout()
+        bar = QWidget()
+        self.setMenuWidget(bar)
+        identity = QHBoxLayout(bar)
+        identity.setContentsMargins(12, 8, 12, 0)
+        brand = QLabel("motorbench")
+        brand.setStyleSheet(
+            f"color: {accent}; font-size:18px; font-weight:bold;"
+        )
+        brand.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        brand.setContentsMargins(0, 0, 0, 2)
+        identity.setSpacing(8)
+        identity.addWidget(brand)
+        identity.addSpacing(10)
+        identity.addWidget(
+            QLabel(bench_name(str(self._rig_info.get("type", "Rig"))))
+        )
+        identity.addSpacing(14)
+        self.unit_box.setAccessibleName("Motor unit")
+        locked_surface = "#303437" if dark else "#e8eef2"
+        self.motor_button.setStyleSheet(
+            f"QToolButton:disabled {{color:{locked_ink};"
+            f"background:{locked_surface}; border:1px solid {edge};"
+            "border-radius:4px; padding:2px 8px;}"
+        )
+        self.motor_button.setAccessibleName("Select motor file")
+        self.motor_button.setToolTip(
+            f"{motor_path or motor.name}\n"
+            "Open a file or use the arrow to create one."
+        )
         identity.addWidget(QLabel("Motor"))
-        identity.addWidget(self.motor_button)
+        identity.addWidget(self.motor_button, 3)
         identity.addWidget(QLabel("Unit"))
-        identity.addWidget(self.unit_box, 1)
+        identity.addWidget(self.unit_box, 2)
         identity.addWidget(self.add_button)
         self.open_button = QPushButton("Open run…")
         self.open_button.clicked.connect(self._open_run)
         identity.addWidget(self.open_button)
-        self.reset_button = QPushButton("Reset to defaults")
-        self.reset_button.clicked.connect(self._reset_test)
-        identity.addWidget(self.reset_button)
-        tiles.addLayout(identity, 2, 0, 1, len(READOUT_NAMES) + 1)
-        tiles.setRowStretch(3, 1)  # names and values stay together
+        identity.addWidget(self.folder_button)
+        identity.addWidget(self.datasheet_button)
+        self.method_label.setContentsMargins(0, 10, 0, 0)
+        tiles.addWidget(self.method_label, 2, 0, 1, len(READOUT_NAMES) + 1)
+        tiles.setRowStretch(2, 1)
         self.signals_button = QPushButton("Signals…")
         self.signals_button.setToolTip(
             "Show the commands sent to each device of the rig and the"
@@ -600,14 +761,69 @@ class MainWindow(QMainWindow):
         self.saved_note = QLabel()
         self.saved_note.setTextFormat(Qt.TextFormat.PlainText)
         self.saved_note.setWordWrap(True)
+        self.saved_note.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.check_table = QTableWidget(0, 4)
+        self.check_table.setHorizontalHeaderLabels(
+            ["Check", "Measured", "Band", "Result"]
+        )
+        self.check_table.setAlternatingRowColors(True)
+        self.check_table.setHorizontalScrollMode(
+            QAbstractItemView.ScrollMode.ScrollPerPixel
+        )
+        self.check_table.setVerticalScrollMode(
+            QAbstractItemView.ScrollMode.ScrollPerPixel
+        )
+        self.check_table.setAccessibleName("Rig check results")
+        self.check_hint = QLabel(
+            "Measurements appear here as each check finishes.",
+            self.check_table.viewport(),
+        )
+        self.check_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout = QVBoxLayout(self.check_table.viewport())
+        empty_layout.addWidget(self.check_hint)
+        self.check_table.verticalHeader().hide()
+        self.check_table.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self.check_table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        header = self.check_table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.check_table.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored
+        )
         self.saved_result = QTextBrowser()
+        self.saved_result.setAccessibleName("Saved measurements")
+        self.enlarge_button = QPushButton("Full-size plot…")
+        self.plot_window = QDialog(self)
+        self.plot_window.resize(960, 700)
+        self.original_plot = QLabel()
+        scroll = QScrollArea()
+        scroll.setWidget(self.original_plot)
+        scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        QVBoxLayout(self.plot_window).addWidget(scroll)
+        self.enlarge_button.clicked.connect(
+            lambda: self._show_beside(self.plot_window)
+        )
+        saved_header = QWidget()
+        saved_row = QHBoxLayout(saved_header)
+        saved_row.setContentsMargins(0, 0, 0, 0)
+        saved_row.addWidget(self.saved_note, 1)
+        saved_row.addWidget(self.enlarge_button)
+        self.saved_header = saved_header
         self.trial_group = titled(
             "Each trial",
             self.live_plot,
             self.no_trials,
-            self.saved_note,
+            self.saved_header,
             self.saved_result,
+            self.check_table,
         )
+        table_layout = self.trial_group.layout()
+        assert isinstance(table_layout, QVBoxLayout)
+        table_layout.setStretchFactor(self.check_table, 1)
         self.trace_plot = pg.PlotWidget()
         self.trace_plot.showGrid(x=True, y=True, alpha=0.15)
         self.trace_plot.setLabel("bottom", "Time (s)")
@@ -641,7 +857,7 @@ class MainWindow(QMainWindow):
         central = QWidget()
         self.grid = QGridLayout(central)
         rows = (
-            (titled("Test", choose_widget, self.method_label), self.readings),
+            (titled("Test", choose_widget), self.readings),
             (settings_group, self.trial_group),
             (run_group, self.trace_group),
         )
@@ -687,6 +903,7 @@ class MainWindow(QMainWindow):
         self.poll_timer.start(POLL_MS)
         if session is not None:
             self._restore(session)
+        self.test_box.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _restore(self, settings: QSettings) -> None:
         geometry = settings.value("geometry")
@@ -778,18 +995,29 @@ class MainWindow(QMainWindow):
                 skipped.append(key)
         return skipped
 
+    def _confirm_exit(self) -> None:
+        self._confirmed = True
+        self.close()
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         """Stop any running test before the window closes.
 
         Qt calls this, so it keeps Qt's name.
         """
+        if self.controller.running and not self._confirmed:
+            event.ignore()
+            self.exit_prompt.adjustSize()
+            self._show_beside(self.exit_prompt)
+            return
+        self._confirmed = False
+        if not self.controller.close():
+            event.ignore()
+            self._show_status("Waiting for the test to stop.", error=True)
+            return
         self.poll_timer.stop()
-        try:
-            self.controller.close()
-            if self.session is not None:
-                self._save(self.session)
-        finally:
-            event.accept()
+        if self.session is not None:
+            self._save(self.session)
+        event.accept()
 
     def select_test(self, test_type: type[TestProcedure[Any, Any]]) -> None:
         """Choose a setup, then a test, as an operator would."""
@@ -902,13 +1130,21 @@ class MainWindow(QMainWindow):
         except ValueError as error:
             self._show_status(str(error), error=True)
 
+    def _new_motor(self) -> None:
+        if self.controller.running or self._active_run:
+            return
+        self.motor_editor = MotorEditor(self)
+        self.motor_editor.open()
+
     def _choose_motor(self) -> None:
         name, _ = QFileDialog.getOpenFileName(
             self, "Motor file", "", "Motor files (*.toml)"
         )
         if not name:
             return
-        path = Path(name)
+        self._load_motor(Path(name))
+
+    def _load_motor(self, path: Path, *, created: bool = False) -> None:
         try:
             if self._bench_factory and self.controller.rig_file:
                 motor = load_motor(path)
@@ -920,14 +1156,17 @@ class MainWindow(QMainWindow):
             else:
                 motor = simulated_motor(path)
         except ValueError as error:
-            self._show_status(str(error), error=True)
+            prefix = f"Saved {path.name}. " if created else ""
+            self._show_status(prefix + str(error), error=True)
             return
         self._edits.clear()
         self.controller.choose_motor(motor)
         self._motor = motor
         self.motor_path = path
-        self.motor_button.setText(motor.name + "…")
-        self.motor_button.setToolTip(str(path))
+        self.motor_button.setText(motor.name)
+        self.motor_button.setToolTip(
+            f"{path}\nUse the arrow to create a motor file."
+        )
         self.select_unit("unassigned")
 
     def _show_setup(self, group: int) -> None:
@@ -943,6 +1182,7 @@ class MainWindow(QMainWindow):
         """Rebuild the form and the plots for the chosen test."""
         test_type = self.chosen_test()
         self._leave_review()
+        self.settings_scroll.verticalScrollBar().setValue(0)
         self.progress.reset()
         self.progress.resetFormat()
         self._show_status("")
@@ -968,12 +1208,48 @@ class MainWindow(QMainWindow):
                 reason = str(error)
                 self._range_error = True
             box = make_box(row)
+            if row.inherited:
+                source = self._source(row.name)
+                reason = (reason + " " + source).strip()
             box.setToolTip(reason)
+            box.setAccessibleName(row.param.label)
+            box.setMinimumWidth(max(128, box.minimumSizeHint().width()))
             label = QLabel(row_label(row))
             label.setToolTip(reason)
+            label.setBuddy(box)
+            label.setMinimumWidth(220)
             label.setWordWrap(True)  # a long label takes two lines
             self.form.addRow(label, box)
             self.param_boxes[row.name] = box
+        sources = [self._source(row.name) for row in rows if row.inherited]
+        self.source_note.setVisible(
+            bool(sources)
+            and (
+                "kt_nm_a" not in self.param_boxes
+                or self._kt_source is not None
+            )
+        )
+        self.source_note.setText(" ".join(dict.fromkeys(sources)))
+        sequence = [
+            self.motor_button,
+            self.unit_box,
+            self.add_button,
+            self.open_button,
+            self.folder_button,
+            self.datasheet_button,
+            self.setup_box,
+            self.test_box,
+            self.guide_button,
+            *self.param_boxes.values(),
+            self.reset_button,
+            self.speed_box,
+            self.start_button,
+            self.continue_button,
+            self.stop_button,
+            self.signals_button,
+        ]
+        for before, after in itertools.pairwise(sequence):
+            QWidget.setTabOrder(before, after)
         edits = self._edits.get(test_type.name, {})
         if edits:
             skipped = self._apply(edits)
@@ -1004,11 +1280,6 @@ class MainWindow(QMainWindow):
                 partial(self._edit, test_type.name, key)
             )
         plot = test_type.live_plot
-        # A test without trials, such as a rig check, greys the box
-        # and says where its result goes instead.
-        self.trial_group.setEnabled(plot is not None)
-        self.live_plot.setVisible(plot is not None)
-        self.no_trials.setVisible(plot is None)
         self.live_plot.setLabel("bottom", plot.x_label if plot else "")
         self.live_plot.setLabel("left", plot.y_label if plot else "")
         self._clear_plots()
@@ -1023,6 +1294,14 @@ class MainWindow(QMainWindow):
         self._reset_ranges()
         self._refresh_status()
         self._update_controls()
+
+    def _source(self, key: str) -> str:
+        if key == "kt_nm_a" and self._kt_source:
+            run = self._kt_source
+            return (
+                f"Kt default from {run.folder.name} ({run.started:%d %b %Y})."
+            )
+        return "Equipment defaults from the motor file."
 
     def _refresh_status(self) -> None:
         """Count complete tests and show prerequisites."""
@@ -1082,7 +1361,7 @@ class MainWindow(QMainWindow):
         note = state
         if run:
             note += f" · {run.started:%Y-%m-%d %H:%M} · {run.folder.name}"
-        self.test_box.setItemText(index, f"{symbol} {title}")
+        self.test_box.setItemText(index, f"{symbol}\u2003{title}")
         self.test_box.setItemData(
             index, QColor(colour), Qt.ItemDataRole.ForegroundRole
         )
@@ -1183,15 +1462,23 @@ class MainWindow(QMainWindow):
             self.readings.setTitle("Live readings")
         self._saved = None
         self.start_button.setText("Start")
-        self.saved_note.hide()
+        self.saved_header.hide()
+        self.plot_window.hide()
         self.saved_result.hide()
         self.saved_plot.hide()
         self.trace_plot.show()
-        self.trial_group.setTitle("Each trial")
+        check = self.chosen_test().name in (
+            "rig_check_locked",
+            "rig_check_driven",
+        )
+        self.check_table.setRowCount(0)
+        self.check_table.setVisible(check)
+        self.check_hint.setVisible(check)
+        self.trial_group.setTitle("Rig checks" if check else "Each trial")
         plot = self.chosen_test().live_plot
-        self.trial_group.setEnabled(plot is not None)
+        self.trial_group.setEnabled(check or plot is not None)
         self.live_plot.setVisible(plot is not None)
-        self.no_trials.setVisible(plot is None)
+        self.no_trials.setVisible(plot is None and not check)
         self.trace_group.setTitle(reading_for(self.chosen_test().trace).title)
 
     def _open_run(self) -> None:
@@ -1271,21 +1558,31 @@ class MainWindow(QMainWindow):
         self.trial_group.setEnabled(True)
         self.trial_group.setTitle("Saved result")
         self.saved_note.setText(
-            f"{run.started:%Y-%m-%d %H:%M}  {folder.name}\n"
-            + " ".join(warnings)
+            f"{run.started:%Y-%m-%d %H:%M}  {folder.name}"
+            + ("\n" + " ".join(warnings) if warnings else "")
         )
+        if self.source_note.text():
+            self.source_note.setText("Settings loaded from the saved run.")
+            self.source_note.show()
         self.saved_note.setToolTip(str(folder.resolve()))
         self.saved_note.setSizePolicy(
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
-        self.saved_note.show()
-        self.saved_result.setPlainText(
-            str(run.info.get("outcome", "interrupted"))
-            + "\n"
-            + "\n".join(f"{k} = {v}" for k, v in run.summary.items())
-        )
-        self.saved_result.show()
+        self.saved_header.show()
+        self.saved_result.setHtml(saved_measurements(run))
+        try:
+            checks = saved_checks(run)
+        except KeyError, ValueError, TypeError, OverflowError:
+            checks = []
+        self.check_table.setVisible(bool(checks))
+        self.saved_result.setVisible(not checks)
+        for check in checks:
+            self._add_check(check)
         image = QPixmap(str(folder / "plot.png"))
+        self.enlarge_button.setVisible(not image.isNull())
+        self.original_plot.setPixmap(image)
+        self.original_plot.adjustSize()
+        self.plot_window.setWindowTitle(f"{test.title} · {folder.name}")
         if image.isNull():
             self.saved_plot.setText("No saved plot is available.")
         else:
@@ -1329,6 +1626,7 @@ class MainWindow(QMainWindow):
             self._show_status(str(error), error=True)
             return
         self._leave_review()
+        self._step, self._steps = operator_steps(procedure)
         self._active_run = True
         self.readings.setTitle("Live readings")
         for value in self.readout_values.values():
@@ -1354,7 +1652,10 @@ class MainWindow(QMainWindow):
             )
 
     def _continue(self) -> None:
-        """The operator has done what the status bar asked."""
+        """Exclude the complete wait from the next time estimate."""
+        self._started_s += time.monotonic() - self._waiting_since
+        self.progress.setFormat(self._prior_progress)
+        self.run_stack.setCurrentIndex(0)
         self._asking = False
         self.controller.continue_step()
         self._show_status("Running")
@@ -1375,8 +1676,14 @@ class MainWindow(QMainWindow):
                 unit=self.controller.unit,
                 digest=self._motor.sha256,
                 rig=self._rig_info,
+                rig_digest=(
+                    self.controller.rig_file.sha256
+                    if self.controller.rig_file
+                    else None
+                ),
+                printable=True,
             )
-        except ValueError as error:  # no completed runs yet
+        except (OSError, ValueError) as error:
             self._show_status(str(error), error=True)
             return
         self._show_status(f"Datasheet written to {path}")
@@ -1402,7 +1709,23 @@ class MainWindow(QMainWindow):
                         )
                     case AskOperator(step):
                         self._asking = True
-                        self._show_status(step.instruction)
+                        self._waiting_since = time.monotonic()
+                        self._prior_progress = self.progress.format()
+                        self.progress.setFormat("Paused for operator")
+                        self._step += 1
+                        name = (
+                            "Lock angle"
+                            if isinstance(step, RelockRotor)
+                            else "Step"
+                        )
+                        self.operator_panel.setTitle(
+                            f"{name} {self._step} of {self._steps}"
+                        )
+                        self.instruction.setText(step.instruction)
+                        self.run_stack.setCurrentIndex(1)
+                        self._show_status("Waiting for operator.")
+                    case Check():
+                        self._add_check(message)
                     case Finished(headline, folder, passed):
                         self._asking = False
                         self._active_run = False
@@ -1416,6 +1739,9 @@ class MainWindow(QMainWindow):
                         self._show_status(f"Stopped: {reason}", error=True)
                         self._folder = folder
                 if isinstance(message, (Finished, Stopped)):
+                    if self.progress.format() == "Paused for operator":
+                        self.progress.resetFormat()
+                    self.run_stack.setCurrentIndex(0)
                     self._refresh_status()
             previewed = self._show_reading()
             if recorded or previewed:
@@ -1424,6 +1750,42 @@ class MainWindow(QMainWindow):
                 self.signals_window.show_log(self.controller.signals)
         finally:
             self._update_controls()
+
+    def _add_check(self, check: Check) -> None:
+        table = self.check_table
+        self.check_hint.hide()
+        row = table.rowCount()
+        table.insertRow(row)
+        unit = f" {check.unit}" if check.unit else ""
+        band = (
+            f"≥ {check.low:.4g}"
+            if math.isinf(check.high)
+            else f"{check.low:.4g} to {check.high:.4g}"
+        )
+        for column, text in enumerate(
+            (
+                check.label,
+                f"{check.measured:.4g}{unit}",
+                band + unit,
+                "Pass" if check.passed else "Fail",
+            )
+        ):
+            item = QTableWidgetItem(text)
+            item.setToolTip(check.describe())
+            if column in (1, 2):
+                item.setTextAlignment(
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                )
+            if column == 3:
+                dark = self.palette().base().color().lightness() < 128
+                colour = (
+                    ("#88e7be" if dark else "#14623a")
+                    if check.passed
+                    else (LIGHT_RED if dark else RED)
+                )
+                item.setForeground(QColor(colour))
+            table.setItem(row, column, item)
+        table.resizeRowToContents(row)
 
     def _add_point(self, values: dict[str, float]) -> None:
         """Add a finished trial to the live plot."""
@@ -1480,13 +1842,20 @@ class MainWindow(QMainWindow):
     def _update_controls(self) -> None:
         """Allow changes only while no test is running or draining."""
         idle = not (self._active_run or self.controller.running)
+        if idle and self.exit_prompt.isVisible():
+            self.exit_prompt.reject()
         self.start_button.setEnabled(idle and not self._range_error)
-        self.continue_button.setEnabled(self._asking and not idle)
+        waiting = self._asking and not idle
+        if waiting and not self.continue_button.isEnabled():
+            self.continue_button.setEnabled(True)
+            self.continue_button.setFocus()
+        self.continue_button.setEnabled(waiting)
         self.open_button.setEnabled(idle)
         self.reset_button.setEnabled(idle)
         self.unit_box.setEnabled(idle)
         self.add_button.setEnabled(idle)
         self.motor_button.setEnabled(idle)
+        self.new_motor.setEnabled(idle)
         self.setup_box.setEnabled(idle)
         self.test_box.setEnabled(idle)
         self.speed_box.setEnabled(idle)
@@ -1506,6 +1875,190 @@ class MainWindow(QMainWindow):
         self.status.setToolTip(text)
         window = self.palette().color(QPalette.ColorRole.Window).name()
         self.status.setStyleSheet(error_style(window) if error else "")
+
+
+def saved_measurements(run: SavedRun) -> str:
+    """Show the reported quantities first, then the source fields."""
+    outcome = escape(str(run.info.get("outcome", "interrupted")))
+    parts = [f"<b>{outcome.capitalize()}</b>"]
+    if run.summary:
+        parts.append('<table cellpadding="5" width="100%">')
+        try:
+            for row in test_named(run.test).datasheet_rows(run.summary):
+                result = with_cradle(run, row)
+                value = escape(with_interval(result.value, result.u95))
+                parts.append(
+                    f"<tr><td>{escape(result.label)}</td>"
+                    f'<td align="right"><b>{value}</b> '
+                    f"{escape(result.unit)}</td></tr>"
+                )
+        except KeyError, ValueError, TypeError, OverflowError:
+            parts.append("<tr><td>Only raw fields are available.</td></tr>")
+        parts.append("</table><p><b>Recorded fields</b></p>")
+        parts.extend(
+            f"{escape(k)} = {escape(str(v))}<br>"
+            for k, v in run.summary.items()
+        )
+    return "".join(parts)
+
+
+class MotorEditor(QDialog):
+    """Collect a new direct-drive motor file without assumed ratings."""
+
+    def __init__(self, window: MainWindow) -> None:
+        """Offer the required values and conventions of decision 030."""
+        super().__init__(window)
+        self.owner = window
+        self.setWindowTitle("New motor file")
+        self.resize(570, 650)
+        layout = QVBoxLayout(self)
+        intro = QLabel(
+            "For another unit of the same model, use Add unit. "
+            "A new model needs its own ratings and limits. "
+            "Only the ODrive BotWheel can run on the simulator."
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        panel = QWidget()
+        scroll.setWidget(panel)
+        layout.addWidget(scroll)
+        form = QFormLayout(panel)
+        form.setVerticalSpacing(8)
+        self.fields: dict[str, QLineEdit] = {}
+        self.conventions: dict[str, QComboBox] = {}
+
+        def entry(key: str, label: str) -> None:
+            box = QLineEdit()
+            box.setAccessibleName(label)
+            self.fields[key] = box
+            row = QHBoxLayout()
+            row.addWidget(box)
+            if key in CONVENTIONS:
+                choice = QComboBox()
+                choice.setAccessibleName(label + " convention")
+                choice.addItems(list(CONVENTIONS[key]))
+                self.conventions[key] = choice
+                row.addWidget(choice)
+            form.addRow(label, row)
+
+        entry("name", "Model")
+        entry("source", "Source and assumptions")
+        entry("encoder_counts", "Counts per revolution")
+        self.ratings = {
+            "kt_nm_a": ("Torque constant", "N·m/A"),
+            "kv_rpm_v": ("Speed constant", "rpm/V"),
+            "phase_resistance_ohm": ("Phase resistance", "Ω"),
+            "pole_pairs": ("Pole pairs", ""),
+        }
+        for key, (label, unit) in self.ratings.items():
+            entry(key, f"{label} ({unit})" if unit else label)
+        form.addRow(QLabel("<b>Operating limits</b>"))
+        self.limits = {
+            "continuous_current_a": "Continuous phase peak (A)",
+            "peak_current_a": "Maximum phase peak (A)",
+            "peak_time_s": "Time at maximum (s)",
+            "max_temp_c": "Winding temperature (°C)",
+            "max_speed_rad_s": "Maximum speed (rad/s)",
+            "min_bus_v": "Minimum bus voltage (V)",
+            "max_bus_v": "Maximum bus voltage (V)",
+            "max_call_gap_s": "Maximum call gap (s)",
+        }
+        for key, label in self.limits.items():
+            entry(key, label)
+        self.direct = QCheckBox("Direct drive with a winding thermistor")
+        layout.addWidget(self.direct)
+        self.error = QLabel()
+        self.error.setWordWrap(True)
+        self.error.setTextFormat(Qt.TextFormat.PlainText)
+        self.error.setStyleSheet(
+            error_style(self.palette().window().color().name())
+        )
+        layout.addWidget(self.error)
+        buttons = QHBoxLayout()
+        layout.addLayout(buttons)
+        buttons.addStretch()
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel)
+        self.save = QPushButton("Save new file…")
+        self.save.clicked.connect(self._save)
+        buttons.addWidget(self.save)
+
+    def _content(self) -> str:
+        values = {key: box.text().strip() for key, box in self.fields.items()}
+        for key, box in self.fields.items():
+            try:
+                if values[key] and key in ("name", "source"):
+                    continue
+                if key == "encoder_counts":
+                    values[key] = str(int(values[key]))
+                else:
+                    values[key] = str(float(values[key]))
+            except ValueError:
+                box.setFocus()
+                raise ValueError(
+                    f"Check the entry for {box.accessibleName()}."
+                ) from None
+        if not self.direct.isChecked():
+            raise ValueError(
+                "Direct drive and a winding thermistor are required."
+            )
+        lines = [
+            f"name = {json.dumps(values['name'], ensure_ascii=False)}",
+            f"source = {json.dumps(values['source'], ensure_ascii=False)}",
+        ]
+        for key, (label, unit) in self.ratings.items():
+            lines.extend(
+                [
+                    "",
+                    "[[published]]",
+                    f'key = "{key}"',
+                    f'label = "{label}"',
+                    f'unit = "{unit}"',
+                    f"value = {values[key]}",
+                ]
+            )
+            if key in self.conventions:
+                name = self.conventions[key].currentText()
+                lines.append(f'convention = "{name}"')
+        lines.extend(
+            [
+                "",
+                "[motor]",
+                f"encoder_counts = {values['encoder_counts']}",
+                "gear_ratio = 1",
+                "thermistor = true",
+                "",
+                "[limits]",
+            ]
+        )
+        lines.extend(f"{key} = {values[key]}" for key in self.limits)
+        return "\n".join(lines) + "\n"
+
+    def _save(self) -> None:
+        try:
+            content = self._content()
+            parse_motor(content, "New motor")
+            path, _ = QFileDialog.getSaveFileName(
+                self, "New motor file", "", "Motor files (*.toml)"
+            )
+            if not path:
+                return
+            file = Path(path)
+            if file.suffix.lower() != ".toml":
+                file = Path(path + ".toml")
+            with file.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.write(content)
+        except FileExistsError:
+            self.error.setText("That file exists. Choose a new file name.")
+            return
+        except (ValueError, OSError) as error:
+            self.error.setText(str(error))
+            return
+        self.accept()
+        self.owner._load_motor(file, created=True)
 
 
 class GuideWindow(QDialog):
@@ -1540,9 +2093,60 @@ class GuideWindow(QDialog):
         self.shown = ""
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
-        self.tree.setFixedWidth(GUIDE_TREE_WIDTH)
+        self.tree.setIndentation(14)
+        self.tree.setMinimumWidth(145)
+        self.tree.setAccessibleName("Guide pages")
+        self.tree.setStyleSheet("QTreeWidget::item {padding: 4px 1px;}")
+        self.search = QLineEdit()
+        self.search.setClearButtonEnabled(True)
+        self.search.setPlaceholderText("Find on this page (Ctrl+F)")
+        self.search.setAccessibleName("Find on this page")
+        self.search.setMinimumHeight(28)
+        self.match_count = QLabel()
+        self.previous_match = QPushButton("↑")
+        self.next_match = QPushButton("↓")
+        self._matches: list[QTextCursor] = []
+        self._match_index = 0
+        bar = QHBoxLayout()
+        bar.addWidget(self.search, 1)
+        bar.addWidget(self.match_count)
+        for button, direction, label in (
+            (self.previous_match, -1, "Previous match (Shift+F3)"),
+            (self.next_match, 1, "Next match (F3)"),
+        ):
+            button.setAccessibleName(label)
+            button.setToolTip(label)
+            button.setFixedWidth(36)
+            button.setAutoDefault(False)
+            button.setEnabled(False)
+            button.clicked.connect(partial(self._move_match, direction))
+            bar.addWidget(button)
+        self.search.textChanged.connect(self._find)
+        self.search.returnPressed.connect(partial(self._move_match, 1))
+        for key, action in (
+            ("Ctrl+F", self._focus_search),
+            ("F3", partial(self._move_match, 1)),
+            ("Shift+F3", partial(self._move_match, -1)),
+        ):
+            QShortcut(QKeySequence(key), self).activated.connect(action)
         self.text = QTextBrowser()
         self.text.setOpenExternalLinks(True)
+        self.text.setAccessibleName("Guide content")
+        self.text.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOn
+        )
+        self.text.document().setDocumentMargin(18)
+        dark = self.palette().base().color().lightness() < 128
+        accent = "#8ddcdc" if dark else "#075e68"
+        rule = "#536673" if dark else "#b5c7ce"
+        self.text.document().setDefaultStyleSheet(
+            "h2 {font-size: 21px; margin: 0 0 12px;}"
+            f"h3 {{font-size: 16px; color: {accent}; margin: 18px 0 5px;}}"
+            "p, li {line-height: 135%; margin: 4px 0 9px;}"
+            'p[align="center"] {line-height: 100%;}'
+            f"th, td {{border: 1px solid {rule}; padding: 6px;}}"
+            f"a {{color: {accent};}}"
+        )
         for title in GENERAL_PAGES:
             self._add(None, title, title)
         for number, (heading, tests) in enumerate(TEST_GROUPS, start=1):
@@ -1551,14 +2155,31 @@ class GuideWindow(QDialog):
                 self._add(group, test_type.title, test_type.title)
         self.tree.expandAll()
         self.tree.currentItemChanged.connect(self._item_chosen)
+        column = QWidget()
+        index = QVBoxLayout(column)
+        index.setContentsMargins(0, 0, 0, 0)
+        index.addLayout(bar)
+        index.addWidget(self.text)
+        split = QSplitter()
+        split.setChildrenCollapsible(False)
+        split.setHandleWidth(9)
+        split.addWidget(self.tree)
+        split.addWidget(column)
+        split.setSizes([GUIDE_TREE_WIDTH, 760])
+        split.setStretchFactor(1, 1)
         layout = QHBoxLayout(self)
-        layout.addWidget(self.tree)
-        layout.addWidget(self.text, 1)
+        layout.addWidget(split)
+        split.splitterMoved.connect(self._fit)
+        self._resize = QTimer(self)
+        self._resize.setSingleShot(True)
+        self._resize.timeout.connect(self._fit)
         self.show_page(GENERAL_PAGES[0])
 
     def show_page(self, title: str) -> None:
         """Show a page, and mark it in the list."""
+        self.search.clear()
         self.tree.setCurrentItem(self._items[title])
+        self.tree.scrollToItem(self._items[title])
         self._show_text(title)
 
     def _add(
@@ -1568,6 +2189,9 @@ class GuideWindow(QDialog):
         item = QTreeWidgetItem([label])
         item.setData(0, Qt.ItemDataRole.UserRole, title)
         if group is None:
+            font = item.font(0)
+            font.setBold(True)
+            item.setFont(0, font)
             self.tree.addTopLevelItem(item)
         else:
             group.addChild(item)
@@ -1583,8 +2207,71 @@ class GuideWindow(QDialog):
 
     def _show_text(self, title: str) -> None:
         if title != self.shown:
+            self.search.clear()
             self.shown = title
-            self.text.setHtml(page_html(self._pages[title], self._base))
+            self._fit()
+            self.text.verticalScrollBar().setValue(0)
+
+    def _focus_search(self) -> None:
+        self.search.setFocus()
+        self.search.selectAll()
+
+    def _find(self, query: str) -> None:
+        self._matches.clear()
+        self._match_index = 0
+        document = self.text.document()
+        cursor = QTextCursor(document)
+        while query.strip():
+            cursor = document.find(query, cursor)
+            if cursor.isNull():
+                break
+            self._matches.append(cursor)
+        self.previous_match.setEnabled(len(self._matches) > 1)
+        self.next_match.setEnabled(len(self._matches) > 1)
+        if self._matches:
+            self._move_match(0)
+        else:
+            self.text.setExtraSelections([])
+            self.match_count.setText("No matches" if query.strip() else "")
+
+    def _move_match(self, step: int) -> None:
+        if not self._matches:
+            return
+        count = len(self._matches)
+        self._match_index = (self._match_index + step) % count
+        self.match_count.setText(f"{self._match_index + 1} of {count}")
+        match = QTextEdit.ExtraSelection()
+        match.cursor = self._matches[self._match_index]
+        match.format.setBackground(QColor("#ffe087"))
+        match.format.setForeground(QColor("#162d39"))
+        self.text.setExtraSelections([match])
+        cursor = QTextCursor(match.cursor)
+        cursor.clearSelection()
+        self.text.setTextCursor(cursor)
+        self.text.ensureCursorVisible()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        """Fit the illustration after the page width settles."""
+        super().resizeEvent(event)
+        self._resize.start(40)
+
+    def _fit(self) -> None:
+        bar = self.text.verticalScrollBar()
+        fraction = bar.value() / max(1, bar.maximum())
+        width = max(80, self.text.viewport().width() - 42)
+        page = page_html(self._pages[self.shown], self._base)
+        self.text.setHtml(
+            re.sub(
+                r'width="(\d+)"',
+                lambda m: f'width="{min(width, int(m[1]))}"',
+                page,
+            )
+        )
+        bar.setValue(round(fraction * bar.maximum()))
+        if self.search.text():
+            previous = self._match_index
+            self._find(self.search.text())
+            self._move_match(previous)
 
 
 class SignalsWindow(QDialog):
@@ -1616,12 +2303,36 @@ class SignalsWindow(QDialog):
         self._log: SignalLog | None = None
         self._tracker = ActivityTracker()
         layout = QVBoxLayout(self)
-        layout.addWidget(caption)
+        self.bench.setStyleSheet("font-size: 15px; font-weight: 600;")
+        self.bench.setWordWrap(True)
         layout.addWidget(self.bench)
+        layout.addWidget(caption)
+        tabs = QTabWidget()
+        layout.addWidget(tabs)
         scroll = QScrollArea()
         scroll.setWidget(self.diagram)
         self.resize(self.diagram.width() + 50, self.diagram.height() + 130)
-        layout.addWidget(scroll)
+        scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tabs.addTab(scroll, "Connections")
+        self.details = QTableWidget(len(DEVICES), 5)
+        self.details.setAccessibleName("Latest device signals")
+        self.details.setHorizontalHeaderLabels(
+            ["Device", "Last command", "Sent", "Last response", "Returned"]
+        )
+        self.details.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self.details.setAlternatingRowColors(True)
+        self.details.verticalHeader().hide()
+        self.details.verticalHeader().setMinimumSectionSize(38)
+        head = self.details.horizontalHeader()
+        head.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        for column in (1, 3):
+            head.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        head.setMinimumSectionSize(74)
+        head.sectionResized.connect(self.details.resizeRowsToContents)
+        self._snapshot: tuple[DeviceSignals, ...] = ()
+        tabs.addTab(self.details, "Latest values")
         self.show_log(None)
 
     def show_log(
@@ -1648,6 +2359,25 @@ class SignalsWindow(QDialog):
             self.bench.setText(bench_text(log.bench_type))
             rows = log.snapshot()
             bench = bench_name(log.bench_type)
+        if self._snapshot != rows:
+            self._snapshot = rows
+            for index, row in enumerate(rows):
+                cells = (
+                    row.device.name,
+                    row.sent if row.in_use else "Unused",
+                    f"{row.sent_count:,}",
+                    row.received if row.in_use else "Unused",
+                    f"{row.received_count:,}",
+                )
+                for column, value in enumerate(cells):
+                    item = self.details.item(index, column)
+                    if item is None:
+                        item = QTableWidgetItem()
+                        self.details.setItem(index, column, item)
+                    if item.text() != value:
+                        item.setText(value)
+                        item.setToolTip(value)
+            self.details.resizeRowsToContents()
         moment = time.monotonic() if now is None else now
         traffic = self._tracker.update(rows, moment)
         svg = diagram_svg(rows, traffic, self._colours(), bench)
@@ -1661,8 +2391,10 @@ class SignalsWindow(QDialog):
         role = QPalette.ColorRole
         return Colours(
             text=palette.color(role.WindowText).name(),
-            muted=blended(
-                palette.color(role.PlaceholderText), palette.color(role.Base)
+            muted=(
+                "#536473"
+                if palette.base().color().lightness() > 128
+                else "#bdcad5"
             ),
             accent=palette.color(role.Highlight).name(),
             surface=palette.color(role.Base).name(),
@@ -1694,11 +2426,8 @@ def bench_name(bench_type: str) -> str:
 def bench_text(bench_type: str) -> str:
     """Describe the bench that served the last run's calls."""
     if bench_type == "simulator":
-        return (
-            "The simulated BotWheel served the last run. On the rig, the"
-            " device adapters receive the same calls."
-        )
-    return f"The bench of type {bench_type!r} served the last run."
+        return "The simulated BotWheel served the latest test."
+    return f"The bench of type {bench_type!r} served the latest test."
 
 
 def place_of(test_type: type[TestProcedure[Any, Any]]) -> tuple[int, int]:
