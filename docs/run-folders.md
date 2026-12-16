@@ -33,6 +33,7 @@ Names without a unit are counts, ratios or flags: `r_squared`, `fit_r2`, `min_fi
 | `rig`, `configuration` | The bench as the rig describes itself, the simulator's seed among it, and its setup: locked, free, driven or loaded |
 | `limits`, `absorber_limits`, `current_convention` | The safety limits in force, and how currents are stated |
 | `motorbench_version`, `git_commit`, `python_version`, `packages` | What made the run; the commit ends in `+dirty` if the code had changes |
+| `unit` | Added in v1.3.0. The object holds `id` and `label`. An absent unit means `unassigned` with an empty label (decision 035). |
 | `motor_file`, `rig_file` | Each file's name and SHA-256; the rig file also records the cradle's arm and load cells, and `positive`, the way positive turns, when the file gives it |
 | `cradle_calibration` | The calibration run the cradle's readings went through (including the rig file's quantization step `resolution_nm` since v1.1.0, defaulting to 0.0 for older runs; audit F30), or null |
 | `started`, `finished` | ISO 8601 times with the computer's offset |
@@ -137,4 +138,4 @@ Each test lists the keys of its `summary.json` and the columns of its `trials.cs
 
 - Always: `clock_wait_s`, `drive_lag_s`, `absorber_lag_s`, `absorber_speed_rad_s`, `motor_speed_rad_s`, `encoder_speed_rad_s`, `encoder_rate_hz`, `encoder_lag_s`, `encoder_span_s`, `voltage_amplitude_v`, `voltage_rate_hz`, `voltage_lag_s`, `voltage_span_s`, `failed`
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6.3 Astra in Codex; reviewed and edited by me.

@@ -332,6 +332,8 @@ class RunController:
             rig_file: How the bench is set up, which each run applies
                 and names (decision 031).
         """
+        self.unit = "unassigned"
+        self.unit_label = ""
         self._root = root
         self._limits = limits
         self._absorber_limits = absorber_limits
@@ -342,6 +344,19 @@ class RunController:
         self._thread: threading.Thread | None = None
         self._operator: _PromptingOperator | None = None
         self._signals: SignalLog | None = None
+
+    @property
+    def rig_file(self) -> RigFile | None:
+        """Return the configuration used for new runs."""
+        return self._rig_file
+
+    def choose_motor(self, motor: MotorFile, *, initial: bool = False) -> None:
+        """Apply the selected file between runs."""
+        if self.running:
+            raise RuntimeError("A run is in progress.")
+        self._motor = motor
+        if not initial:
+            self._limits = motor.limits
 
     @property
     def root(self) -> Path:
@@ -468,6 +483,8 @@ class RunController:
                 absorber_limits=self._absorber_limits,
                 sinks=(_QueueSink(messages),),
                 motor=self._motor,
+                unit=self.unit,
+                unit_label=self.unit_label,
                 rig_file=self._rig_file,
             )
         except BaseException:

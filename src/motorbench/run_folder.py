@@ -27,6 +27,7 @@ import math
 import os
 import platform
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -305,6 +306,17 @@ class RunFolder(EventSink):
         file.flush()
 
 
+def check_unit(unit: str, label: str = "") -> None:
+    """Check the identifier before using it in a file name."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", unit):
+        raise ValueError(
+            "The unit ID must start with a letter or digit. Use up to"
+            " 40 ASCII letters, digits, hyphens or underscores."
+        )
+    if label and (not label.isprintable() or len(label) > 60):
+        raise ValueError("Use at most 60 printable characters for the label.")
+
+
 class Run[DataT, ResultT]:
     """One protected, recorded run of a procedure.
 
@@ -338,10 +350,14 @@ class Run[DataT, ResultT]:
         sinks: Sequence[EventSink] = (),
         motor: MotorFile | None = None,
         rig_file: RigFile | None = None,
+        unit: str = "unassigned",
+        unit_label: str = "",
     ) -> None:
         """Prepare the run. Nothing moves until ``execute()``.
 
         Args:
+            unit: Identifier of the motor unit.
+            unit_label: Optional description of the unit.
             procedure: The test to run.
             rig: The devices to run it on.
             root: Folder to create the run folder in, such as ``runs``.
@@ -363,6 +379,8 @@ class Run[DataT, ResultT]:
                 absorber but no limits for it, or a setting is above the
                 motor's limits. No folder is made.
         """
+        check_unit(unit, unit_label)
+        self._unit = {"id": unit, "label": unit_label}
         if rig_file is not None:
             rig = replace(
                 rig,
@@ -485,6 +503,7 @@ class Run[DataT, ResultT]:
         info: dict[str, object] = {
             "format": RUN_FORMAT,
             "test": procedure.name,
+            "unit": self._unit,
             "settings": procedure.settings_dict(),
             "rig": self._rig_info,
             "configuration": self._rig.configuration,
@@ -601,6 +620,8 @@ def record_run[DataT, ResultT](
     sinks: Sequence[EventSink] = (),
     motor: MotorFile | None = None,
     rig_file: RigFile | None = None,
+    unit: str = "unassigned",
+    unit_label: str = "",
 ) -> tuple[ResultT, Path]:
     """Run a procedure safely and save everything to a new run folder.
 
@@ -619,6 +640,8 @@ def record_run[DataT, ResultT](
         sinks=sinks,
         motor=motor,
         rig_file=rig_file,
+        unit=unit,
+        unit_label=unit_label,
     )
     return run.execute()
 
@@ -665,7 +688,7 @@ def _git(cwd: Path, *args: str) -> str | None:
 
 @dataclass(frozen=True, eq=False)
 class SavedRun:
-    """A completed run, as its folder records it.
+    """A saved run, as its folder records it.
 
     Attributes:
         folder: The run folder.
@@ -693,12 +716,53 @@ class SavedRun:
         rig = self.info.get("rig")
         return rig.get("motor") if isinstance(rig, dict) else None
 
+    @property
+    def unit(self) -> str:
+        """Return the recorded identifier, including legacy runs."""
+        return str(self.info.get("unit", {}).get("id", "unassigned"))
+
+    @property
+    def label(self) -> str:
+        """Return the label as it was when the run started."""
+        return str(self.info.get("unit", {}).get("label", ""))
+
+    @property
+    def digest(self) -> str:
+        """Return the motor digest, empty for a run without a file."""
+        return str(self.info.get("motor_file", {}).get("sha256", ""))
+
+    @property
+    def bench(self) -> object:
+        """Return the bench type."""
+        rig = self.info.get("rig")
+        return rig.get("type") if isinstance(rig, dict) else None
+
+    def matches(
+        self, unit: str, digest: str, rig: Mapping[str, object]
+    ) -> bool:
+        """Check a unit and bench, converting tuples as JSON does."""
+        return (
+            self.unit == unit
+            and self.digest == digest
+            and self.bench == rig.get("type")
+            and self.motor == json.loads(json.dumps(rig.get("motor")))
+        )
+
 
 def completed_runs(root: Path) -> list[SavedRun]:
-    """Return every completed run in ``root``, oldest first.
+    """Return completed runs with summaries, oldest first."""
+    return [
+        run
+        for run in saved_runs(root)
+        if run.info.get("outcome") == "completed"
+    ]
 
-    A run counts if ``run.json`` says it completed and it has its
-    ``summary.json``.
+
+def saved_runs(root: Path) -> list[SavedRun]:
+    """Return every readable attempt in ``root``, oldest first.
+
+    Completed runs require a readable summary. A stopped attempt
+    has only its run record.
 
     Raises:
         ValueError: If ``root`` is not a folder, or a run is in a newer
@@ -713,7 +777,7 @@ def completed_runs(root: Path) -> list[SavedRun]:
     for folder in sorted(p for p in root.iterdir() if p.is_dir()):
         run_json = folder / "run.json"
         summary_json = folder / "summary.json"
-        if not (run_json.is_file() and summary_json.is_file()):
+        if not run_json.is_file():
             continue
         try:
             info = json.loads(run_json.read_text(encoding="utf-8"))
@@ -721,13 +785,17 @@ def completed_runs(root: Path) -> list[SavedRun]:
             continue
         if not isinstance(info, dict):
             continue
+        if not isinstance(info.get("format", 1), int):
+            continue
         if info.get("format", 1) > RUN_FORMAT:
             raise ValueError(
                 f"The run {folder.name} is in format {info['format']}, newer"
                 f" than this motorbench's {RUN_FORMAT}: update motorbench to"
                 " read it."
             )
-        if info.get("outcome") != "completed":
+        if not all(
+            isinstance(info.get(k, {}), dict) for k in ("unit", "motor_file")
+        ):
             continue
         if not isinstance(info.get("test"), str) or not isinstance(
             info.get("started"), str
@@ -735,13 +803,22 @@ def completed_runs(root: Path) -> list[SavedRun]:
             continue
         try:
             datetime.fromisoformat(info["started"])
-            summary = json.loads(summary_json.read_text(encoding="utf-8"))
+            summary = (
+                json.loads(summary_json.read_text(encoding="utf-8"))
+                if info.get("outcome") == "completed"
+                else {}
+            )
         except OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError:
             continue
         if not isinstance(summary, dict):
             continue
-        runs.append(SavedRun(folder, info, summary))
-    return sorted(runs, key=lambda run: run.started)
+        run = SavedRun(folder, info, summary)
+        try:
+            check_unit(run.unit, run.label)
+        except ValueError:
+            continue
+        runs.append(run)
+    return sorted(runs, key=lambda run: run.started.timestamp())
 
 
 SAME_RIG = ("type", "motor")
@@ -817,7 +894,11 @@ def latest_calibration(
 
 
 def with_measured_kt(
-    motor: MotorValues, root: Path, rig_info: Mapping[str, object]
+    motor: MotorValues,
+    root: Path,
+    rig_info: Mapping[str, object],
+    unit: str = "unassigned",
+    digest: str | None = None,
 ) -> MotorValues:
     """Return the motor's values with its latest measured Kt, if any.
 
@@ -827,7 +908,7 @@ def with_measured_kt(
     audit F29). Non-finite or non-positive values are ignored so a
     faulted run cannot break test selection (audit F79).
     """
-    run = latest_run(root, rig_info, "torque_constant")
+    run = latest_run(root, rig_info, "torque_constant", unit, digest)
     if run is None or "kt_nm_a" not in run.summary:
         return motor
     kt_nm_a = float(run.summary["kt_nm_a"])
@@ -837,13 +918,19 @@ def with_measured_kt(
 
 
 def latest_run(
-    root: Path, rig_info: Mapping[str, object], test: str
+    root: Path,
+    rig_info: Mapping[str, object],
+    test: str,
+    unit: str = "unassigned",
+    digest: str | None = None,
 ) -> SavedRun | None:
     """Return the newest completed run of a test on this rig and motor.
 
     Args:
         root: The runs folder.
         rig_info: The rig's description, as a run records it.
+        unit: The unit ID.
+        digest: The motor file hash, if known.
         test: The test's short name, such as ``"torque_constant"``.
 
     Returns:
@@ -852,12 +939,21 @@ def latest_run(
     """
     if not root.is_dir():
         return None
+    runs = completed_runs(root)
+    if (
+        digest
+        and unit == "unassigned"
+        and not any(r.digest for r in runs if r.unit == unit)
+    ):
+        digest = ""
     # Through JSON, as run.json saved them, so that tuples are lists.
     wanted = json.loads(json.dumps({k: rig_info.get(k) for k in SAME_RIG}))
-    for run in reversed(completed_runs(root)):
+    for run in reversed(runs):
         rig = run.info.get("rig")
         if (
             run.test == test
+            and run.unit == unit
+            and (digest is None or run.digest == digest)
             and isinstance(rig, dict)
             and all(rig.get(k) == wanted[k] for k in SAME_RIG)
         ):

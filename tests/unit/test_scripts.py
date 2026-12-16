@@ -1,6 +1,7 @@
 """The scripts in scripts/ run as the README says.
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and GPT-6.3 Astra in Codex; reviewed and
+edited by me.
 """
 
 import gc
@@ -142,3 +143,18 @@ def test_measure_timing_needs_time_and_leaves_gc_as_it_was(
         assert not gc.isenabled()
     finally:
         gc.enable()
+
+
+def test_run_every_test_accepts_a_unit(tmp_path: Path) -> None:
+    # Decision 035. The script scopes the sheet and the run together.
+    assert (
+        main_of("run_every_test")(
+            [str(tmp_path), "--unit", "BW-02", "--only", "rig_check_locked"]
+        )
+        == 0
+    )
+    assert (tmp_path / "datasheet-BW-02.md").is_file()
+    assert run_info(tmp_path, "rig_check_locked")["unit"] == {
+        "id": "BW-02",
+        "label": "",
+    }

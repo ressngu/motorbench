@@ -38,5 +38,6 @@ Each record gives a design decision: its context, the options weighed with the e
 | [032](032-interlocks-and-silent-devices.md) | Interlocks and silent devices | 2026-12-08 | 2 |
 | [033](033-setup-choice-guide-and-signals.md) | The setup choice, the guide and the Signals view | 2026-12-10 | 2 |
 | [034](034-guide-format-and-signals-diagram.md) | The guide's form and the Signals diagram | 2026-12-10 | 2 |
+| [035](035-motor-units.md) | Motor units and datasheets | 2026-12-15 | 0 |
 
 AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

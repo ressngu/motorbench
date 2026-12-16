@@ -47,11 +47,13 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMainWindow,
     QProgressBar,
@@ -98,7 +100,7 @@ from motorbench.motors import BOTWHEEL, MotorFile, MotorValues, load_motor
 from motorbench.params import ParamField
 from motorbench.procedure import Configuration, TestProcedure
 from motorbench.rigs import SIMULATED_RIG, RigFile, load_rig
-from motorbench.run_folder import with_measured_kt
+from motorbench.run_folder import check_unit, saved_runs, with_measured_kt
 from motorbench.signal_diagram import (
     ActivityTracker,
     Colours,
@@ -332,10 +334,14 @@ class MainWindow(QMainWindow):
         motor: MotorFile = BOTWHEEL,
         *,
         rig_info: Mapping[str, object] | None = None,
+        bench_factory: RigBenchFactory | None = None,
+        motor_path: Path | None = None,
     ) -> None:
         """Build the window.
 
         Args:
+            bench_factory: Reconfigure a physical bench between runs.
+            motor_path: Selected motor file, if supplied.
             controller: Runs the tests.
             make_bench: Makes the bench for each run; the simulator
                 for now.
@@ -351,6 +357,9 @@ class MainWindow(QMainWindow):
         self.controller = controller
         self._make_bench = make_bench
         self._motor = motor
+        self.motor_path = motor_path
+        self._bench_factory = bench_factory
+        controller.choose_motor(motor, initial=True)
         if rig_info is None:
             probe = make_bench(None, DEFAULT_TEST.configuration)
             try:
@@ -472,7 +481,33 @@ class MainWindow(QMainWindow):
             tiles.addWidget(value, 1, column)
             tiles.setColumnStretch(column, 1)  # equal widths
             self.readout_values[name] = value
-        tiles.setRowStretch(2, 1)  # names and values stay together
+        self.motor_button = QPushButton(motor.name + "…")
+        self.motor_button.clicked.connect(self._choose_motor)
+        self.motor_button.setToolTip(str(motor_path or motor.name))
+        self.unit_box = QComboBox()
+        self.unit_box.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.unit_box.setMinimumContentsLength(10)
+        self.unit_box.addItem("unassigned", "unassigned")
+        if controller.root.is_dir():
+            try:
+                for run in saved_runs(controller.root):
+                    self._remember_unit(run.unit, run.label)
+            except ValueError as error:
+                # A newer format is also reported on test selection.
+                self.unit_box.setToolTip(str(error))
+        self.unit_box.currentIndexChanged.connect(self._unit_changed)
+        self.add_button = QPushButton("Add unit…")
+        self.add_button.clicked.connect(self._add_unit)
+        identity = QHBoxLayout()
+        identity.addWidget(QLabel("Motor"))
+        identity.addWidget(self.motor_button)
+        identity.addWidget(QLabel("Unit"))
+        identity.addWidget(self.unit_box, 1)
+        identity.addWidget(self.add_button)
+        tiles.addLayout(identity, 2, 0, 1, len(READOUT_NAMES) + 1)
+        tiles.setRowStretch(3, 1)  # names and values stay together
         self.signals_button = QPushButton("Signals…")
         self.signals_button.setToolTip(
             "Show the commands sent to each device of the rig and the"
@@ -653,6 +688,75 @@ class MainWindow(QMainWindow):
         self.test_box.setCurrentIndex(0)
         self.test_box.blockSignals(False)
 
+    def _remember_unit(self, unit: str, label: str) -> int:
+        check_unit(unit, label)
+        index = self.unit_box.findData(unit)
+        if index < 0:
+            index = self.unit_box.count()
+            self.unit_box.addItem(unit, unit)
+        self.unit_box.setItemText(index, f"{unit}  {label}".rstrip())
+        self.unit_box.setItemData(index, label, Qt.ItemDataRole.ToolTipRole)
+        return index
+
+    def _unit_changed(self, index: int) -> None:
+        self.controller.unit = self.unit_box.itemData(index)
+        self.controller.unit_label = (
+            self.unit_box.itemData(index, Qt.ItemDataRole.ToolTipRole) or ""
+        )
+        self.unit_box.setToolTip(self.unit_box.currentText())
+        self._show_test()
+
+    def select_unit(self, unit: str, label: str = "") -> None:
+        """Select an existing unit or add it before the first run."""
+        if self._active_run or self.controller.running:
+            return
+        index = self._remember_unit(unit, label)
+        if index == self.unit_box.currentIndex():
+            self._unit_changed(index)
+        else:
+            self.unit_box.setCurrentIndex(index)
+
+    def _add_unit(self) -> None:
+        unit, ok = QInputDialog.getText(self, "Add unit", "Unit ID")
+        if not ok:
+            return
+        try:
+            check_unit(unit)
+            label, ok = QInputDialog.getText(
+                self, "Add unit", "Label (optional)"
+            )
+            if ok:
+                self.select_unit(unit, label)
+        except ValueError as error:
+            self._show_status(str(error), error=True)
+
+    def _choose_motor(self) -> None:
+        name, _ = QFileDialog.getOpenFileName(
+            self, "Motor file", "", "Motor files (*.toml)"
+        )
+        if not name:
+            return
+        path = Path(name)
+        try:
+            if self._bench_factory and self.controller.rig_file:
+                motor = load_motor(path)
+                factory, info = self._bench_factory(
+                    self.controller.rig_file, motor
+                )
+                self._make_bench = factory
+                self._rig_info = dict(info)
+            else:
+                motor = simulated_motor(path)
+        except ValueError as error:
+            self._show_status(str(error), error=True)
+            return
+        self.controller.choose_motor(motor)
+        self._motor = motor
+        self.motor_path = path
+        self.motor_button.setText(motor.name + "…")
+        self.motor_button.setToolTip(str(path))
+        self.select_unit("unassigned")
+
     def _show_setup(self, group: int) -> None:
         """The operator chose a setup: show its first test."""
         self._offer_tests(group)
@@ -674,6 +778,7 @@ class MainWindow(QMainWindow):
             rows = test_type.params(motor)
         except ValueError as error:
             self._show_status(str(error), error=True)
+            motor = self._motor.values
             rows = test_type.params()
         while self.form.rowCount():
             self.form.removeRow(0)  # deletes its widgets (slide 27)
@@ -743,7 +848,11 @@ class MainWindow(QMainWindow):
         """
         try:
             values = with_measured_kt(
-                self._motor.values, self.controller.root, self._rig_info
+                self._motor.values,
+                self.controller.root,
+                self._rig_info,
+                self.controller.unit,
+                self._motor.sha256,
             )
         except ValueError as error:
             self._show_status(str(error), error=True)
@@ -819,7 +928,13 @@ class MainWindow(QMainWindow):
     def _make_datasheet(self) -> None:
         """Write the datasheet from the saved runs, then open it."""
         try:
-            path = write_datasheet(self.controller.root, self._motor.published)
+            path = write_datasheet(
+                self.controller.root,
+                self._motor.published,
+                unit=self.controller.unit,
+                digest=self._motor.sha256,
+                rig=self._rig_info,
+            )
         except ValueError as error:  # no completed runs yet
             self._show_status(str(error), error=True)
             return
@@ -924,6 +1039,9 @@ class MainWindow(QMainWindow):
         idle = not (self._active_run or self.controller.running)
         self.start_button.setEnabled(idle and not self._range_error)
         self.continue_button.setEnabled(self._asking and not idle)
+        self.unit_box.setEnabled(idle)
+        self.add_button.setEnabled(idle)
+        self.motor_button.setEnabled(idle)
         self.setup_box.setEnabled(idle)
         self.test_box.setEnabled(idle)
         self.speed_box.setEnabled(idle)
@@ -1253,6 +1371,13 @@ def main(
     controller = RunController(
         Path("runs"), motor.limits, motor=motor, rig_file=rig_file
     )
-    window = MainWindow(controller, make_bench, motor, rig_info=rig_info)
+    window = MainWindow(
+        controller,
+        make_bench,
+        motor,
+        rig_info=rig_info,
+        bench_factory=bench_factory,
+        motor_path=args.motor,
+    )
     window.show()
     return qt_app.exec()

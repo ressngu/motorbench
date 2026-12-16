@@ -3,8 +3,8 @@
 The run folders are written by hand, with made-up summaries, so each
 check knows the answer.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and
+GPT-6.3 Astra in Codex; reviewed and edited by me.
 """
 
 import json
@@ -896,3 +896,57 @@ def test_cradle_quantization_step_widens_cogging_amplitude_interval(
             0.01 * COGGING["dominant_amplitude_nm"],
         )
     )
+
+
+def test_units_do_not_share_a_sheet_or_kt(tmp_path: Path) -> None:
+    # Decision 035. A later run on another unit must stay out.
+    from motorbench.motors import BOTWHEEL as MOTOR_FILE
+
+    motor = MOTOR_FILE
+    from motorbench.run_folder import with_measured_kt
+
+    first, second, third = all_three(tmp_path)
+    for folder, unit in [(first, "BW-01"), (second, "BW-02")]:
+        source = folder / "run.json"
+        info = json.loads(source.read_text(encoding="utf-8"))
+        info["unit"] = {"id": unit, "label": "Front"}
+        info["motor_file"] = {"name": motor.name, "sha256": motor.sha256}
+        source.write_text(json.dumps(info), encoding="utf-8")
+    assert main([str(tmp_path), "--unit", "BW-01"]) == 0
+    sheet = (tmp_path / "datasheet-BW-01.md").read_text(encoding="utf-8")
+    assert "BW-01" in sheet
+    assert first.name in sheet
+    assert f"{second.name}: different unit" in sheet
+    assert [r.folder for r in latest_runs(tmp_path)] == [third]
+    rig = {"type": "simulator", "motor": BOTWHEEL}
+    assert (
+        with_measured_kt(
+            motor.values, tmp_path, rig, "BW-01", motor.sha256
+        ).kt_nm_a
+        == KT["kt_nm_a"]
+    )
+    assert (
+        with_measured_kt(motor.values, tmp_path, rig, "BW-02", motor.sha256)
+        == motor.values
+    )
+    assert (
+        with_measured_kt(motor.values, tmp_path, rig, "BW-01", "changed")
+        == motor.values
+    )
+
+
+def test_datasheet_separates_files_and_bench_types(tmp_path: Path) -> None:
+    # Decision 035. A later simulator run cannot supply a rig row.
+    first, second, third = all_three(tmp_path)
+    for folder in (first, second, third):
+        path = folder / "run.json"
+        info = json.loads(path.read_text(encoding="utf-8"))
+        info["motor_file"] = {"sha256": "new" if folder == second else "old"}
+        if folder == first:
+            info["rig"]["type"] = "rig"
+        path.write_text(json.dumps(info), encoding="utf-8")
+    assert [r.folder for r in latest_runs(tmp_path)] == [third]
+    selected = latest_runs(
+        tmp_path, digest="old", rig={"type": "rig", "motor": BOTWHEEL}
+    )
+    assert [r.folder for r in selected] == [first]
