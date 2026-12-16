@@ -27,6 +27,7 @@ The plan's scope was four test procedures. Once those were in, the rest of the r
 | Dec 9–10 | #53–#66 | The audit's fixes: results' accuracy, timing, motor values, rig files, interlocks, run folders, which way positive turns and a fault for every rig check; then the walk-through's: the setup chosen first, the guide and the Signals view, their formal text, figures, links and diagram, and the plots checked against their sources; #53 to #61 merged on Dec 9 and #62 to #66 on Dec 10 (audit F95) |
 | Dec 13 | #67–#79, the audit's PRs 21 to 33 | The post-release audit's fixes: the safety stop and interlocks, the calibration, resonance and rig checks, the loop and current-step analyses, the electromagnetic, thermal and efficiency results, run folders and the window, intervals for the efficiency map, BWPI and UBUL, tests for every interval's size, the decision records' register, the polish batch, and v1.1.0 |
 | Dec 15 | Audit PRs 35 to 39 | STOP and passive monitoring, cradle protection, current-step timing, analysis corrections and window fixes (F97 to F109), released as v1.2.0 |
+| Dec 15 | #86–#92, audit PRs 40 to 46 | Release history and AI usage, the motor-specific shorted-drag bound, unit datasheets, saved runs and session restoration, progress and readiness, operator prompts and rig-check tables (decisions 035 to 038), released as v1.3.0 |
 
 ## What changed and why
 
