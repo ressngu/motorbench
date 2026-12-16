@@ -541,6 +541,16 @@ class Run[DataT, ResultT]:
         failed = False
         try:
             try:
+                # Archive the same text the loaders hashed, even if
+                # the original file changed after selection.
+                for name, source in (
+                    ("motor.toml", self._motor),
+                    ("rig.toml", self._rig_file),
+                ):
+                    if source and source.source_text:
+                        (folder.path / name).write_text(
+                            source.source_text, encoding="utf-8", newline="\n"
+                        )
                 if self._guard is not None:
                     clock.monitor = self._guard.monitor
                 result = procedure.run(self._rig, FanOut(folder, *self._sinks))
@@ -775,50 +785,57 @@ def saved_runs(root: Path) -> list[SavedRun]:
         )
     runs = []
     for folder in sorted(p for p in root.iterdir() if p.is_dir()):
-        run_json = folder / "run.json"
-        summary_json = folder / "summary.json"
-        if not run_json.is_file():
-            continue
-        try:
-            info = json.loads(run_json.read_text(encoding="utf-8"))
-        except OSError, UnicodeDecodeError, json.JSONDecodeError:
-            continue
-        if not isinstance(info, dict):
-            continue
-        if not isinstance(info.get("format", 1), int):
-            continue
-        if info.get("format", 1) > RUN_FORMAT:
-            raise ValueError(
-                f"The run {folder.name} is in format {info['format']}, newer"
-                f" than this motorbench's {RUN_FORMAT}: update motorbench to"
-                " read it."
-            )
-        if not all(
-            isinstance(info.get(k, {}), dict) for k in ("unit", "motor_file")
-        ):
-            continue
-        if not isinstance(info.get("test"), str) or not isinstance(
-            info.get("started"), str
-        ):
-            continue
-        try:
-            datetime.fromisoformat(info["started"])
-            summary = (
-                json.loads(summary_json.read_text(encoding="utf-8"))
-                if info.get("outcome") == "completed"
-                else {}
-            )
-        except OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError:
-            continue
-        if not isinstance(summary, dict):
-            continue
-        run = SavedRun(folder, info, summary)
-        try:
-            check_unit(run.unit, run.label)
-        except ValueError:
-            continue
-        runs.append(run)
+        run = read_saved_run(folder)
+        if run:
+            runs.append(run)
     return sorted(runs, key=lambda run: run.started.timestamp())
+
+
+def read_saved_run(folder: Path) -> SavedRun | None:
+    """Read one attempt without examining unrelated folders."""
+    run_json = folder / "run.json"
+    summary_json = folder / "summary.json"
+    if not run_json.is_file():
+        return None
+    try:
+        info = json.loads(run_json.read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError, json.JSONDecodeError:
+        return None
+    if not isinstance(info, dict):
+        return None
+    if not isinstance(info.get("format", 1), int):
+        return None
+    if info.get("format", 1) > RUN_FORMAT:
+        raise ValueError(
+            f"The run {folder.name} is in format {info['format']}, newer"
+            f" than this motorbench's {RUN_FORMAT}: update motorbench to"
+            " read it."
+        )
+    if not all(
+        isinstance(info.get(k, {}), dict) for k in ("unit", "motor_file")
+    ):
+        return None
+    if not isinstance(info.get("test"), str) or not isinstance(
+        info.get("started"), str
+    ):
+        return None
+    try:
+        datetime.fromisoformat(info["started"])
+        summary = (
+            json.loads(summary_json.read_text(encoding="utf-8"))
+            if info.get("outcome") == "completed"
+            else {}
+        )
+    except OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError:
+        return None
+    if not isinstance(summary, dict):
+        return None
+    run = SavedRun(folder, info, summary)
+    try:
+        check_unit(run.unit, run.label)
+    except ValueError:
+        return None
+    return run
 
 
 SAME_RIG = ("type", "motor")

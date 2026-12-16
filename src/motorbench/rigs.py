@@ -8,8 +8,8 @@ turns. A run records the file's name, its SHA-256, the cradle's setup
 and the direction, so a run folder says which setup made it. The
 simulated bench's file ships in the package.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and
+GPT-6.3 Astra in Codex; reviewed and edited by me.
 """
 
 import hashlib
@@ -96,6 +96,7 @@ class RigFile:
             seen from its end: ``"counterclockwise"`` or
             ``"clockwise"``. None if the file does not say, as for the
             simulator, which has no shaft to see (audit F19).
+        source_text: The UTF-8 text read at load time.
         sha256: The file's SHA-256.
     """
 
@@ -109,6 +110,7 @@ class RigFile:
     reading_timeout_s: float = 0.1
     positive: str | None = None
     sha256: str = ""
+    source_text: str = ""
     absorber_kt_nm_a: float | None = None
     absorber_max_load_nm: float | None = None
 
@@ -175,7 +177,7 @@ def load_rig(path: Path | Traversable) -> RigFile:
     except MotorFileError as error:
         raise RigFileError(f"{path.name}: {error}") from None
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    return replace(rig, sha256=digest)
+    return replace(rig, sha256=digest, source_text=content)
 
 
 def _rig_from(data: dict[str, Any]) -> RigFile:

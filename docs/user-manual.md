@@ -18,7 +18,9 @@ uv sync
 uv run motorbench
 ```
 
-The window opens on "1. Check and calibrate", with "Rig check, locked" selected. The form shows the range allowed by the setting, motor and rig. A tooltip explains each narrower limit. Start checks the settings again.
+Preferences are stored in `~/.motorbench/session.ini` under the account home directory. The window restores its size and position, simulation speed, motor and rig paths, unit, selected setup and test, and explicit form edits. Changing unit or motor clears the edits. Command-line `--motor` and `--rig` take precedence. A missing restored file falls back to the packaged one. Use `--fresh` to bypass both reading and writing the INI.
+
+A fresh window opens on "1. Check and calibrate", with "Rig check, locked" selected. The form shows the range allowed by the setting, motor and rig. A tooltip explains each narrower limit. Start checks the settings again.
 
 The left side of the window follows the order of the work from top to bottom: choose a test, set it up and run it. The right side shows what the test is doing.
 
@@ -46,6 +48,8 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 
 | Part | What it shows |
 | --- | --- |
+| Open run… | Select a folder to see the saved date, result and plot with blank readings. Check the unit, both file comparisons and the settings before Run again. The current limits and calibration apply. A new folder preserves the original. |
+| Reset to defaults | Restore the selected form from the current configuration and leave review. |
 | Motor and Unit | The motor button selects a TOML file while idle and clears the unit. Add unit accepts an ID such as BW-01 and an optional label. Existing IDs come from run folders. |
 | Test | The rig's setup, numbered in the order a new rig is commissioned, with a line on how to set the rig up; then that setup's tests, with one line on the chosen test's method and the paper it comes from. "?" opens the guide at the chosen test |
 | Settings | The test's settings, each with its limits beside its name; they scroll if there are more than fit |
@@ -446,6 +450,9 @@ Kt, Kv, R and L each state their convention, and motorbench converts them to its
 
 | Message | What to do |
 | --- | --- |
+| Defaults restored for … | Review settings outside the current limits. A conflicting combination resets the form. |
+| A file differs or is unavailable. | Compare the archived TOML files with the active configuration. Earlier runs may lack both files. |
+| Choose a run folder with readable settings. | Select the folder containing run.json. |
 | The unit ID must start with a letter or digit. | Use up to 40 ASCII letters, digits, underscores or hyphens. Use a different ID for each motor. |
 | An instruction ending `then press Continue.`, such as `Hang 2 kg in all on the positive arm, …` or `Unlock the rotor, turn it …` | Do it, then press Continue. STOP still works while the test waits. |
 | `… must be from … to …` or `… must be a whole number.` | Change that setting in the form; each test's table above gives its range. |

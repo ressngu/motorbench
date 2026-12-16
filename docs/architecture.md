@@ -560,4 +560,6 @@ No shared module imports a test's module, except `controller.py`, which lists th
 
 ---
 
+MainWindow reads one SavedRun for review and stores preferences through QSettings in an explicit INI file (decision 036). The motor and rig loaders retain the text that Run archives before execution. Preferences never reach the device interfaces directly.
+
 AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

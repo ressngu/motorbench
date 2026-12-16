@@ -23,6 +23,10 @@ A key or column ends in its unit. Inside the files every quantity is in SI units
 
 Names without a unit are counts, ratios or flags: `r_squared`, `fit_r2`, `min_fit_r2`, `friction_r2`, `thd` and `smallest_projection` are ratios; `lock_angles`, `points`, `envelope_points`, `frequencies_used`, `coherent_frequencies`, `failed` and the `_order` and `harmonic` keys are counts; `flat_is_lower_bound` is 1 or 0. The loop tests' `sine_amplitude` and `step_size` are in rpm for the speed loops and in degrees for the position loops, as their forms show them.
 
+## Configuration archive (added in v1.3.0)
+
+When the corresponding files were supplied, `motor.toml` and `rig.toml` contain their UTF-8 text as loaded, with LF line endings. The SHA-256 values in `run.json` cover this text. The copies precede the measurements and survive a stopped run. Older folders and programmatic benches without files can lack these copies. Opening a run never applies archived limits (decision 036).
+
 ## run.json
 
 | Field | What it holds |

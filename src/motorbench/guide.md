@@ -24,7 +24,9 @@ The window lists the setups in the order in which a new rig is commissioned ([de
 
 Select the motor file and unit before the first check. "Add unit…" records an ID and an optional label. The datasheet and inherited K<sub>t</sub> use only that unit on the matching bench and motor file. Older runs remain unassigned ([decision 035](../../docs/decisions/035-motor-units.md)).
 
-The window opens on "1. Check and calibrate", with "Rig check, locked" selected. The form shows the range allowed by the setting, motor and rig. A tooltip explains each narrower limit. Start checks the settings again. The guide and Signals leave the run controls visible. After a run, "Last readings" identifies the final values and "Open last run" opens the saved folder.
+"Open run…" displays a saved result and plot. Readings are blank. Check the recorded settings and any differences in the motor and rig files before "Run again". The repeat uses the present limits and calibration. "Reset to defaults" leaves review and resets the selected test. The next launch restores the last selection and form edits. Start with `--fresh` to leave the session untouched ([decision 036](../../docs/decisions/036-saved-runs-and-session.md)).
+
+A fresh window opens on "1. Check and calibrate", with "Rig check, locked" selected. The form shows the range allowed by the setting, motor and rig. A tooltip explains each narrower limit. Start checks the settings again. The guide and Signals leave the run controls visible. After a run, "Last readings" identifies the final values and "Open last run" opens the saved folder.
 
 ### Before the rig day
 

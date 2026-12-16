@@ -65,7 +65,7 @@ from motorbench.motors import BOTWHEEL, BOTWHEEL_FILE
 from motorbench.phase import PhaseTest
 from motorbench.procedure import Configuration
 from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
-from motorbench.rigs import SIMULATED_FILE
+from motorbench.rigs import SIMULATED_FILE, SIMULATED_RIG
 from motorbench.run_folder import RUN_FORMAT, record_run
 from motorbench.safety import ABSORBER_LIMITS, BOTWHEEL_LIMITS
 from motorbench.signal_diagram import ACTIVE_S, NOT_USED
@@ -75,6 +75,14 @@ from motorbench.torque_constant import TorqueConstantTest
 
 REAL_TIME = 0
 FASTEST = len(SPEEDS) - 1
+
+
+@pytest.fixture(autouse=True)
+def isolated_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Decision 036. Even app.main uses a private session in tests.
+    monkeypatch.setattr(
+        app, "SESSION_FILE", tmp_path / "session.ini", raising=False
+    )
 
 
 @pytest.fixture
@@ -1080,3 +1088,137 @@ def test_change_motor_file_while_idle(
     window.motor_button.click()
     assert window.controller.unit == "unassigned"
     assert window._motor.sha256 != BOTWHEEL.sha256
+
+
+def test_review_and_repeat(
+    window: MainWindow, qtbot: QtBot, tmp_path: Path
+) -> None:
+    # Decision 036. Review must never energize a drive.
+    bench = SimBench(seed=17)
+    _, folder = record_run(
+        LockedRigCheck(),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL.limits,
+        motor=BOTWHEEL,
+        rig_file=SIMULATED_RIG,
+    )
+    assert (folder / "motor.toml").read_text(
+        encoding="utf-8"
+    ) == BOTWHEEL_FILE.read_text(encoding="utf-8")
+    rig = folder / "rig.toml"
+    assert rig.read_text(encoding="utf-8") == SIMULATED_FILE.read_text(
+        encoding="utf-8"
+    )
+    rig.write_text("# changed", encoding="utf-8")
+    window.open_run(folder)
+    assert window.chosen_test() is LockedRigCheck
+    assert window.start_button.text() == "Run again"
+    assert "rig.toml" in window.saved_note.text()
+    assert folder.name in window.saved_note.text()
+    assert not window.controller.running
+    assert all(v.text() == NO_READING for v in window.readout_values.values())
+    assert not window.saved_plot.pixmap().isNull()
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.start_button.click()
+    qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
+    assert len(list(tmp_path.glob("*/run.json"))) == 2
+
+
+def test_session_and_reset(qtbot: QtBot, tmp_path: Path) -> None:
+    # Decision 036. Restore explicit edits, never a running state.
+    def make() -> MainWindow:
+        w = MainWindow(
+            RunController(tmp_path, BOTWHEEL.limits),
+            lambda speed, config: SimBench(configuration=config, speed=speed),
+            session=app.session_settings(tmp_path / "test.ini"),
+        )
+        qtbot.addWidget(w)
+        w.show()
+        return w
+
+    w = make()
+    w.select_unit("BW-01", "Left")
+    w.select_test(TorqueConstantTest)
+    w.param_boxes["trials"].setValue(2)
+    w.select_test(LockedRigCheck)
+    assert isinstance(w.param_boxes["current_a"], QDoubleSpinBox)
+    w.param_boxes["current_a"].setValue(0.8)
+    w.close()
+    restored = make()
+    assert restored.controller.unit == "BW-01"
+    assert restored.param_boxes["current_a"].value() == 0.8
+    restored.select_test(TorqueConstantTest)
+    assert restored.param_boxes["trials"].value() == 2
+    restored.reset_button.click()
+    assert restored.param_boxes["trials"].value() == 5
+    restored.close()
+
+
+def test_fresh_bypasses_settings(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Decision 036. A fresh launch leaves even a broken INI untouched.
+    path = tmp_path / "session.ini"
+    path.write_bytes(b"[General]\nunit=old\n")
+    shown: list[MainWindow] = []
+    monkeypatch.setattr(MainWindow, "show", lambda self: shown.append(self))
+    qt_app = QApplication.instance()
+    assert qt_app is not None
+    monkeypatch.setattr(qt_app, "exec", lambda: 0)
+    assert app.main(["--fresh"]) == 0
+    qtbot.addWidget(shown[0])
+    assert shown[0].session is None
+    assert shown[0].controller.unit == "unassigned"
+    shown[0].close()
+    assert path.read_bytes() == b"[General]\nunit=old\n"
+
+
+def test_legacy_folder_can_be_reviewed(window: MainWindow) -> None:
+    # Decision 036. The old folders have no TOML archive.
+    root = Path(__file__).parents[1] / "data" / "runs-0.25.0"
+    folder = next(root.glob("*_torque_constant"))
+    window.open_run(folder)
+    assert window.chosen_test() is TorqueConstantTest
+    assert "unavailable" in window.saved_note.text()
+    assert "kt_nm_a" in window.saved_result.toPlainText()
+    assert window.controller.unit == "unassigned"
+    window.reset_button.click()
+    assert window.start_button.text() == "Start"
+    assert not window.saved_note.isVisible()
+
+
+def test_restored_limits_and_explicit_files(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Decision 036. Explicit paths win and values never clamp silently.
+    ini = tmp_path / "local.ini"
+    settings = app.session_settings(ini)
+    settings.setValue("motor", "missing.toml")
+    settings.setValue("rig", "missing.toml")
+    settings.setValue(
+        "edits", json.dumps({"rig_check_locked": {"current_a": 1000}})
+    )
+    settings.sync()
+    shown: list[MainWindow] = []
+    monkeypatch.setattr(MainWindow, "show", lambda self: shown.append(self))
+    qt_app = QApplication.instance()
+    assert qt_app is not None
+    monkeypatch.setattr(qt_app, "exec", lambda: 0)
+    motor = tmp_path / "test.toml"
+    motor.write_text(
+        BOTWHEEL_FILE.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    assert (
+        app.main(
+            ["--motor", str(motor), "--rig", str(SIMULATED_FILE)],
+            session_path=ini,
+        )
+        == 0
+    )
+    w = shown[0]
+    qtbot.addWidget(w)
+    assert w.motor_path == motor
+    assert w.param_boxes["current_a"].value() == 1
+    assert "current_a" in w.status.text()
