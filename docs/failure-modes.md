@@ -46,4 +46,6 @@ Runs on two units of the same model can be mistaken for one series. Decision 035
 
 An archived or restored form can exceed present limits. Review reports file differences and adjusted values. Session restoration rejects inadmissible values, and Start repeats the equipment checks (decision 036).
 
+A completed rig check with a failed band counts as failed. Missing checks, an unavailable calibration or missing measured Kt produce separate warnings before Start (decision 037). A stopped repeat remains visible even when the datasheet retains an earlier result.
+
 AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

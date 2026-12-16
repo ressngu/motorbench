@@ -27,6 +27,7 @@ import math
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -86,9 +87,11 @@ from motorbench.controller import (
     Stopped,
     angle_name,
     display_value,
+    preceding_check,
     progress_text,
     reading_for,
     readout,
+    test_status,
 )
 from motorbench.datasheet import write_datasheet
 from motorbench.events import DriveStates, Progress, TrialRow
@@ -107,9 +110,11 @@ from motorbench.rigs import SIMULATED_RIG, RigFile, load_rig
 from motorbench.run_folder import (
     SavedRun,
     check_unit,
+    latest_calibration,
+    latest_run,
     read_saved_run,
     saved_runs,
-    with_measured_kt,
+    values_with_kt,
 )
 from motorbench.signal_diagram import (
     ActivityTracker,
@@ -138,7 +143,7 @@ SPEEDS: tuple[tuple[str, float | None], ...] = (
 READOUT_NAMES = tuple(reading.name for reading in READINGS)
 """The live readings shown along the top, such as ``"Current"``."""
 
-LEFT_WIDTH = 340
+LEFT_WIDTH = 392
 """Width of the left column: the test, its settings and the Run box."""
 
 NO_READING = "—"
@@ -465,7 +470,18 @@ class MainWindow(QMainWindow):
         settings_scroll.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
-        settings_group = titled("Settings", settings_scroll)
+        self.readiness = QLabel()
+        self.readiness.setWordWrap(True)
+        self.readiness.setTextFormat(Qt.TextFormat.PlainText)
+        self.readiness.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        settings_group = titled("Settings", settings_scroll, self.readiness)
+        # Let the form scroll before a second warning displaces STOP.
+        settings_scroll.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored
+        )
+        settings_scroll.setMinimumHeight(60)
         self.param_boxes: dict[str, QSpinBox | QDoubleSpinBox] = {}
         self.speed_box = QComboBox()
         for text, _ in SPEEDS:
@@ -1005,7 +1021,113 @@ class MainWindow(QMainWindow):
         self.trace_group.setTitle(reading.title)
         self.trace_plot.setLabel("left", f"{reading.name} ({reading.unit})")
         self._reset_ranges()
+        self._refresh_status()
         self._update_controls()
+
+    def _refresh_status(self) -> None:
+        """Count complete tests and show prerequisites."""
+        try:
+            root = self.controller.root
+            runs = saved_runs(root) if root.is_dir() else []
+            if (
+                self._saved
+                and self._saved.folder.resolve().parent != root.resolve()
+            ):
+                runs.append(self._saved)
+                runs.sort(key=lambda r: r.started.timestamp())
+            latest = {
+                r.test: r
+                for r in runs
+                if r.matches(
+                    self.controller.unit, self._motor.sha256, self._rig_info
+                )
+            }
+            states = {
+                test.name: test_status(
+                    test, latest.get(test.name), self.controller.rig_file
+                )
+                for test in TESTS
+            }
+            for group, (heading, tests) in enumerate(TEST_GROUPS):
+                count = sum(states[t.name] == "Complete" for t in tests)
+                self.setup_box.setItemText(
+                    group, f"{group + 1}. {heading} ({count}/{len(tests)})"
+                )
+                if group == self.setup_box.currentIndex():
+                    for index, test in enumerate(tests):
+                        self._mark(
+                            index,
+                            test.title,
+                            states[test.name],
+                            latest.get(test.name),
+                        )
+            self.readiness.setText(self._prerequisites(states))
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            self.readiness.setText("Readiness unavailable. Check saved runs.")
+            self.readiness.setToolTip(str(error))
+
+    def _mark(
+        self, index: int, title: str, state: str, run: SavedRun | None
+    ) -> None:
+        marks = {
+            "Complete": ("✓", "#14623a", "#87eaba"),
+            "Not run": ("○", "#495362", "#cdd6e2"),
+            "Needs review": ("△", "#854a00", "#ffcd85"),
+            "Stopped": ("■", "#654794", "#d4baff"),
+            "Failed": ("✕", "#ad1a24", "#ff9198"),
+        }
+        symbol, dark, light = marks[state]
+        background = self.palette().color(QPalette.ColorRole.Base).name()
+        colour = max((dark, light), key=lambda c: contrast(c, background))
+        note = state
+        if run:
+            note += f" · {run.started:%Y-%m-%d %H:%M} · {run.folder.name}"
+        self.test_box.setItemText(index, f"{symbol} {title}")
+        self.test_box.setItemData(
+            index, QColor(colour), Qt.ItemDataRole.ForegroundRole
+        )
+        self.test_box.setItemData(index, note, Qt.ItemDataRole.ToolTipRole)
+        if index == self.test_box.currentIndex():
+            self.test_box.setToolTip(note)
+
+    def _prerequisites(self, states: dict[str, str]) -> str:
+        """Use the same cradle identity and age test as Start."""
+        test = self.chosen_test()
+        check = preceding_check(test)
+        lines = []
+        if check:
+            name = (
+                "Driven"
+                if check.configuration == Configuration.DRIVEN
+                else "Locked"
+            )
+            state = states[check.name]
+            lines.append(
+                f"{name} check passed."
+                if state == "Complete"
+                else f"{name} check {state.lower()}. Setup unverified."
+            )
+        if test.calibrated_cradle:
+            rig = self.controller.rig_file
+            calibration = latest_calibration(
+                self.controller.root,
+                self._rig_info,
+                rig.cradle if rig else None,
+                datetime.now().astimezone(),
+                rig.positive if rig else None,
+            )
+            lines.append(
+                "Cradle correction available."
+                if calibration
+                else "Calibration missing. Torque uncorrected."
+            )
+        if "kt_nm_a" in self.param_boxes:
+            lines.append(
+                "Measured Kt available."
+                if self._kt_source
+                else "No usable Kt. Default from motor file."
+            )
+        return "\n".join(lines) or "No prior check required."
 
     def _reset_ranges(self) -> None:
         """Discard the previous quantity's ranges before drawing."""
@@ -1033,23 +1155,26 @@ class MainWindow(QMainWindow):
         published value stands and the status bar reports the reason
         (audit F79, F83 and F85).
         """
+        self._kt_source: SavedRun | None = None
         try:
-            values = with_measured_kt(
-                self._motor.values,
+            source = latest_run(
                 self.controller.root,
                 self._rig_info,
+                "torque_constant",
                 self.controller.unit,
                 self._motor.sha256,
             )
         except ValueError as error:
             self._show_status(str(error), error=True)
             return self._motor.values
-        if values != self._motor.values:
+        values = values_with_kt(self._motor.values, source)
+        if values is not self._motor.values:
             try:
                 test_type.params(values)
             except ValueError as error:
                 self._show_status(str(error), error=True)
                 return self._motor.values
+            self._kt_source = source
         return values
 
     def _leave_review(self) -> None:
@@ -1134,6 +1259,7 @@ class MainWindow(QMainWindow):
         except ValueError as error:
             warnings.append(str(error))
         self._saved = run
+        self._refresh_status()
         self._folder = folder
         self.readings.setTitle("Saved run")
         for label in self.readout_values.values():
@@ -1289,6 +1415,8 @@ class MainWindow(QMainWindow):
                         self.readings.setTitle("Last readings")
                         self._show_status(f"Stopped: {reason}", error=True)
                         self._folder = folder
+                if isinstance(message, (Finished, Stopped)):
+                    self._refresh_status()
             previewed = self._show_reading()
             if recorded or previewed:
                 self._draw_trace()  # once a tick, however many blocks came

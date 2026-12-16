@@ -926,9 +926,17 @@ def with_measured_kt(
     faulted run cannot break test selection (audit F79).
     """
     run = latest_run(root, rig_info, "torque_constant", unit, digest)
+    return values_with_kt(motor, run)
+
+
+def values_with_kt(motor: MotorValues, run: SavedRun | None) -> MotorValues:
+    """Apply a valid torque measurement, preserving its provenance."""
     if run is None or "kt_nm_a" not in run.summary:
         return motor
-    kt_nm_a = float(run.summary["kt_nm_a"])
+    try:
+        kt_nm_a = float(run.summary["kt_nm_a"])
+    except TypeError, ValueError, OverflowError:
+        return motor
     if not (math.isfinite(kt_nm_a) and kt_nm_a > 0.0):
         return motor
     return replace(motor, kt_nm_a=kt_nm_a)

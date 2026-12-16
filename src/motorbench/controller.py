@@ -48,7 +48,7 @@ from motorbench.procedure import COUPLED, Rig, TestProcedure
 from motorbench.rig_check import DrivenRigCheck, LockedRigCheck
 from motorbench.rigs import RigFile
 from motorbench.rounding import with_unit
-from motorbench.run_folder import Run
+from motorbench.run_folder import Run, SavedRun
 from motorbench.safety import SafetyLimits
 from motorbench.shorted_drag import (
     ABSORBER_SPEED_MARGIN,
@@ -307,6 +307,40 @@ class _QueueSink(EventSink):
     def emit(self, event: Event) -> None:
         """Queue the event for the window."""
         self._messages.put(event)
+
+
+def test_status(
+    test: type[TestProcedure[Any, Any]],
+    run: SavedRun | None,
+    rig: RigFile | None,
+) -> str:
+    """Classify the latest attempt independently of future readiness."""
+    if run is None:
+        return "Not run"
+    if run.info.get("outcome") != "completed":
+        return "Stopped"
+    if (
+        test in (LockedRigCheck, DrivenRigCheck)
+        and run.summary.get("failed") != 0
+    ):
+        return "Failed"
+    record = run.info.get("rig_file", {})
+    if not isinstance(record, dict) or record.get("sha256") != (
+        rig.sha256 if rig else None
+    ):
+        return "Needs review"
+    if test.calibrated_cradle and not run.info.get("cradle_calibration"):
+        return "Needs review"
+    return "Complete"
+
+
+def preceding_check(
+    test: type[TestProcedure[Any, Any]],
+) -> type[TestProcedure[Any, Any]] | None:
+    """Return the commissioning check of decisions 025 and 026."""
+    if test in (LockedRigCheck, DrivenRigCheck):
+        return None
+    return DrivenRigCheck if test.configuration in COUPLED else LockedRigCheck
 
 
 class RunController:

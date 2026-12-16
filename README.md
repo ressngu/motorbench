@@ -72,7 +72,7 @@ uv run python scripts/measure_timing.py   # how late a 1 ms loop wakes on this c
 uv run python scripts/guide_figures.py runs/NAME   # the guide's figures from a set of runs
 ```
 
-The window restores the previous session unless launched with `--fresh`. "Open run…" loads a saved result for review or a repeat under current limits. In the window, select the motor file and unit, then choose the rig's setup and then the test. "?" opens the guide at that test, and "Signals…" draws the rig's boards and links with the commands and readings passing along them. Each run is saved in `runs/`, and "Make datasheet" writes the latest matching results for one unit to `runs/datasheet-ID.md`. Unassigned runs keep `runs/datasheet.md`.
+Setup counts and test marks show progress for that unit. The form warns of missing checks, calibration or measured Kt. The window restores the previous session unless launched with `--fresh`. "Open run…" loads a saved result for review or a repeat under current limits. In the window, select the motor file and unit, then choose the rig's setup and then the test. "?" opens the guide at that test, and "Signals…" draws the rig's boards and links with the commands and readings passing along them. Each run is saved in `runs/`, and "Make datasheet" writes the latest matching results for one unit to `runs/datasheet-ID.md`. Unassigned runs keep `runs/datasheet.md`.
 
 ## Documentation
 
