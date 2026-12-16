@@ -1,12 +1,15 @@
 """The scripts in scripts/ run as the README says.
 
-AI usage: drafted with Claude and GPT-6.3 Astra in Codex; reviewed and
-edited by me.
+AI usage: drafted with Claude, GPT-6.3 Astra and GPT-6 in Codex;
+reviewed and edited by me.
 """
 
 import gc
 import json
+import os
 import runpy
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -158,3 +161,41 @@ def test_run_every_test_accepts_a_unit(tmp_path: Path) -> None:
         "id": "BW-02",
         "label": "",
     }
+
+
+def test_redirected_results_keep_their_units_and_datasheet(
+    tmp_path: Path,
+) -> None:
+    # F119, decision 009. Redirecting Ω through a Windows pipe stopped
+    # default script before it wrote the sheet.
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPTS / "run_every_test.py"),
+            str(tmp_path),
+            "--only",
+            "phase",
+        ],
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+        check=True,
+    )
+    assert "Ω" in result.stdout.decode("utf-8")
+    assert (tmp_path / "datasheet.md").is_file()
+
+
+def test_a_unit_alias_is_refused_before_a_second_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # F114, decision 035. Windows maps both IDs to the same file.
+    main = main_of("run_every_test")
+    args = [str(tmp_path), "--only", "rig_check_locked", "--unit"]
+    assert main([*args, "BW-01"]) == 0
+    sheet = tmp_path / "datasheet-BW-01.md"
+    first = sheet.read_bytes()
+    assert main([*args, "bw-01"]) == 1
+    assert "existing unit ID BW-01" in capsys.readouterr().err
+    assert main([*args, "UNASSIGNED"]) == 1
+    assert "existing unit ID unassigned" in capsys.readouterr().err
+    assert sheet.read_bytes() == first
+    assert len(list(tmp_path.glob("*/run.json"))) == 1

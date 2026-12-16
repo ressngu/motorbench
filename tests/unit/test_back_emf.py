@@ -1,7 +1,7 @@
 """Unit tests for the back-EMF test's settings, estimator, plan and fit.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -46,12 +46,13 @@ def waveform(
     speed_rad_s: float,
     *,
     duration_s: float = 3.0,
+    rate_hz: int = 1000,
     fifth: float = 0.04,
     seventh: float = 0.02,
     noise_v: float = 0.0,
 ) -> VoltageSeries:
-    """V_AB at a steady speed, sampled at 1 kHz, as the AD3 would."""
-    t_s = np.arange(round(duration_s * 1000)) / 1000.0 + 10.0
+    """V_AB at a steady speed, sampled at the requested rate."""
+    t_s = np.arange(round(duration_s * rate_hz)) / rate_hz + 10.0
     e = POLE_PAIRS * speed_rad_s * t_s + 0.3  # any phase
     voltage_v = (
         KE
@@ -171,31 +172,39 @@ def test_record_is_trimmed_to_whole_periods(
 
 
 @pytest.mark.parametrize(
-    ("speed_rpm", "top"),
+    ("speed_rpm", "rate_hz", "top"),
     [
-        (20.0, 40),  # 5 Hz: the 40th harmonic, 200 Hz, is far below 500 Hz
-        (100.0, 19),  # 25 Hz: the 20th sits on the Nyquist frequency
-        (200.0, 9),  # 50 Hz: the 10th does
+        (20.0, 1000, 40),
+        (100.0, 1000, 19),
+        (200.0, 1000, 9),
+        (200.0, 3600, 35),
+        (200.0, 4000, 39),
+        (200.0, 5000, 40),
     ],
 )
 def test_the_thd_counts_only_harmonics_below_nyquist(
-    speed_rpm: float, top: int
+    speed_rpm: float, rate_hz: int, top: int
 ) -> None:
-    # Lecture 20, slide 14: with 1 kHz samples, nothing at or above
-    # 500 Hz can be counted, so the THD says how far it got.
+    # Decision 007 and Lecture 20, slide 14: at 200 rpm, the 40th
+    # harmonic is 2 kHz. At 4 kHz it lies exactly at Nyquist.
     speed_rad_s = rpm(speed_rpm)
     _, thd, _, counted = fundamental(
-        waveform(speed_rad_s), speed_rad_s, POLE_PAIRS
+        waveform(speed_rad_s, rate_hz=rate_hz), speed_rad_s, POLE_PAIRS
     )
     assert counted == top
     assert thd == pytest.approx(math.hypot(0.04, 0.02), abs=1e-3)
 
 
-def test_a_record_too_slow_for_the_second_harmonic_is_refused() -> None:
-    # 2000 rpm is a 500 Hz fundamental: its 2nd harmonic is 1 kHz.
-    speed_rad_s = rpm(2000.0)
-    with pytest.raises(ValueError, match="second harmonic"):
-        fundamental(waveform(speed_rad_s), speed_rad_s, POLE_PAIRS)
+@pytest.mark.parametrize("rate_hz", [100, 200])
+def test_a_record_too_slow_for_the_second_harmonic_is_refused(
+    rate_hz: int,
+) -> None:
+    # Decision 007: the second harmonic at 100 Hz needs over 200 Hz.
+    speed_rad_s = rpm(200.0)
+    with pytest.raises(ValueError, match=r"second harmonic.*more than four"):
+        fundamental(
+            waveform(speed_rad_s, rate_hz=rate_hz), speed_rad_s, POLE_PAIRS
+        )
 
 
 def test_record_shorter_than_one_period_is_refused() -> None:

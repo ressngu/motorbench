@@ -13,8 +13,8 @@ the rig must be set up, which ``run()`` checks before anything moves
 (decision 007), and which of its results go on the datasheet (decision
 009).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -247,6 +247,9 @@ class TestProcedure[DataT, ResultT](ABC):
 
     configuration: ClassVar[Configuration] = Configuration.LOCKED
     """How the rig must be set up for this test."""
+
+    fallback_motor: ClassVar[MotorValues | None] = None
+    """Winding used for checks without a file (decision 021)."""
 
     needs_voltage: ClassVar[bool] = False
     """Whether the test reads the motor's voltage."""

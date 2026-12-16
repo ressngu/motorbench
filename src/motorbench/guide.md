@@ -410,7 +410,7 @@ Like the locked check, this check describes the rig rather than the motor. A pro
 
 ### Procedure
 
-The motor's drive stays off while the absorber turns the shaft forward at 30 rpm. The absorber's speed must follow its command within 5%. The motor's drive and the shaft encoder must report the same speed, with the same sign, within 5%. The voltage's amplitude must equal the expected back-EMF constant times the speed within 30%. The encoder must sample at 1 kHz on the run's clock, and the voltage probe must meet the configured minimum voltage sample rate (900 Hz on the simulator, or 3,600 Hz on hardware for a 4 kHz back-EMF probe). The check has thirteen parts and takes about 10 seconds.
+The motor's drive stays off while the absorber turns the shaft forward at 30 rpm. The absorber's speed must follow its command within 5%. The motor's drive and the shaft encoder must report the same speed, with the same sign, within 5%. The voltage's amplitude must equal the expected back-EMF constant times the speed within 30%. The encoder must sample at 1 kHz on the run's clock. The voltage probe must meet the configured minimum sample rate, which defaults to 900 Hz on the simulator. This check verifies the rate during commissioning. The back-EMF result states which harmonics the later run actually measured. The check has thirteen parts and takes about 10 seconds.
 
 ### Rig setup and signals
 
@@ -451,6 +451,8 @@ The back-EMF constant k<sub>e</sub> expresses the strength of the magnets as see
 ### Procedure
 
 The absorber spins the motor with its phases open, from 25 to 200 rpm in 25 rpm steps, in both directions, three trials each. The fundamental of the line-to-line voltage is measured over whole revolutions, and its slope against speed is the back-EMF constant. For ODrive's peak-current convention, K<sub>t</sub> = (√3/2)·k<sub>e</sub>, and K<sub>v</sub> follows from k<sub>e</sub>. The test takes about 5 minutes.
+
+At 200 rpm the BotWheel generates a 50 Hz fundamental. The simulator samples at 1 kHz, so the distortion calculation includes harmonics through the ninth. A measurement through the 40th harmonic requires a sample rate above 4 kHz with headroom for the anti-aliasing filter ([decision 007](../../docs/decisions/007-driven-configuration.md)).
 
 ### Rig setup and signals
 

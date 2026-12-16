@@ -4,8 +4,8 @@ Only the numeric sections of the datasheet use the table renderer.
 Captions and conditions come from the selected runs. No script or
 external resource is needed to read the report.
 
-AI usage: drafted with GPT-6.3 Astra in Codex; reviewed and edited by
-me.
+AI usage: drafted with GPT-6.3 Astra and GPT-6 in Codex; reviewed
+and edited by me.
 """
 
 import base64
@@ -106,7 +106,7 @@ def figure(index: int, run: SavedRun, title: str, result: str) -> str:
     settings = json.dumps(run.info.get("settings", {}), indent=2)
     setup = escape(str(run.info.get("configuration", "unknown")))
     version = escape(str(run.info.get("motorbench_version", "unknown")))
-    commit = escape(str(run.info.get("git_commit", ""))[:12])
+    commit = escape(run.short_commit)
     return (
         f"<figure><h3>Figure {index} · {escape(title)}</h3>{image}"
         f"<figcaption>{escape(result)}<br>Setup · {setup} · "
@@ -126,11 +126,11 @@ def report_html(
     excluded: Sequence[str],
 ) -> str:
     """Combine the selected evidence in a single offline document."""
-    first = figures[0][0]
-    unit = escape(first.unit)
+    latest = max((run for run, _, _ in figures), key=lambda r: r.order)
+    unit = escape(latest.unit)
     count = len(figures)
     heading = f"{escape(motor)} · {unit}"
-    rig = first.info.get("rig_file", {})
+    rig = latest.info.get("rig_file", {})
     name = rig.get("name") if isinstance(rig, dict) else None
     page = [
         '<!doctype html><html lang="en"><meta charset="utf-8">',
@@ -139,11 +139,11 @@ def report_html(
         f"<header><small>motorbench {__version__} · MOTOR DATASHEET"
         f" · {made:%Y-%m-%d %H:%M}</small>",
         f"<h1>{escape(motor)}</h1><p>Unit <strong>{unit}</strong> "
-        f"{escape(first.label)} · {escape(str(name or first.bench))}"
+        f"{escape(latest.label)} · {escape(str(name or latest.bench))}"
         f" · {count} completed {'test' if count == 1 else 'tests'}"
         "</p></header>",
     ]
-    if first.bench == "simulator":
+    if latest.bench == "simulator":
         page.append(
             "<aside><strong>Simulated bench.</strong> These results "
             "describe the model. They do not characterize a physical "

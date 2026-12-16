@@ -21,4 +21,6 @@ Save geometry, speed, equipment paths, unit, test and explicit edits per test wi
 
 The archive is independent of the original paths. Legacy folders still support review without a guarantee of identical configuration. Operators must review differences before a repeat. A reset affects only the selected test. No drive state, live readings, operator confirmations or pending runs survive a restart.
 
-AI usage: options researched and text drafted with GPT-6.3 Astra in Codex; I made the decisions and reviewed the text.
+(Added 2026-12-16: Loading a saved setting for a repeat is separate from explicitly editing it. Opening a saved run or changing equipment releases the preceding readings and signal log. Audits F120 and F121.)
+
+AI usage: options researched and text drafted with GPT-6.3 Astra and GPT-6 in Codex; I made the decisions and reviewed the text.

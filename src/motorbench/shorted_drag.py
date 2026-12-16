@@ -81,7 +81,7 @@ def shorted_drag_speed_cap(
     current_a = (
         motor.continuous_current_a
         if continuous_current_a is None
-        else continuous_current_a
+        else min(motor.continuous_current_a, continuous_current_a)
     )
     bound = (
         math.sqrt(3.0)
@@ -319,6 +319,7 @@ class ShortedDragTest(
     """Measure the drag of shorted phases, and Km and L/R from it."""
 
     name = "shorted_drag"
+    fallback_motor = BOTWHEEL.values
     needs_torque = True
     title = "Drag with the phases shorted"
     method = (
@@ -384,15 +385,17 @@ class ShortedDragTest(
                 f" must be at most {limits.max_speed_rad_s / rpm(1.0):.1f}"
                 " rpm, the motor's speed limit."
             )
-        cap_rad_s = shorted_drag_speed_cap(
-            motor or BOTWHEEL.values, limits.continuous_current_a
+        winding = motor or self.fallback_motor
+        current = min(
+            winding.continuous_current_a, limits.continuous_current_a
         )
+        cap_rad_s = shorted_drag_speed_cap(winding, current)
         if max_speed > cap_rad_s:
             raise ValueError(
                 f"Shorted-drag top speed ({max_speed / rpm(1.0):.1f} rpm)"
                 f" must be at most {cap_rad_s / rpm(1.0):.1f} rpm so the"
                 " shorted phase current stays within the motor's"
-                f" {limits.continuous_current_a:g} A continuous limit."
+                f" {current:g} A continuous limit."
             )
 
     def absorber_safety_limits(
@@ -408,7 +411,7 @@ class ShortedDragTest(
         cap_rad_s = min(
             limits.max_speed_rad_s,
             ABSORBER_SPEED_MARGIN
-            * shorted_drag_speed_cap(motor or BOTWHEEL.values),
+            * shorted_drag_speed_cap(motor or self.fallback_motor),
         )
         return replace(limits, max_speed_rad_s=cap_rad_s)
 

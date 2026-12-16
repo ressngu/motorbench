@@ -520,7 +520,7 @@ def test_block_span_allows_five_percent_upper_slack() -> None:
 
 
 def test_driven_check_enforces_configured_min_voltage_rate_hz() -> None:
-    # Audit F86 (decision 025, note of 2026-12-12): hardware runs
-    # enforce F3's 4 kHz voltage rate via min_voltage_rate_hz=3600.
+    # Decision 025: a 3,600 Hz minimum rejects the simulated 1 kHz
+    # stream. Decision 007 governs the separate harmonic limit.
     test = DrivenRigCheck(DrivenCheckSettings(min_voltage_rate_hz=3600.0))
     assert failed_keys(test.run(driven_rig())) == {"voltage_rate_hz"}

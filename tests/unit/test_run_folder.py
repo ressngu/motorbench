@@ -1166,6 +1166,37 @@ def test_completed_runs_skips_corrupt_json_folders(tmp_path: Path) -> None:
     assert [run.folder for run in found] == [good]
 
 
+def test_invalid_unit_records_cannot_become_legacy_evidence(
+    tmp_path: Path,
+) -> None:
+    # F117, decision 035. Only an absent unit field means unassigned.
+    rig = SimBench().describe()
+    good = save_calibration(tmp_path, rig, minute=1)
+    invalid = [{}, {"id": None}, {"id": 42}, {"id": "BW-01", "label": 5}]
+    for minute, unit in enumerate(invalid, start=2):
+        path = save_calibration(tmp_path, rig, minute=minute) / "run.json"
+        info = read_json(path)
+        info["unit"] = unit
+        path.write_text(json.dumps(info), encoding="utf-8")
+    assert [run.folder for run in completed_runs(tmp_path)] == [good]
+
+
+@pytest.mark.parametrize("bad", [None, math.nan, math.inf])
+def test_incomplete_calibration_reports_the_folder(
+    tmp_path: Path, bad: float | None
+) -> None:
+    # F117, decision 031. Validate the newest correction before use.
+    rig = SimBench().describe()
+    folder = save_calibration(tmp_path, rig, minute=1)
+    summary = {}
+    if bad is not None:
+        summary = read_json(folder / "summary.json")
+        summary["sensitivity_pos"] = bad
+    (folder / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    with pytest.raises(ValueError, match=folder.name):
+        latest_calibration(tmp_path, rig)
+
+
 @pytest.mark.parametrize("silent", [False, True])
 def test_cradle_fault_during_settling_stops_within_two_ticks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, silent: bool

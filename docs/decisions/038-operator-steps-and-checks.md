@@ -35,4 +35,6 @@ A sheet restricted to the highlighted setup would lose comparisons across config
 
 Title filtering misses terms in procedures, references and check tables. Removing the field would leave long pages difficult to scan. Replace the title filter with Ctrl+F on the displayed page, a visible match count and navigation in both directions. The full index remains available. Keep captions close to their figures. Give initial keyboard focus to the test selector so the motor menu does not appear to be pressed at launch. Separate the settings from the source and readiness notes with a rule and consistent space.
 
-AI usage: options researched and text drafted with GPT-6.3 Astra in Codex; I made the decisions and reviewed the text.
+(Added 2026-12-16: Display reconstructed bands only when their failure count matches the archive. If reconstruction fails, show the recorded fields and refer to the original plot. Audit F123.)
+
+AI usage: options researched and text drafted with GPT-6.3 Astra and GPT-6 in Codex; I made the decisions and reviewed the text.

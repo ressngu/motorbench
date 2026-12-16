@@ -128,7 +128,7 @@ The run folders and datasheet of this baseline are the reference for every later
 | F83 | MOT, DES, GUI | S2 | P1 | Fixed (PR 26) | `params.for_motor()` rounded `MOTOR_LIMITS` defaults upward past `SafetyLimits`, narrow `Param` bounds rejected valid non-BotWheel motor files, and `format = 3` or out-of-range runs crashed `MainWindow` launch or cleared the form; floored `MOTOR_LIMITS` defaults downward toward zero, widened motor-sourced `Param` bounds (updating `docs/user-manual.md`), and caught `ValueError` in `MainWindow.motor_values()` and `_show_test()` with status-bar reporting and clean fallback |
 | F84 | GUI, DES | S2 | P1 | Fixed (PR 26) | Worker `headline()` or `passed()` exceptions killed the worker thread without emitting `Stopped`, `_PromptingOperator` could execute a step after STOP if `answer()` fired, unread queue messages crashed test switches or leaked across runs, and idle ticks plotted stale readings onto cleared plots; moved `headline()` and `passed()` inside `try:`, checked `_stopped()` before and after waiting with `wake()` on STOP, created a fresh queue per run in `RunController.start()`, and added `_active_run` in `MainWindow` |
 | F85 | RIG, DES, MOT | S2 | P1 | Software fixed (PR 26); hardware adapters deferred to January | `Bench` lacked `close()`, `MainWindow.motor_values()` constructed a live bench on every dropdown change, `app.main()` hardcoded `SimBench` and `simulated_motor()`, `[absorber]` `kt_nm_a` and `max_load_nm` were hardcoded in `driven.py`, and ODrive CANSimple and AD3 `acqmodeRecord` contracts were undocumented; added `Bench.close()` and teardown in `RunController`, passed static `rig_info` to `MainWindow`, hid simulation speed on non-simulator benches, added `bench_factory` dispatch in `app.main()`, moved `[absorber]` `kt_nm_a` and `max_load_nm` into `rigs.py` and `simulated.toml` (plumbed through `Rig`, `Run`, `driven.py`, `disturbance.py`, and `loop_response.py`, replacing `high=MAX_LOAD_NM` with a 50 N·m form sanity cap so `check_rig()` enforces each rig file's `max_load_nm`), and documented ODrive CANSimple and AD3 `acqmodeRecord` contracts in `interfaces.py` and `docs/hardware-phase.md` |
-| F86 | RIG | S3 | P1 | Fixed (PR 23) | `DrivenRigCheck` accepted 1 kHz voltage sampling despite F3 requiring at least 4 kHz on hardware, and `LockedRigCheck` did not verify idle `drive.temp_c` (0 °C when CAN `Get_Temperature` is off); added `min_voltage_rate_hz` (900 Hz default, 3,600 Hz on hardware) to `DrivenCheckSettings` and a 5 to 50 °C `drive_temp_c` check to `LockedRigCheck` (24 total checks across 2 rig checks, keeping 18 tests; loaded check for `ibus_a` and absorber Kt deferred to January with F34; decision 025, note of 2026-12-12) |
+| F86 | RIG | S3 | P1 | Fixed (PR 23). See F124 for the corrected rate requirement. | `DrivenRigCheck` accepted 1 kHz voltage sampling despite F3 requiring at least 4 kHz on hardware, and `LockedRigCheck` did not verify idle `drive.temp_c` (0 °C when CAN `Get_Temperature` is off); added `min_voltage_rate_hz` (900 Hz default, 3,600 Hz on hardware) to `DrivenCheckSettings` and a 5 to 50 °C `drive_temp_c` check to `LockedRigCheck` (24 total checks across 2 rig checks, keeping 18 tests; loaded check for `ibus_a` and absorber Kt deferred to January with F34; decision 025, note of 2026-12-12) |
 | F87 | GUI, MOT, RIG | S4 | P2 | Fixed (PR 32) | The Signals view drew every device of the simulated bench in use, a motor file's misspelt table was ignored, a file that is not UTF-8 raised a bare `UnicodeDecodeError`, a calibration with the shaft's positive direction the other way still applied, and 59.6 s left read as about 60 s; each is corrected and tested |
 | F88 | TST, SAF | S3 | P1 | Fixed (PR 22) | `test_stop_disables_the_drives_and_ends_every_test` stopped 7 of 17 drive-using tests during pre-enable waits before any drive enabled, and `guard_closed = False` was untested on `DRIVEN` and `LOADED` procedures |
 | F89 | UNC, TST | S3 | P1 | Fixed (PR 28) | Six interval calculations had no test of their size: inflating or shrinking the back-EMF's, the shorted drag's, the cradle resonance's, the thermal continuous current's and the cogging speed ripple's intervals, or the inertia's, passed every test, and the inertia's unit test used one sweep twice; each now has a test that computes the interval by hand or from a known covariance, the calibration's simulated W has an upper bound, and the inertia's sweeps draw their own noise. Only `tests/` changed |
@@ -155,6 +155,19 @@ The run folders and datasheet of this baseline are the reference for every later
 | F110 | DOC, TST | S4 | P2 | Fixed (PR 40) | TST-1 gave 641 unit tests after PR 37 added one; its total, 791, was right. The row reads 642, and a documentation test now holds every row of TST-1, and its total, to the test files. |
 | F111 | DOC, COM | S4 | P2 | Documented (PR 40) | The squash commits of #67 to #72 end "drafted with Claude", because the merge script of v1.1.0 gave every pull request one AI usage line; their pull requests and files name Gemini 4 Neon in Antigravity, which drafted them. Published commits are not rewritten (`AGENTS.md`, Rule 3), so the README's AI usage section gives each release's tools. The landing script of v1.2.0 takes each pull request's own line, and Rule 6 now asks for it. |
 | F112 | MOT | S3 | P2 | Fixed (PR 41) | F100 applied the BotWheel command and trip to every winding. A motor with twice the phase resistance now admits 60 rpm in the form and at Start, with its own cold trip. The BotWheel retains 50 and 55 rpm (decision 021). |
+| F113 | MOT, SAF | S2 | P0 | Fixed (PR 47) | Without a motor file, a 2.5 A continuous limit reduced the shorted-drag command but left the absorber trip at 55 rpm. It is now 27.79 rpm. A 10 A limit cannot raise the fallback winding above 5 A (decision 021, test_shorted_drag.py). |
+| F114 | DAT, GUI | S1 | P0 | Fixed (PR 47) | BW-01 and bw-01 produced one Windows file. The second sheet replaced the first. The writer and selectors now reject conflicting spellings and preserve both archives (decision 035). |
+| F115 | DAT, MOT | S1 | P0 | Fixed (PR 47) | A stopped attempt with a motor digest excluded an older unassigned result from the sheet but left its Kt available to a new run. Both lookups now inspect all attempts before using legacy data (run_folder.archive_digest). |
+| F116 | DAT, GUI | S3 | P0 | Fixed (PR 47) | In the same second, suffix _9 sorted after _10. The sheet also took the label from the first procedure in registry order. SavedRun.order uses the numeric suffix and the sheet uses the latest selected label. |
+| F117 | DAT | S3 | P0 | Fixed (PR 47) | A completed torque summary of {} raised KeyError during export. A local date in year 1 raised OSError on Windows during sorting. The archive reader checks dates and unit fields, and the sheet reports missing required values before writing. |
+| F118 | DAT | S3 | P0 | Fixed (PR 47) | Abbreviating a revision to 12 characters hid +dirty on both sheets. SavedRun.short_commit preserves the marker. |
+| F119 | COM, TST | S3 | P0 | Fixed (PR 47) | With output redirected to a Windows cp1252 pipe, printing Ω in the phase result stopped run_every_test.py before the datasheet. Redirected output now uses UTF-8. |
+| F120 | GUI, DAT | S2 | P0 | Fixed (PR 47) | A poll after opening a saved run restored the preceding drive's current and bus voltage. Changing unit retained the previous folder. The window releases the old readings and signal log when the context changes (decision 036). |
+| F121 | GUI, DAT | S2 | P0 | Fixed (PR 47) | Reviewing a saved Kt of 0.82 N·m/A replaced the operator's settings and could override the next session's default of 0.951. The form loads the archive before connecting edit signals (decision 036). |
+| F122 | GUI | S3 | P0 | Fixed (PR 47) | An unsupported run format left another unit's completion marks and counts in place. Failed readiness lookups now show question marks (decision 037). |
+| F123 | GUI, DAT | S2 | P0 | Fixed (PR 47) | A null clock value raised TypeError on review. A saved failure count of one could appear as eleven passes. The table now requires reproducible verdicts and otherwise shows the raw evidence (decision 038). |
+| F124 | RT, RIG, DOC | S2 | P1 | Fixed (PR 47) | A 50 Hz signal sampled at 3,600 and 4,000 Hz yields harmonics only through 35 and 39. At 5,000 Hz it reaches 40. The stream check in F86 cannot certify the 40th harmonic. Decisions 007 and 025 and the timing instructions now distinguish these conditions. |
+| F125 | DOC, DES | S4 | P2 | Fixed (PR 47) | Lecture 21 slide 10 gives processor headroom. The CAN planning ceiling is a separate project assumption. The architecture overstated the view's isolation, the timing page missed the 20 kHz current probe and the README stopped at F111 and promised an interval for every row, including descriptive counts. |
 
 ## Results by item
 
@@ -394,7 +407,7 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 ### RT-8: sample rates
 
-`timing.md` gives each test's rate against the highest frequency it measures. All are enough on the simulator. On the rig, the back-EMF THD needs the AD3 at 4 kHz or more at 200 rpm (F3), the drives' CAN messages must be set to 1 ms for the 1 ms tests, and the hub must filter the load cells below 500 Hz (F25).
+`timing.md` gives each test's rate against the highest frequency it measures. All are enough on the simulator. On the rig, the back-EMF THD needs the AD3 above 4 kHz with filtering margin at 200 rpm for harmonic 40 (F3, F124), the drives' CAN messages must be set to 1 ms for the 1 ms tests, and the hub must filter the load cells below 500 Hz (F25).
 
 ### SAF-1: failure modes
 
@@ -404,14 +417,14 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 
 | Level | Test functions | What they check |
 | --- | --- | --- |
-| Unit | 645 in 35 files | Each module alone, with test doubles |
-| Window | 61 in `test_app.py` | The window, on real Qt in CI |
+| Unit | 653 in 35 files | Each module alone, with test doubles |
+| Window | 64 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 19 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table, audit scope, `COM-2` `D1`, user-manual cradle, supply, CSV, and reference scope, the decision records' and documents' register, the manual's example headline, the references and failure-mode counts, and these counts (F110) |
 | Architecture | 8 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
-| Scripts | 8 in `test_scripts.py` | The scripts run as documented, in commissioning order, with their files' provenance |
+| Scripts | 10 in `test_scripts.py` | The scripts run as documented, in commissioning order, with their files' provenance |
 | Software in the loop | 72 in 19 files | Each test's analysis on the simulator against the model, and both rig checks through a run folder |
 
-Counted on 2026-12-15, after PR 45: 813 test functions; with parameters, pytest collects 1155 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-16, after PR 47: 826 test functions; with parameters, pytest collects 1176 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI at v1.0.0 was 98.68% (6,413 statements, 1,114 branches), with no module under 95% (audit F95). At v0.18.0 it was 98% overall (5,038 statements, 750 branches), and three modules were under 95%:
 
@@ -543,7 +556,7 @@ Every test at its defaults wrote 420 MB of run folders in all. The loaded speed 
 
 ### RT-7: bus load
 
-`timing.md` counts the frames. The motor's drive at 1 ms fills 36 to 43% of a 1 Mbit/s CAN bus, inside Lecture 21's 50 to 70%; a second ODrive would need its own bus. The absorber is on Modbus RTU, which cannot carry a command and a reading every 1 ms: F34.
+`timing.md` counts the frames. The motor's drive at 1 ms fills 36 to 43% of a 1 Mbit/s CAN bus, below the project planning ceiling of 70% (F125); a second ODrive would need its own bus. The absorber is on Modbus RTU, which cannot carry a command and a reading every 1 ms: F34.
 
 ### DOC-6: the report's evidence map
 
@@ -616,5 +629,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-15, PR 44: Decision 037 adds unit progress and readiness for each setup.
 - 2026-12-15, PR 45: Decision 038 adds numbered instructions, paused estimates, live and saved check bands, setting sources, motor file creation, active-close confirmation, guide navigation, full signal values and printable reports for the selected equipment.
 - 2026-12-15, PR 46: v1.3.0, PRs 40 to 45, released.
+- 2026-12-16, PR 47: v1.3.1 corrects F113 to F125, covering the fallback winding, saved evidence, the window and the timing guidance. The v1.3.0 Windows baseline passed all 1,155 cases and covered 1,665 of 1,808 branches (92.09%). Its 18 default summaries and all CSVs matched v1.2.0.
 
 AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.

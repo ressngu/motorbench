@@ -1117,6 +1117,53 @@ def test_unit_selection_follows_the_run(
     assert "Left" in window.unit_box.currentText()
     with pytest.raises(ValueError, match="unit ID"):
         window.select_unit("../out", "")
+    with pytest.raises(ValueError, match="existing unit ID BW-01"):
+        window.select_unit("bw-01")
+    assert window.controller.unit == "BW-01"
+    window.select_unit("BW-02")
+    window._tick()
+    assert not window.folder_button.isEnabled()
+    assert window.controller.signals is None
+    assert all(v.text() == NO_READING for v in window.readout_values.values())
+
+
+def test_conflicting_unit_archives_remain_reviewable(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    # Decision 035. A stale session must never choose between aliases.
+    paths = []
+    for i, name in enumerate(("BW-01", "bw-01")):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        info = {
+            "started": "2026-12-15T10:00:00+00:00",
+            "test": "phase",
+            "unit": {"id": name},
+            "settings": PhaseTest().settings_dict(),
+            "outcome": "stopped",
+        }
+        (folder / "run.json").write_text(json.dumps(info), encoding="utf-8")
+        paths.append(folder)
+    settings = app.session_settings(tmp_path / "test.ini")
+    settings.setValue("unit", "BW-01")
+    window = MainWindow(
+        RunController(tmp_path, BOTWHEEL.limits),
+        lambda speed, config: SimBench(configuration=config, speed=speed),
+        session=settings,
+    )
+    qtbot.addWidget(window)
+    assert window.controller.unit == "unassigned"
+    assert window.unit_box.count() == 1
+    assert "Separate the archives" in window.status.text()
+    for folder in paths:
+        window.open_run(folder)
+        assert window.folder_button.isEnabled()
+        assert "Separate the archives" in window.readiness.text()
+        assert not window.start_button.isEnabled()
+        assert not window.datasheet_button.isEnabled()
+    window.select_unit("BW-02")
+    assert window.start_button.isEnabled()
+    assert window.datasheet_button.isEnabled()
 
 
 def test_change_motor_file_while_idle(
@@ -1175,6 +1222,65 @@ def test_review_and_repeat(
     window.start_button.click()
     qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
     assert len(list(tmp_path.glob("*/run.json"))) == 2
+    # Decision 036. A previous live run must stay out of review.
+    assert window.readout_values["Current"].text() != NO_READING
+    window.open_run(folder)
+    window._tick()
+    assert window.readings.title() == "Saved run"
+    assert all(v.text() == NO_READING for v in window.readout_values.values())
+    assert window.readout_names["Angle"].text() == "Angle"
+    window.show_signals()
+    assert window.signals_window.bench.text() == NO_RUN
+
+
+def test_repeat_uses_archive_but_session_keeps_only_edits(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Decision 036. A repeat uses the archived seed and settings.
+    # Only operator edits may override defaults after a restart.
+    monkeypatch.chdir(tmp_path)
+    shown: list[MainWindow] = []
+    monkeypatch.setattr(MainWindow, "show", lambda self: shown.append(self))
+    qt_app = QApplication.instance()
+    assert qt_app is not None
+    monkeypatch.setattr(qt_app, "exec", lambda: 0)
+    bench = SimBench(seed=17)
+    _, folder = record_run(
+        LockedRigCheck(replace(LockedRigCheck.defaults(), kt_nm_a=0.82)),
+        bench.rig(),
+        tmp_path / "runs",
+        rig_info=bench.describe(),
+        limits=BOTWHEEL.limits,
+        motor=BOTWHEEL,
+        rig_file=SIMULATED_RIG,
+    )
+    assert app.main([]) == 0
+    window = shown[-1]
+    qtbot.addWidget(window)
+    assert isinstance(window.param_boxes["current_a"], QDoubleSpinBox)
+    window.param_boxes["current_a"].setValue(0.8)
+    window.open_run(folder)
+    assert window.param_boxes["current_a"].value() == 1.0
+    assert window.param_boxes["kt_nm_a"].value() == 0.82
+    assert isinstance(window.param_boxes["record_s"], QDoubleSpinBox)
+    window.param_boxes["record_s"].setValue(0.9)
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.start_button.click()
+    qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
+    repeat = next(
+        p for p in tmp_path.glob("runs/*/run.json") if p.parent != folder
+    )
+    info = json.loads(repeat.read_text(encoding="utf-8"))
+    assert info["rig"]["seed"] == 17
+    assert info["settings"]["kt_nm_a"] == 0.82
+    assert info["settings"]["current_a"] == 1.0
+    window.close()
+    assert app.main([]) == 0
+    restored = shown[-1]
+    qtbot.addWidget(restored)
+    assert restored.param_boxes["current_a"].value() == 0.8
+    assert restored.param_boxes["record_s"].value() == 0.9
+    assert restored.param_boxes["kt_nm_a"].value() == BOTWHEEL.values.kt_nm_a
 
 
 def test_session_and_reset(qtbot: QtBot, tmp_path: Path) -> None:
@@ -1293,7 +1399,17 @@ def test_status_tracks_attempts_and_unit(
     tooltip = window.test_box.currentData(Qt.ItemDataRole.ToolTipRole)
     assert "Complete" in tooltip
     assert folder.name in tooltip
+    # Decision 037. An unreadable archive must clear the previous ID.
+    path = folder / "run.json"
+    original = path.read_bytes()
+    path.write_text(json.dumps({"format": RUN_FORMAT + 1}), encoding="utf-8")
     window.select_unit("BW-01")
+    assert "?/3" in window.setup_box.currentText()
+    assert window.test_box.toolTip() == "Unavailable"
+    assert "Readiness unavailable" in window.readiness.text()
+    path.write_bytes(original)
+    window.select_test(LockedRigCheck)
+    assert not window.readiness.toolTip()
     assert "0/3" in window.setup_box.currentText()
     summary = folder / "summary.json"
     summary.write_text('{"failed": 1}', encoding="utf-8")
@@ -1308,6 +1424,55 @@ def test_status_tracks_attempts_and_unit(
     assert "Stopped" in window.test_box.currentData(
         Qt.ItemDataRole.ToolTipRole
     )
+    # Decision 037. Only readable results can establish completion.
+    window.select_test(PhaseTest)
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.start_button.click()
+    qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
+    assert window.test_box.toolTip().startswith("Complete")
+    result = next(tmp_path.glob("*_phase/summary.json"))
+    for bad in (
+        '{"phase_resistance_ohm": 0.8}',
+        '{"phase_inductance_mh": null}',
+    ):
+        result.write_text(bad, encoding="utf-8")
+        window.open_run(result.parent)
+        assert window.test_box.toolTip().startswith("Needs review")
+    result.write_text("null", encoding="utf-8")
+    window.select_test(PhaseTest)
+    assert window.test_box.toolTip() == "Not run"
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "state"),
+    [
+        ("clock_wait_s", None, "Needs review"),
+        ("clock_wait_s", 0.01, "Needs review"),
+        ("failed", 1, "Failed"),
+    ],
+)
+def test_unreliable_rig_verdicts_show_original_record(
+    window: MainWindow,
+    qtbot: QtBot,
+    field: str,
+    value: float | None,
+    state: str,
+) -> None:
+    # Decision 038. Never substitute new bands for historical evidence.
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.start_button.click()
+    qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
+    path = next(window.controller.root.glob("*/summary.json"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data[field] = value
+    path.write_text(json.dumps(data), encoding="utf-8")
+    window.open_run(path.parent)
+    assert window.test_box.toolTip().startswith(state)
+    assert "0/3" in window.setup_box.currentText()
+    assert not window.check_table.isVisible()
+    assert window.saved_result.isVisible()
+    assert f"{field} = {value}" in window.saved_result.toPlainText()
+    assert "recorded fields" in window.saved_note.text()
 
 
 def test_missing_correction_warns_and_marks_review(

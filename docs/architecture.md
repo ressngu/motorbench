@@ -1,6 +1,6 @@
 # Architecture
 
-motorbench is split the way Lecture 19 (slide 16) splits a machine-control program. The model is the `motorbench` package: the devices, the tests, the simulator and the analysis. The controller (`RunController`) runs one test at a time in a worker thread. The view (`MainWindow`) only draws. Neither the model nor the controller imports Qt, so both are tested without a display (decision 004).
+motorbench is split the way Lecture 19 (slide 16) splits a machine-control program. The model is the `motorbench` package: the devices, the tests, the simulator and the analysis. The controller (`RunController`) runs one test at a time in a worker thread. The view (`MainWindow`) builds forms, displays events and manages saved-run review and session preferences. Neither the model nor the controller imports Qt, so both are tested without a display (decision 004).
 
 Five ideas hold the model together:
 
@@ -10,7 +10,7 @@ Five ideas hold the model together:
 | Every test is a template method: `run()` checks the rig, calls the test's `execute()`, then its `analyze()` | `procedure.py` and one module per test | Lecture 18; decisions [004](decisions/004-gui.md) and [009](decisions/009-datasheet.md) |
 | A test sends what it reads as events, and sinks such as the run folder and the window receive them | `events.py`, `run_folder.py` | Decision [005](decisions/005-events-and-run-folders.md) |
 | A decorator checks every command and reading against the safety limits | `safety.py` | Decision [006](decisions/006-safety-layer.md) |
-| Every periodic loop wakes at absolute times and records how late each tick woke; a writer thread keeps the disk out of the loops | `interfaces.py`, `run_folder.py`, `wall_clock.py` | Decision [029](decisions/029-timing-of-periodic-loops.md) |
+| Every periodic loop wakes at absolute times and records how late each tick woke; a writer thread drains a bounded queue, which can block the producer if it fills | `interfaces.py`, `run_folder.py`, `wall_clock.py` | Decision [029](decisions/029-timing-of-periodic-loops.md) |
 
 The class diagrams use the notation of Lecture 18 (slide 14): a hollow triangle is inheritance (is-a), a filled diamond is composition (has-a), and `«abstract»` marks an abstract base class. They add three standard UML marks. A hollow diamond is a reference to an object that something else owns, a dashed arrow is use, and abstract methods are in italics. Each diagram shows the classes and members that explain the design, not every field. GitHub draws the diagrams from their text, and `tests/unit/test_docs.py` checks that every class and member they name exists in the code.
 
@@ -145,7 +145,7 @@ classDiagram
 
 ## Tests
 
-`TestProcedure` fixes the order of every test in `run()` and leaves the test-specific steps to each subclass (the template method; Lecture 18). Its class variables and class methods are hooks with defaults: each test declares its form, its live plot, its rig configuration, the reading it plots against time and its datasheet lines, so the window has no code for any one test (Lecture 19, slide 17). Each test keeps its settings in a frozen dataclass whose fields are declared with `param()`, so their limits live in one place. `TestWithSettings` holds them: a test only names the settings of its protocol (`defaults()`), and the window's form, the run's record and the test's construction follow from them.
+`TestProcedure` fixes the order of every test in `run()` and leaves the test-specific steps to each subclass (the template method; Lecture 18). Its class variables and class methods are hooks with defaults: each test declares its form, its live plot, its rig configuration, the reading it plots against time and its datasheet lines, so the same form builder serves every test. Rig checks also have a dedicated table (Lecture 19, slide 17). Each test keeps its settings in a frozen dataclass whose fields are declared with `param()`, so their limits live in one place. `TestWithSettings` holds them: a test only names the settings of its protocol (`defaults()`), and the window's form, the run's record and the test's construction follow from them.
 
 The speed-loop and position-loop tests share one more template, `LoopResponseTest` (decision 012). It runs every trial and does every analysis; each subclass only says which command to send, where a trial starts, and its protocol in SI units (`plan()`). Both drive the loop through `drive()` in `sweep.py`, which sends a command every 1 ms and reads the drive after each, and fit the readings with `sine_fit()`. Under load (decision 014), the plan also says when the absorber's load comes on, and `drive()` commands and reads the absorber with the motor. The inertia and friction test (decision 013) and the disturbance test (decision 015) use the same functions. These are functions, so the diagram leaves them out.
 

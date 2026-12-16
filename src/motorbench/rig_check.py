@@ -15,8 +15,8 @@ the driven rig (both drives, shaft encoder, voltage probe). Each
 measurement is compared with what the tests assume and a band around
 it; a check outside its band fails, and the headline names it.
 
-AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and
-GPT-6.3 Astra in Codex; reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity, GPT-6.3
+Astra in Codex and GPT-6 in Codex; reviewed and edited by me.
 """
 
 import math
@@ -142,9 +142,8 @@ def timing_checks(
         t_s: The block's sample times.
         duration_s: How much the block was asked for.
         now_s: The clock immediately after it was read.
-        min_rate_hz: Slowest acceptable sample rate (defaults to
-            ``MIN_RATE_HZ``; hardware voltage checks pass 3,600 Hz per
-            audit F3 and F86).
+        min_rate_hz: Slowest acceptable sample rate for this block.
+            The default is ``MIN_RATE_HZ`` (decision 025).
     """
     span_s = float(t_s[-1] - t_s[0]) if t_s.size > 1 else 0.0
     ordered = t_s.size > 1 and bool(np.all(np.diff(t_s) > 0.0))
@@ -589,9 +588,10 @@ class DrivenCheckSettings:
             catches a probe ratio set wrong by 2 or more.
         settle_s: Time at speed before recording.
         record_s: Recording time.
-        min_voltage_rate_hz: Slowest acceptable voltage sample rate:
-            900 Hz on the 1 kHz simulator, 3,600 Hz on hardware for
-            a 4 kHz back-EMF probe (audit F3 and F86).
+        min_voltage_rate_hz: Minimum rate of the commissioning stream.
+            The default is 900 Hz on the 1 kHz simulator. The BotWheel's
+            40th harmonic at 200 rpm needs a rate above 4 kHz in the
+            back-EMF run itself (decisions 007 and 025).
     """
 
     speed_rpm: float = param(

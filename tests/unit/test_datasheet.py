@@ -3,8 +3,8 @@
 The run folders are written by hand, with made-up summaries, so each
 check knows the answer.
 
-AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and
-GPT-6.3 Astra in Codex; reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity,
+GPT-6.3 Astra and GPT-6 in Codex; reviewed and edited by me.
 """
 
 import json
@@ -28,6 +28,7 @@ from motorbench.datasheet import (
     write_datasheet,
 )
 from motorbench.rounding import with_interval
+from motorbench.run_folder import latest_run, saved_runs
 from motorbench.torque_constant import TorqueConstantTest
 
 MADE = datetime(2026, 12, 1, 15, 30)
@@ -147,6 +148,8 @@ def test_runs_come_in_the_windows_order(tmp_path: Path) -> None:
 
 
 def test_no_completed_run_is_explained(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="no completed runs"):
+        build_datasheet([], None, MADE)
     with pytest.raises(ValueError, match="no completed runs"):
         latest_runs(tmp_path)
     with pytest.raises(ValueError, match="no runs folder"):
@@ -950,3 +953,103 @@ def test_datasheet_separates_files_and_bench_types(tmp_path: Path) -> None:
         tmp_path, digest="old", rig={"type": "rig", "motor": BOTWHEEL}
     )
     assert [r.folder for r in selected] == [first]
+
+
+def test_pasted_unit_aliases_cannot_replace_either_sheet(
+    tmp_path: Path,
+) -> None:
+    # F114, decision 035. Copied archives may already use both IDs.
+    for minute, unit in enumerate(("BW-01", "bw-01")):
+        folder = save_run(tmp_path, "torque_constant", KT, minute=minute)
+        path = folder / "run.json"
+        info = json.loads(path.read_text(encoding="utf-8"))
+        info["unit"] = {"id": unit, "label": ""}
+        path.write_text(json.dumps(info), encoding="utf-8")
+        if not minute:
+            html = write_datasheet(tmp_path, unit=unit, printable=True)
+            md = html.with_suffix(".md")
+            old_html, old_md = html.read_bytes(), md.read_bytes()
+    for unit in ("BW-01", "bw-01"):
+        with pytest.raises(ValueError, match="Separate the archives"):
+            write_datasheet(tmp_path, unit=unit, printable=True)
+    assert html.read_bytes() == old_html
+    assert md.read_bytes() == old_md
+    # An older sheet can remain after moving the original run folders.
+    other = tmp_path / "copies"
+    folder = save_run(other, "torque_constant", KT, minute=2)
+    (folder / "run.json").write_text(json.dumps(info), encoding="utf-8")
+    kept = other / html.name
+    kept.write_bytes(old_html)
+    with pytest.raises(ValueError, match="conflicts"):
+        write_datasheet(other, unit="bw-01", printable=True)
+    assert kept.read_bytes() == old_html
+
+
+def test_a_stopped_attempt_identifies_the_file_for_both_lookups(
+    tmp_path: Path,
+) -> None:
+    # F115, decision 035. Kt and the sheet share the legacy fallback.
+    old = save_run(tmp_path, "torque_constant", KT, minute=1)
+    rig = {"type": "simulator", "motor": BOTWHEEL}
+    assert latest_run(tmp_path, rig, "torque_constant", digest="new")
+    assert latest_runs(tmp_path, digest="new")[0].folder == old
+    stopped = save_run(
+        tmp_path, "torque_constant", None, minute=2, outcome="stopped"
+    )
+    path = stopped / "run.json"
+    info = json.loads(path.read_text(encoding="utf-8"))
+    info["motor_file"] = {"sha256": "new"}
+    path.write_text(json.dumps(info), encoding="utf-8")
+    assert latest_run(tmp_path, rig, "torque_constant", digest="new") is None
+    with pytest.raises(ValueError, match="no completed runs"):
+        latest_runs(tmp_path, digest="new")
+
+
+def test_provenance_preserves_dirty_state_and_latest_unit_label(
+    tmp_path: Path,
+) -> None:
+    # F116 and F118. Test order differs from date order (decision 035).
+    for minute, (test, values, label) in enumerate(
+        [("torque_constant", KT, "Old"), ("back_emf", BACK_EMF, "New")]
+    ):
+        path = save_run(tmp_path, test, values, minute=minute) / "run.json"
+        info = json.loads(path.read_text(encoding="utf-8"))
+        info["git_commit"] = "a" * 40 + "+dirty"
+        info["unit"] = {"id": "BW-01", "label": label}
+        path.write_text(json.dumps(info), encoding="utf-8")
+    html = write_datasheet(tmp_path, unit="BW-01", printable=True)
+    for path in (html, html.with_suffix(".md")):
+        text = path.read_text(encoding="utf-8")
+        assert "BW-01" in text
+        assert "New" in text
+        assert "Old" not in text
+        assert text.count("aaaaaaaaaaaa+dirty") == 2
+
+
+def test_incomplete_result_does_not_replace_a_previous_sheet(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # F117, decision 009. Identify the incomplete result by its name.
+    save_run(tmp_path, "torque_constant", KT, minute=1)
+    path = write_datasheet(tmp_path)
+    first = path.read_bytes()
+    bad = save_run(tmp_path, "torque_constant", {}, minute=2)
+    assert main([str(tmp_path)]) == 1
+    assert bad.name in capsys.readouterr().err
+    with pytest.raises(ValueError, match="kt_nm_a"):
+        write_datasheet(tmp_path, printable=True)
+    assert path.read_bytes() == first
+
+
+def test_same_second_attempts_sort_by_numeric_suffix(tmp_path: Path) -> None:
+    # F116, decision 037. A stopped tenth attempt follows the ninth.
+    first = save_run(tmp_path, "torque_constant", KT, minute=1)
+    info = json.loads((first / "run.json").read_text(encoding="utf-8"))
+    for suffix in (2, 9, 10):
+        folder = tmp_path / f"{first.name}_{suffix}"
+        folder.mkdir()
+        info["outcome"] = "stopped" if suffix == 10 else "completed"
+        (folder / "run.json").write_text(json.dumps(info), encoding="utf-8")
+        (folder / "summary.json").write_text(json.dumps(KT), encoding="utf-8")
+    assert saved_runs(tmp_path)[-1].folder.name.endswith("_10")
+    assert latest_runs(tmp_path)[0].folder.name.endswith("_9")

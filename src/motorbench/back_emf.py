@@ -13,8 +13,8 @@ shares none of its sensors.
 As in the torque-constant test, the trials run in a random order and
 the fit comes with a 95% confidence interval.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6
+in Codex; reviewed and edited by me.
 """
 
 import math
@@ -532,9 +532,9 @@ def fundamental(
     top = min(MAX_HARMONIC, (samples - 1) // (2 * periods))
     if top < 2:
         raise ValueError(
-            "The voltage is sampled too slowly for its second harmonic:"
-            " sample at least four times the electrical frequency, or run"
-            " slower."
+            "The voltage is sampled too slowly for its second harmonic."
+            " Sample at more than four times the electrical frequency"
+            " or reduce the speed."
         )
     spectrum = np.abs(np.fft.rfft(voltage.voltage_v[-samples:]))
     harmonics = spectrum[2 * periods : (top + 1) * periods : periods]

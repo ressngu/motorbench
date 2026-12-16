@@ -10,7 +10,7 @@ Each record gives a design decision: its context, the options weighed with the e
 | [004](004-gui.md) | Graphical user interface | 2026-11-27 | 11 |
 | [005](005-events-and-run-folders.md) | Progress events and run folders | 2026-11-27 | 7 |
 | [006](006-safety-layer.md) | Safety layer and simulated motor temperature | 2026-11-29 | 6 |
-| [007](007-driven-configuration.md) | Driven configuration and back-EMF measurement | 2026-11-30 | 4 |
+| [007](007-driven-configuration.md) | Driven configuration and back-EMF measurement | 2026-11-30 | 5 |
 | [008](008-cogging-measurement.md) | Cogging measurement | 2026-12-01 | 3 |
 | [009](009-datasheet.md) | Datasheet summary | 2026-12-01 | 8 |
 | [010](010-documentation.md) | Documentation | 2026-12-03 | 1 |
@@ -24,11 +24,11 @@ Each record gives a design decision: its context, the options weighed with the e
 | [018](018-operator-steps-and-cradle-calibration.md) | Operator steps and cradle calibration | 2026-12-04 | 5 |
 | [019](019-applying-the-cradle-calibration.md) | Applying the cradle calibration | 2026-12-04 | 3 |
 | [020](020-efficiency-map-and-envelope.md) | Efficiency map and envelope | 2026-12-04 | 5 |
-| [021](021-drag-with-the-phases-shorted.md) | Drag with the phases shorted | 2026-12-04 | 4 |
+| [021](021-drag-with-the-phases-shorted.md) | Drag with the phases shorted | 2026-12-04 | 5 |
 | [022](022-cradle-resonance.md) | Cradle resonance | 2026-12-06 | 1 |
 | [023](023-current-loop-step.md) | Current-loop step | 2026-12-06 | 3 |
 | [024](024-motor-files.md) | Motor files | 2026-12-07 | 2 |
-| [025](025-rig-checks.md) | Rig checks | 2026-12-07 | 4 |
+| [025](025-rig-checks.md) | Rig checks | 2026-12-07 | 5 |
 | [026](026-test-groups-in-the-window.md) | Test groups in the window | 2026-12-07 | 3 |
 | [027](027-torque-constant-across-rotor-angles.md) | Torque constant across rotor angles | 2026-12-07 | 4 |
 | [028](028-bus-voltage-of-the-efficiency-map.md) | Bus voltage of the efficiency map | 2026-12-07 | 3 |
@@ -38,9 +38,9 @@ Each record gives a design decision: its context, the options weighed with the e
 | [032](032-interlocks-and-silent-devices.md) | Interlocks and silent devices | 2026-12-08 | 2 |
 | [033](033-setup-choice-guide-and-signals.md) | The setup choice, the guide and the Signals view | 2026-12-10 | 2 |
 | [034](034-guide-format-and-signals-diagram.md) | The guide's form and the Signals diagram | 2026-12-10 | 2 |
-| [035](035-motor-units.md) | Motor units and datasheets | 2026-12-15 | 0 |
-| [036](036-saved-runs-and-session.md) | Saved runs and session restoration | 2026-12-15 | 0 |
-| [037](037-test-status-and-readiness.md) | Test status and readiness | 2026-12-15 | 0 |
-| [038](038-operator-steps-and-checks.md) | Operator steps, check results and setting sources | 2026-12-15 | 2 |
+| [035](035-motor-units.md) | Motor units and datasheets | 2026-12-15 | 1 |
+| [036](036-saved-runs-and-session.md) | Saved runs and session restoration | 2026-12-15 | 1 |
+| [037](037-test-status-and-readiness.md) | Test status and readiness | 2026-12-15 | 1 |
+| [038](038-operator-steps-and-checks.md) | Operator steps, check results and setting sources | 2026-12-15 | 3 |
 
 AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.
