@@ -350,15 +350,15 @@ def test_each_test_is_offered_under_its_setup(window: MainWindow) -> None:
         window.setup_box.itemText(i) for i in range(window.setup_box.count())
     ]
     assert setups == [
-        f"{number}. {heading}"
-        for number, (heading, _) in enumerate(TEST_GROUPS, start=1)
+        f"{number}. {heading} (0/{len(tests)})"
+        for number, (heading, tests) in enumerate(TEST_GROUPS, start=1)
     ]
     for group, (heading, tests) in enumerate(TEST_GROUPS):
         window.setup_box.setCurrentIndex(group)
         offered = [
             window.test_box.itemText(i) for i in range(window.test_box.count())
         ]
-        assert offered == [test.title for test in tests]
+        assert offered == [f"○ {test.title}" for test in tests]
         assert window.chosen_test() is tests[0]  # the setup's first
         assert window.setup_note.text() == TEST_SETUPS[heading]
         assert window.method_label.text() == tests[0].method
@@ -367,7 +367,7 @@ def test_each_test_is_offered_under_its_setup(window: MainWindow) -> None:
 def test_the_window_opens_on_the_locked_check(window: MainWindow) -> None:
     # Audit F109. Start in commissioning order.
     assert window.chosen_test() is DEFAULT_TEST is LockedRigCheck
-    assert window.setup_box.currentText() == "1. Check and calibrate"
+    assert window.setup_box.currentText() == "1. Check and calibrate (0/3)"
     window.select_test(BackEmfTest)
     assert window.chosen_test() is BackEmfTest
     assert window.setup_box.currentIndex() == 3  # absorber turning it
@@ -1222,3 +1222,90 @@ def test_restored_limits_and_explicit_files(
     assert w.motor_path == motor
     assert w.param_boxes["current_a"].value() == 1
     assert "current_a" in w.status.text()
+
+
+def test_status_tracks_attempts_and_unit(
+    window: MainWindow, qtbot: QtBot, tmp_path: Path
+) -> None:
+    # Decision 037. Count only successful checks on this unit.
+    assert "0/3" in window.setup_box.currentText()
+    assert "Not run" in window.test_box.currentData(
+        Qt.ItemDataRole.ToolTipRole
+    )
+    window.speed_box.setCurrentIndex(FASTEST)
+    window.start_button.click()
+    qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
+    assert "1/3" in window.setup_box.currentText()
+    folder = next(tmp_path.glob("*_rig_check_locked"))
+    tooltip = window.test_box.currentData(Qt.ItemDataRole.ToolTipRole)
+    assert "Complete" in tooltip
+    assert folder.name in tooltip
+    window.select_unit("BW-01")
+    assert "0/3" in window.setup_box.currentText()
+    summary = folder / "summary.json"
+    summary.write_text('{"failed": 1}', encoding="utf-8")
+    window.open_run(folder)
+    assert "Failed" in window.test_box.currentData(Qt.ItemDataRole.ToolTipRole)
+    assert "0/3" in window.setup_box.currentText()
+    window.reset_button.click()
+    window.speed_box.setCurrentIndex(REAL_TIME)
+    window.start_button.click()
+    window.stop_button.click()
+    qtbot.waitUntil(window.start_button.isEnabled, timeout=15000)
+    assert "Stopped" in window.test_box.currentData(
+        Qt.ItemDataRole.ToolTipRole
+    )
+
+
+def test_missing_correction_warns_and_marks_review(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    # Decision 037. Readiness warns and leaves Start available.
+    window.select_test(TorqueConstantTest)
+    assert "uncorrected" in window.readiness.text()
+    assert "Locked" in window.readiness.text()
+    assert window.start_button.isEnabled()
+    bench = SimBench()
+    settings = replace(TorqueConstantTest.defaults(), trials=1, lock_angles=1)
+    _, folder = record_run(
+        TorqueConstantTest(settings),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=BOTWHEEL.limits,
+        motor=BOTWHEEL,
+    )
+    window.open_run(folder)
+    assert "Needs review" in window.test_box.currentData(
+        Qt.ItemDataRole.ToolTipRole
+    )
+    window.select_test(InertiaFrictionTest)
+    assert "Measured" in window.readiness.text()
+    window.select_unit("BW-02")
+    assert "motor file" in window.readiness.text()
+    window.select_test(CoggingTest)
+    assert "Driven" in window.readiness.text()
+    assert "uncorrected" in window.readiness.text()
+
+
+def test_readiness_uses_current_calibration_and_rig(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    # Decision 037. Changing rig invalidates the check. Calibration
+    # belongs to the cradle and may come from a different unit.
+    import shutil
+
+    root = Path(__file__).parents[1] / "data" / "runs-0.25.0"
+    for test in ("calibration", "rig_check_locked"):
+        old = next(root.glob(f"*_{test}"))
+        folder = shutil.copytree(old, tmp_path / old.name)
+        path = folder / "run.json"
+        info = json.loads(path.read_text(encoding="utf-8"))
+        info["rig"] = SimBench().describe()
+        if test == "calibration":
+            info.pop("rig_file", None)
+            info["unit"] = {"id": "Other", "label": ""}
+        path.write_text(json.dumps(info), encoding="utf-8")
+    window.select_test(TorqueConstantTest)
+    assert "correction available" in window.readiness.text()
+    assert "needs review" in window.readiness.text()

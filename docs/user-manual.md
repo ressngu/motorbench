@@ -51,6 +51,8 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 | Open run… | Select a folder to see the saved date, result and plot with blank readings. Check the unit, both file comparisons and the settings before Run again. The current limits and calibration apply. A new folder preserves the original. |
 | Reset to defaults | Restore the selected form from the current configuration and leave review. |
 | Motor and Unit | The motor button selects a TOML file while idle and clears the unit. Add unit accepts an ID such as BW-01 and an optional label. Existing IDs come from run folders. |
+| Status | Each setup counts complete tests. The latest attempt shows ✓ complete, ○ not run, △ needs review, ✕ failed or ■ stopped. Hover for the date and folder. Review indicates an uncorrected measurement or a changed rig. |
+| Readiness | The form lists the preceding rig check, calibration and measured Kt where applicable. These warnings leave Start available. |
 | Test | The rig's setup, numbered in the order a new rig is commissioned, with a line on how to set the rig up; then that setup's tests, with one line on the chosen test's method and the paper it comes from. "?" opens the guide at the chosen test |
 | Settings | The test's settings, each with its limits beside its name; they scroll if there are more than fit |
 | Run | The simulation speed, Start, Continue, STOP, the last run's folder and the datasheet |
@@ -450,6 +452,9 @@ Kt, Kv, R and L each state their convention, and motorbench converts them to its
 
 | Message | What to do |
 | --- | --- |
+| Setup unverified. | Run the indicated rig check and inspect any failed bands. |
+| Calibration missing. Torque uncorrected. | Calibrate the current cradle before relying on torque. |
+| No usable Kt. | Check the motor file value or measure the torque constant. |
 | Defaults restored for … | Review settings outside the current limits. A conflicting combination resets the form. |
 | A file differs or is unavailable. | Compare the archived TOML files with the active configuration. Earlier runs may lack both files. |
 | Choose a run folder with readable settings. | Select the folder containing run.json. |
