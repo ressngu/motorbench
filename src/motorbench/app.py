@@ -676,13 +676,22 @@ class MainWindow(QMainWindow):
         self.unit_box.setMinimumWidth(110)
         self.unit_box.setMaximumWidth(200)
         self.unit_box.addItem("unassigned", "unassigned")
+        self._unit_ids = {"unassigned"}
+        conflict = ""
         if controller.root.is_dir():
             try:
-                for run in saved_runs(controller.root):
-                    self._remember_unit(run.unit, run.label)
+                units = {r.unit: r.label for r in saved_runs(controller.root)}
+                self._unit_ids.update(units)
+                for unit, label in units.items():
+                    warning = self._unit_conflict(unit)
+                    if warning:
+                        conflict = warning
+                    else:
+                        self._remember_unit(unit, label)
             except ValueError as error:
                 # A newer format is also reported on test selection.
                 self.unit_box.setToolTip(str(error))
+        self._unit_warning = self._unit_conflict(controller.unit)
         self.unit_box.currentIndexChanged.connect(self._unit_changed)
         self.add_button = QPushButton("Add unit…")
         self.add_button.clicked.connect(self._add_unit)
@@ -903,6 +912,8 @@ class MainWindow(QMainWindow):
         self.poll_timer.start(POLL_MS)
         if session is not None:
             self._restore(session)
+        if conflict and not self.status.text():
+            self._show_status(conflict, error=True)
         self.test_box.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _restore(self, settings: QSettings) -> None:
@@ -1019,8 +1030,13 @@ class MainWindow(QMainWindow):
             self._save(self.session)
         event.accept()
 
-    def select_test(self, test_type: type[TestProcedure[Any, Any]]) -> None:
-        """Choose a setup, then a test, as an operator would."""
+    def select_test(
+        self,
+        test_type: type[TestProcedure[Any, Any]],
+        *,
+        archived: Mapping[str, object] | None = None,
+    ) -> list[str]:
+        """Choose a test and return any skipped saved settings."""
         group, place = place_of(test_type)
         self.setup_box.blockSignals(True)
         self.setup_box.setCurrentIndex(group)
@@ -1029,7 +1045,7 @@ class MainWindow(QMainWindow):
         self.test_box.blockSignals(True)
         self.test_box.setCurrentIndex(place)
         self.test_box.blockSignals(False)
-        self._show_test()
+        return self._show_test(archived)
 
     def chosen_test(self) -> type[TestProcedure[Any, Any]]:
         """Return the test chosen in the drop-downs."""
@@ -1086,8 +1102,16 @@ class MainWindow(QMainWindow):
         self.test_box.setCurrentIndex(0)
         self.test_box.blockSignals(False)
 
+    def _unit_conflict(self, unit: str) -> str:
+        try:
+            check_unit(unit, existing=self._unit_ids)
+        except ValueError as error:
+            return str(error)
+        return ""
+
     def _remember_unit(self, unit: str, label: str) -> int:
         check_unit(unit, label)
+        self._unit_ids.add(unit)
         index = self.unit_box.findData(unit)
         if index < 0:
             index = self.unit_box.count()
@@ -1096,10 +1120,25 @@ class MainWindow(QMainWindow):
         self.unit_box.setItemData(index, label, Qt.ItemDataRole.ToolTipRole)
         return index
 
+    def _clear_readings(self) -> None:
+        for label in self.readout_values.values():
+            label.setText(NO_READING)
+        angle = reading_for(ANGLE_FIELD).name
+        self.readout_names[angle].setText(angle)
+
+    def _forget_run(self) -> None:
+        self.controller.forget_run()
+        self._folder = None
+        self.readings.setTitle("Live readings")
+        self._clear_readings()
+        self.signals_window.show_log(None)
+
     def _unit_changed(self, index: int) -> None:
         if self.controller.unit != self.unit_box.itemData(index):
+            self._forget_run()
             self._edits.clear()
         self.controller.unit = self.unit_box.itemData(index)
+        self._unit_warning = self._unit_conflict(self.controller.unit)
         self.controller.unit_label = (
             self.unit_box.itemData(index, Qt.ItemDataRole.ToolTipRole) or ""
         )
@@ -1110,6 +1149,10 @@ class MainWindow(QMainWindow):
         """Select an existing unit or add it before the first run."""
         if self._active_run or self.controller.running:
             return
+        check_unit(unit, label, existing=self._unit_ids)
+        self._activate_unit(unit, label)
+
+    def _activate_unit(self, unit: str, label: str) -> None:
         index = self._remember_unit(unit, label)
         if index == self.unit_box.currentIndex():
             self._unit_changed(index)
@@ -1159,6 +1202,7 @@ class MainWindow(QMainWindow):
             prefix = f"Saved {path.name}. " if created else ""
             self._show_status(prefix + str(error), error=True)
             return
+        self._forget_run()
         self._edits.clear()
         self.controller.choose_motor(motor)
         self._motor = motor
@@ -1167,7 +1211,7 @@ class MainWindow(QMainWindow):
         self.motor_button.setToolTip(
             f"{path}\nUse the arrow to create a motor file."
         )
-        self.select_unit("unassigned")
+        self._activate_unit("unassigned", "")
 
     def _show_setup(self, group: int) -> None:
         """The operator chose a setup: show its first test."""
@@ -1178,7 +1222,9 @@ class MainWindow(QMainWindow):
         """The operator chose a test from the setup's."""
         self._show_test()
 
-    def _show_test(self) -> None:
+    def _show_test(
+        self, archived: Mapping[str, object] | None = None
+    ) -> list[str]:
         """Rebuild the form and the plots for the chosen test."""
         test_type = self.chosen_test()
         self._leave_review()
@@ -1251,7 +1297,13 @@ class MainWindow(QMainWindow):
         for before, after in itertools.pairwise(sequence):
             QWidget.setTabOrder(before, after)
         edits = self._edits.get(test_type.name, {})
-        if edits:
+        skipped = []
+        if archived is not None:
+            # Decision 036. Apply the archive to current defaults
+            # before connecting the signals that record manual edits.
+            skipped = self._apply(archived)
+            skipped.extend(sorted(self.param_boxes.keys() - archived.keys()))
+        elif edits:
             skipped = self._apply(edits)
             for key in skipped:
                 edits.pop(key, None)
@@ -1294,6 +1346,7 @@ class MainWindow(QMainWindow):
         self._reset_ranges()
         self._refresh_status()
         self._update_controls()
+        return skipped
 
     def _source(self, key: str) -> str:
         if key == "kt_nm_a" and self._kt_source:
@@ -1313,7 +1366,7 @@ class MainWindow(QMainWindow):
                 and self._saved.folder.resolve().parent != root.resolve()
             ):
                 runs.append(self._saved)
-                runs.sort(key=lambda r: r.started.timestamp())
+                runs.sort(key=lambda r: r.order)
             latest = {
                 r.test: r
                 for r in runs
@@ -1327,23 +1380,30 @@ class MainWindow(QMainWindow):
                 )
                 for test in TESTS
             }
-            for group, (heading, tests) in enumerate(TEST_GROUPS):
-                count = sum(states[t.name] == "Complete" for t in tests)
-                self.setup_box.setItemText(
-                    group, f"{group + 1}. {heading} ({count}/{len(tests)})"
-                )
-                if group == self.setup_box.currentIndex():
-                    for index, test in enumerate(tests):
-                        self._mark(
-                            index,
-                            test.title,
-                            states[test.name],
-                            latest.get(test.name),
-                        )
             self.readiness.setText(self._prerequisites(states))
+            self.readiness.setToolTip("")
         except (ValueError, KeyError, TypeError, OSError) as error:
+            latest = {}
+            states = {}
             self.readiness.setText("Readiness unavailable. Check saved runs.")
             self.readiness.setToolTip(str(error))
+        for group, (heading, tests) in enumerate(TEST_GROUPS):
+            count = (
+                sum(states[t.name] == "Complete" for t in tests)
+                if states
+                else "?"
+            )
+            self.setup_box.setItemText(
+                group, f"{group + 1}. {heading} ({count}/{len(tests)})"
+            )
+            if group == self.setup_box.currentIndex():
+                for index, test in enumerate(tests):
+                    self._mark(
+                        index,
+                        test.title,
+                        states.get(test.name, "Unavailable"),
+                        latest.get(test.name),
+                    )
 
     def _mark(
         self, index: int, title: str, state: str, run: SavedRun | None
@@ -1351,6 +1411,7 @@ class MainWindow(QMainWindow):
         marks = {
             "Complete": ("✓", "#14623a", "#87eaba"),
             "Not run": ("○", "#495362", "#cdd6e2"),
+            "Unavailable": ("?", "#495362", "#cdd6e2"),
             "Needs review": ("△", "#854a00", "#ffcd85"),
             "Stopped": ("■", "#654794", "#d4baff"),
             "Failed": ("✕", "#ad1a24", "#ff9198"),
@@ -1371,6 +1432,8 @@ class MainWindow(QMainWindow):
 
     def _prerequisites(self, states: dict[str, str]) -> str:
         """Use the same cradle identity and age test as Start."""
+        if self._unit_warning:
+            return self._unit_warning
         test = self.chosen_test()
         check = preceding_check(test)
         lines = []
@@ -1523,10 +1586,9 @@ class MainWindow(QMainWindow):
                 warnings.append(f"{file.name} differs from the current file.")
         if run.bench != self._rig_info.get("type"):
             warnings.append("The bench type has changed.")
-        self.select_unit(run.unit, run.label)
-        self._edits.pop(test.name, None)
-        self.select_test(test)
-        skipped = self._apply(values)
+        self._forget_run()
+        self._activate_unit(run.unit, run.label)
+        skipped = self.select_test(test, archived=values)
         if skipped:
             warnings.append(
                 "Check adjusted settings: " + ", ".join(skipped) + "."
@@ -1537,7 +1599,7 @@ class MainWindow(QMainWindow):
                 self.motor_values(test),
             )
             fixed = json.loads(json.dumps(procedure.settings_dict()))
-            if any(
+            if values.keys() - fixed.keys() or any(
                 values.get(k) != v
                 for k, v in fixed.items()
                 if k not in self.param_boxes
@@ -1549,8 +1611,16 @@ class MainWindow(QMainWindow):
         self._refresh_status()
         self._folder = folder
         self.readings.setTitle("Saved run")
-        for label in self.readout_values.values():
-            label.setText(NO_READING)
+        checks = saved_checks(run)
+        if (
+            test.name in ("rig_check_locked", "rig_check_driven")
+            and run.info.get("outcome") == "completed"
+            and not checks
+        ):
+            warnings.append(
+                "The check verdicts cannot be reconstructed reliably. "
+                "Refer to the recorded fields and original plot."
+            )
         self.live_plot.hide()
         self.no_trials.hide()
         self.trace_plot.hide()
@@ -1570,10 +1640,6 @@ class MainWindow(QMainWindow):
         )
         self.saved_header.show()
         self.saved_result.setHtml(saved_measurements(run))
-        try:
-            checks = saved_checks(run)
-        except KeyError, ValueError, TypeError, OverflowError:
-            checks = []
         self.check_table.setVisible(bool(checks))
         self.saved_result.setVisible(not checks)
         for check in checks:
@@ -1629,10 +1695,7 @@ class MainWindow(QMainWindow):
         self._step, self._steps = operator_steps(procedure)
         self._active_run = True
         self.readings.setTitle("Live readings")
-        for value in self.readout_values.values():
-            value.setText(NO_READING)
-        angle = reading_for(ANGLE_FIELD).name
-        self.readout_names[angle].setText(angle)
+        self._clear_readings()
         self._clear_plots()
         self._reset_ranges()
         self._folder = None
@@ -1844,7 +1907,9 @@ class MainWindow(QMainWindow):
         idle = not (self._active_run or self.controller.running)
         if idle and self.exit_prompt.isVisible():
             self.exit_prompt.reject()
-        self.start_button.setEnabled(idle and not self._range_error)
+        self.start_button.setEnabled(
+            idle and not self._range_error and not self._unit_warning
+        )
         waiting = self._asking and not idle
         if waiting and not self.continue_button.isEnabled():
             self.continue_button.setEnabled(True)
@@ -1862,7 +1927,7 @@ class MainWindow(QMainWindow):
         for box in self.param_boxes.values():
             box.setEnabled(idle)
         self.folder_button.setEnabled(idle and self._folder is not None)
-        self.datasheet_button.setEnabled(idle)
+        self.datasheet_button.setEnabled(idle and not self._unit_warning)
 
     def _clear_plots(self) -> None:
         self.live_points = ([], [])
@@ -1892,7 +1957,7 @@ def saved_measurements(run: SavedRun) -> str:
                     f'<td align="right"><b>{value}</b> '
                     f"{escape(result.unit)}</td></tr>"
                 )
-        except KeyError, ValueError, TypeError, OverflowError:
+        except KeyError, ValueError, TypeError, ArithmeticError:
             parts.append("<tr><td>Only raw fields are available.</td></tr>")
         parts.append("</table><p><b>Recorded fields</b></p>")
         parts.extend(

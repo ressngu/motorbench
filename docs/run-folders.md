@@ -4,6 +4,8 @@ What a run folder holds, name by name (audit item DAT-2). The user manual's "Res
 
 Two sets of tests hold the names to this page. The software-in-the-loop tests check every run they complete: each key in its `summary.json` and each column in its CSV files must be listed here, and every key listed under "Always" must be there. The unit tests read 18 runs saved by v0.25.0 (`tests/data/runs-0.25.0`) and check them the same way, and that the datasheet, the calibration lookup and the measured-Kt lookup still read them.
 
+When two attempts start in the same second, the numeric suffix of the folder name determines their order. The suffix `_10` follows `_9`. Unit IDs that differ only in case cannot safely share a datasheet directory. A legacy run without a motor file can supply a measured torque constant only while the unassigned archive has no motor digest, including on stopped attempts (decision 035).
+
 ## Names and units
 
 A key or column ends in its unit. Inside the files every quantity is in SI units, with temperatures in °C (`conventions.md`), except where the unit in the name says otherwise.
@@ -36,7 +38,7 @@ When the corresponding files were supplied, `motor.toml` and `rig.toml` contain 
 | `settings` | Every setting, by its parameter name and in the unit the window's form shows for it: SI for most, but rpm, degrees, minutes and milliseconds where the name says so (audit F80) |
 | `rig`, `configuration` | The bench as the rig describes itself, the simulator's seed among it, and its setup: locked, free, driven or loaded |
 | `limits`, `absorber_limits`, `current_convention` | The safety limits in force, and how currents are stated |
-| `motorbench_version`, `git_commit`, `python_version`, `packages` | What made the run; the commit ends in `+dirty` if the code had changes |
+| `motorbench_version`, `git_commit`, `python_version`, `packages` | What made the run; the commit ends in `+dirty` if the code had changes. The abbreviated revision on both sheets retains this suffix |
 | `unit` | Added in v1.3.0. The object holds `id` and `label`. An absent unit means `unassigned` with an empty label (decision 035). |
 | `motor_file`, `rig_file` | Each file's name and SHA-256; the rig file also records the cradle's arm and load cells, and `positive`, the way positive turns, when the file gives it |
 | `cradle_calibration` | The calibration run the cradle's readings went through (including the rig file's quantization step `resolution_nm` since v1.1.0, defaulting to 0.0 for older runs; audit F30), or null |
@@ -142,4 +144,4 @@ Each test lists the keys of its `summary.json` and the columns of its `trials.cs
 
 - Always: `clock_wait_s`, `drive_lag_s`, `absorber_lag_s`, `absorber_speed_rad_s`, `motor_speed_rad_s`, `encoder_speed_rad_s`, `encoder_rate_hz`, `encoder_lag_s`, `encoder_span_s`, `voltage_amplitude_v`, `voltage_rate_hz`, `voltage_lag_s`, `voltage_span_s`, `failed`
 
-AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6.3 Astra in Codex; reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity, GPT-6.3 Astra and GPT-6 in Codex; reviewed and edited by me.

@@ -4,4 +4,4 @@ AI usage: drafted with Claude and GPT-6 in Codex; reviewed and
 edited by me.
 """
 
-__version__ = "1.3.0"
+__version__ = "1.3.1"

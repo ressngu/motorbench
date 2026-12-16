@@ -5,7 +5,7 @@ How fast each test samples, and whether that is fast enough for what it measures
 - **Nyquist.** A signal must be sampled at more than twice its highest frequency, or it aliases, so anything above half the sample rate must be filtered out before sampling.
 - **Control.** A loop is sampled at about 10 to 30 times its closed-loop bandwidth. Here the drive closes its own loops; the PC only sends setpoints and reads.
 
-The simulator samples every sensor at 1 kHz with no anti-aliasing filter. On the rig, the hub reads the load cells and the shaft encoder at 1 kHz, the drives report over CAN, and the AD3 records the fast signals.
+The simulator samples torque, shaft angle and voltage at 1 kHz and phase current at 20 kHz. It has no anti-aliasing filter. On the rig, the hub reads the load cells and the shaft encoder at 1 kHz, the drives report over CAN, and the AD3 records the fast signals.
 
 ## Each test
 
@@ -13,7 +13,7 @@ The simulator samples every sensor at 1 kHz with no anti-aliasing filter. On the
 | --- | --- | --- | --- | --- |
 | Torque constant | Steady torque at each current | Steady; cogging at the locked angle is constant | Cradle 1 kHz, averaged over 7 s; drive every 0.1 s | Yes |
 | Phase R and L | The drive's own calibration | Inside the drive | – | Not the PC's to sample |
-| Back-EMF | V_AB's fundamental and harmonics | 50 Hz fundamental at 200 rpm (15 pole pairs); the 40th harmonic at 2 kHz | Simulator 1 kHz: THD counts to the 9th at 200 rpm (F3, fixed) | Fundamental yes. For the THD to the 40th, the AD3 needs at least 4 kHz at 200 rpm, behind an anti-aliasing filter (decision 007) |
+| Back-EMF | V_AB's fundamental and harmonics | 50 Hz fundamental at 200 rpm (15 pole pairs); the 40th harmonic at 2 kHz | Simulator 1 kHz: THD counts to the 9th at 200 rpm (F3, fixed) | The fundamental is resolved. At 4 kHz the 40th harmonic falls exactly at Nyquist, so the last usable harmonic is the 39th. The 40th requires more than 4 kHz with an anti-aliasing filter and room for its transition band (decision 007). |
 | Cogging | Torque against angle at 1 rpm | Order 270 at 4.5 Hz; orders kept up to the cradle's 10 Hz band | Cradle and encoder 1 kHz | Yes: 100 times the band. Above its natural frequency the cradle itself filters (decision 022) |
 | Shorted drag | Steady drag at each speed | Steady | Drive every 10 ms; cradle 1 kHz | Yes |
 | Thermal | Winding temperature | Time constants of 47 s and 32 min | Every 0.25 s | Yes: about 190 readings in the shorter time constant |
@@ -24,7 +24,7 @@ The simulator samples every sensor at 1 kHz with no anti-aliasing filter. On the
 | Disturbance rejection | Absorber torque and the shaft's angle | Sines 1 to 100 Hz | Every 1 ms | Yes: 10 samples per period at 100 Hz. The angle comes from speed, because encoder counts are too coarse there (decision 015) |
 | Efficiency map | Bus power, torque and speed at each point | Steady | Drive every 10 ms; cradle 1 kHz | Yes |
 | Cradle calibration | Static torque from masses | Steady | Cradle 1 kHz, averaged | Yes |
-| Cradle resonance | Current against cradle torque | Noise to 200 Hz; the cradle's mode | Every 1 ms | Yes up to 500 Hz. A mode above 500 Hz would alias unless the hub's ADC filters it out (F25) |
+| Cradle resonance | Current against cradle torque | Noise to 200 Hz; the cradle's mode | Every 1 ms | The excitation is below 500 Hz. The hub must filter the signal before sampling to suppress modes at or above 500 Hz (F25). |
 | Current step | Phase current from the probe | Rise of about 2.2 ms (159 Hz) | Probe 20 kHz on the simulator; the AD3 faster on the rig | Yes: about 44 samples in the rise |
 | Rig checks | Each stream's rate and clock | – | Checks at least 900 Hz | Checks the others' assumption |
 
@@ -36,7 +36,7 @@ The simulator samples every sensor at 1 kHz with no anti-aliasing filter. On the
 
 ## Bus load
 
-Audit item RT-7. Lecture 21 (slide 10) keeps a shared link to 50 to 70% of its capacity, so a burst or a retry still fits.
+Lecture 21 (slide 10) recommends leaving time on a real-time processor core for jitter. For the CAN bus, this project uses a separate planning ceiling of 70% to leave room for bursts and retries (audit item RT-7). The utilization estimate alone cannot establish a worst-case response time.
 
 **The motor's drive: CAN at 1 Mbit/s.** In a 1 ms test it carries:
 
@@ -73,4 +73,4 @@ Decision 029 (audit item RT-1). Lateness is how much later than its scheduled ti
 
 `scripts/measure_timing.py` measures a 1 ms loop on any computer, with the run folder writing as a run does: run it for ten minutes on the rig's computer with the window open (RT-5).
 
-AI usage: drafted with Claude; reviewed and edited by me.
+AI usage: drafted with Claude and GPT-6 in Codex; reviewed and edited by me.

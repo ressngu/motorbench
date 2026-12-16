@@ -49,6 +49,8 @@ Lecture 17 places hardware-in-the-loop tests above software-in-the-loop ones: th
 - The checks do not cover the current probe or the operator; the current-loop step and the calibration check those themselves.
 - On rig day the order is: the locked check, the cradle calibration (decision 018), then the driven check before the driven tests. (Added 2026-12-12: audit F66 moved each `clock.now_s()` capture to immediately after its device read so real read latency does not cause negative lags, and gave `span_s` a symmetric 5% upper slack, 0.95 to 1.05 times the requested duration. Audit F86 added a 5 to 50 °C idle `drive_temp_c` check to `LockedRigCheck`, raising the total from 23 to 24 checks across the two rig checks, and added `min_voltage_rate_hz` to `DrivenCheckSettings`, defaulting to 900 Hz for the 1 kHz simulator and set to 3,600 Hz on hardware to enforce audit F3's 4 kHz back-EMF rate. A separate loaded commissioning check for `ibus_a` and absorber Kt is deferred to the January hardware phase alongside audit F34 so the program retains 18 tests.)
 
+(Added 2026-12-16: The 3,600 Hz threshold checks only the rate of the commissioning stream. At the BotWheel's 200 rpm back-EMF point, 3,600 Hz allows harmonics through the 35th. For a sweep through the 40th harmonic, set the minimum above 4,000 Hz, allow for filtering and verify the highest harmonic actually counted in the subsequent run (decision 007). The 900 Hz simulator threshold is unchanged.)
+
 ## References
 
 - Gao, J. (2026). *Software Testing and Test Pipelines* (MECH 410G Lecture 17): slides 16 to 18, software- and hardware-in-the-loop testing. (Added 2026-12-07: the lecture's title corrected; it was given as *Testing*.)
@@ -58,4 +60,4 @@ Lecture 17 places hardware-in-the-loop tests above software-in-the-loop ones: th
 
 ---
 
-AI usage: options researched and text drafted with Claude and Gemini 4 Neon in Antigravity; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.

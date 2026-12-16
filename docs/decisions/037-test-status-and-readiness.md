@@ -21,4 +21,6 @@ Use the locked check for calibration, resonance, locked and free tests. Use the 
 
 Warnings describe the next run. Status describes the last attempt. Neither changes the independent limits, interlocks, validation or STOP path. An operator can run a diagnostic before the rest of commissioning and see the missing evidence.
 
-AI usage: options researched and text drafted with GPT-6.3 Astra in Codex; I made the decisions and reviewed the text.
+(Added 2026-12-16: A failure to read the archive clears earlier marks and counts. An unverifiable check cannot establish readiness. Audits F122 and F123.)
+
+AI usage: options researched and text drafted with GPT-6.3 Astra and GPT-6 in Codex; I made the decisions and reviewed the text.

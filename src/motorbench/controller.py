@@ -319,11 +319,21 @@ def test_status(
         return "Not run"
     if run.info.get("outcome") != "completed":
         return "Stopped"
-    if (
-        test in (LockedRigCheck, DrivenRigCheck)
-        and run.summary.get("failed") != 0
-    ):
-        return "Failed"
+    if test in (LockedRigCheck, DrivenRigCheck):
+        failed = run.summary.get("failed", 0)
+        if type(failed) in (int, float) and failed > 0:
+            return "Failed"
+        if not saved_checks(run):
+            return "Needs review"
+    else:
+        if not run.summary or any(
+            type(v) not in (int, float) for v in run.summary.values()
+        ):
+            return "Needs review"
+        try:
+            test.datasheet_rows(run.summary)
+        except KeyError, TypeError, ValueError, ArithmeticError:
+            return "Needs review"
     record = run.info.get("rig_file", {})
     if not isinstance(record, dict) or record.get("sha256") != (
         rig.sha256 if rig else None
@@ -345,12 +355,28 @@ def operator_steps(procedure: TestProcedure[Any, Any]) -> tuple[int, int]:
 
 
 def saved_checks(run: SavedRun) -> list[Check]:
-    """Use the recorded measurement bands, even on another rig."""
+    """Show rows only if they reproduce the recorded failure count."""
+    # Decision 038. Older bands can differ, and a copied record
+    # can be incomplete. Retain the raw evidence in either case.
     for test in (LockedRigCheck, DrivenRigCheck):
-        if test.name == run.test and run.summary:
-            return test.from_params(run.info["settings"]).saved_checks(
-                run.summary
-            )
+        if test.name != run.test or not run.summary:
+            continue
+        settings = run.info.get("settings")
+        if not isinstance(settings, dict) or not all(
+            type(v) in (int, float)
+            for v in (*settings.values(), *run.summary.values())
+        ):
+            return []
+        # The original driven check used a fixed minimum rate.
+        required = {p.name for p in test.params()} - {"min_voltage_rate_hz"}
+        if not required.issubset(settings):
+            return []
+        try:
+            checks = test.from_params(settings).saved_checks(run.summary)
+            if sum(not c.passed for c in checks) == run.summary["failed"]:
+                return checks
+        except KeyError, TypeError, ValueError, OverflowError:
+            return []
     return []
 
 
@@ -426,6 +452,14 @@ class RunController:
     def running(self) -> bool:
         """Whether a test is running."""
         return self._thread is not None and self._thread.is_alive()
+
+    def forget_run(self) -> None:
+        """Release the previous readings when their context changes."""
+        if self.running:
+            raise RuntimeError("A run is in progress.")
+        self._run = None
+        self._signals = None
+        self._operator = None
 
     def effective_range(
         self,

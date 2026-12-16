@@ -306,8 +306,10 @@ class RunFolder(EventSink):
         file.flush()
 
 
-def check_unit(unit: str, label: str = "") -> None:
-    """Check the identifier before using it in a file name."""
+def check_unit(
+    unit: str, label: str = "", *, existing: Iterable[str] = ()
+) -> None:
+    """Keep IDs distinct on case-insensitive drives (decision 035)."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", unit):
         raise ValueError(
             "The unit ID must start with a letter or digit. Use up to"
@@ -315,6 +317,24 @@ def check_unit(unit: str, label: str = "") -> None:
         )
     if label and (not label.isprintable() or len(label) > 60):
         raise ValueError("Use at most 60 printable characters for the label.")
+    matches = {name for name in existing if name.lower() == unit.lower()}
+    if len(matches) > 1:
+        raise ValueError(
+            f"Separate the archives for {', '.join(sorted(matches))}."
+            " Their unit IDs differ only in case."
+        )
+    if matches and unit not in matches:
+        raise ValueError(
+            f"Use the existing unit ID {matches.pop()} or a distinct ID."
+            " IDs that differ only in case share a datasheet filename."
+        )
+
+
+def check_archive_unit(root: Path, unit: str, label: str = "") -> None:
+    """Reject aliases before the test starts or writes any data."""
+    check_unit(unit, label, existing=("unassigned",))
+    if unit != "unassigned" and root.is_dir():
+        check_unit(unit, existing=(r.unit for r in saved_runs(root)))
 
 
 class Run[DataT, ResultT]:
@@ -379,7 +399,7 @@ class Run[DataT, ResultT]:
                 absorber but no limits for it, or a setting is above the
                 motor's limits. No folder is made.
         """
-        check_unit(unit, unit_label)
+        check_archive_unit(root, unit, unit_label)
         self._unit = {"id": unit, "label": unit_label}
         if rig_file is not None:
             rig = replace(
@@ -402,15 +422,16 @@ class Run[DataT, ResultT]:
             if absorber_limits is None:
                 absorber_limits = rig_file.absorber_limits
         self.limits = limits.strictest(procedure.safety_limits(limits))
-        motor_values = (
-            None
-            if motor is None
-            else replace(
-                motor.values,
+        motor_values = motor.values if motor else procedure.fallback_motor
+        if motor_values is not None:
+            motor_values = replace(
+                motor_values,
                 min_bus_v=self.limits.min_bus_v,
-                continuous_current_a=self.limits.continuous_current_a,
+                continuous_current_a=min(
+                    motor_values.continuous_current_a,
+                    self.limits.continuous_current_a,
+                ),
             )
-        )
         procedure.check_limits(self.limits, motor_values)
         timeout_s = (
             math.inf if rig_file is None else rig_file.reading_timeout_s
@@ -721,6 +742,20 @@ class SavedRun:
         return datetime.fromisoformat(self.info["started"])
 
     @property
+    def short_commit(self) -> str:
+        """Preserve the dirty marker when abbreviating a commit."""
+        commit = str(self.info.get("git_commit", ""))
+        revision, dirty, _ = commit.partition("+dirty")
+        return revision[:12] + dirty
+
+    @property
+    def order(self) -> tuple[float, int]:
+        """Order same-second attempts by the writer's numeric suffix."""
+        suffix = self.folder.name.rsplit("_", 1)[-1]
+        number = int(suffix) if suffix.isdecimal() else 1
+        return self.started.timestamp(), number
+
+    @property
     def motor(self) -> object:
         """How the rig describes the motor, to tell motors apart."""
         rig = self.info.get("rig")
@@ -788,7 +823,7 @@ def saved_runs(root: Path) -> list[SavedRun]:
         run = read_saved_run(folder)
         if run:
             runs.append(run)
-    return sorted(runs, key=lambda run: run.started.timestamp())
+    return sorted(runs, key=lambda run: run.order)
 
 
 def read_saved_run(folder: Path) -> SavedRun | None:
@@ -815,18 +850,25 @@ def read_saved_run(folder: Path) -> SavedRun | None:
         isinstance(info.get(k, {}), dict) for k in ("unit", "motor_file")
     ):
         return None
+    unit = info.get("unit")
+    if unit is not None and (
+        not isinstance(unit.get("id"), str)
+        or not isinstance(unit.get("label", ""), str)
+    ):
+        return None
     if not isinstance(info.get("test"), str) or not isinstance(
         info.get("started"), str
     ):
         return None
     try:
-        datetime.fromisoformat(info["started"])
+        # Some local dates parse but cannot be ordered on Windows.
+        datetime.fromisoformat(info["started"]).timestamp()
         summary = (
             json.loads(summary_json.read_text(encoding="utf-8"))
             if info.get("outcome") == "completed"
             else {}
         )
-    except OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError:
+    except OSError, OverflowError, ValueError:
         return None
     if not isinstance(summary, dict):
         return None
@@ -894,19 +936,22 @@ def latest_calibration(
                 or rig_file.get("positive") in (None, positive)
             )
         ):
-            too_old = (
-                cradle is not None
-                and now is not None
-                and now - run.started > timedelta(days=cradle.recalibrate_days)
-            )
-            if too_old:
-                return None
-            return CradleCalibration.from_run(
-                run.folder.name,
-                run.info["settings"],
-                run.summary,
-                resolution_nm=0.0 if cradle is None else cradle.resolution_nm,
-            )
+            try:
+                if cradle is not None and now is not None:
+                    life = timedelta(days=cradle.recalibrate_days)
+                    if now - run.started > life:
+                        return None
+                return CradleCalibration.from_run(
+                    run.folder.name,
+                    run.info["settings"],
+                    run.summary,
+                    resolution_nm=cradle.resolution_nm if cradle else 0.0,
+                )
+            except (KeyError, TypeError, ArithmeticError, ValueError) as error:
+                raise ValueError(
+                    f"Check the calibration in {run.folder.name}. "
+                    f"A required value is missing or invalid ({error})."
+                ) from error
     return None
 
 
@@ -942,6 +987,22 @@ def values_with_kt(motor: MotorValues, run: SavedRun | None) -> MotorValues:
     return replace(motor, kt_nm_a=kt_nm_a)
 
 
+def archive_digest(
+    runs: Sequence[SavedRun], unit: str, digest: str | None
+) -> str | None:
+    """Match older runs only if the unit has no motor file hashes.
+
+    Even a stopped attempt can identify the motor file (decision 035).
+    """
+    if (
+        digest
+        and unit == "unassigned"
+        and not any(r.digest for r in runs if r.unit == unit)
+    ):
+        return ""
+    return digest
+
+
 def latest_run(
     root: Path,
     rig_info: Mapping[str, object],
@@ -964,19 +1025,15 @@ def latest_run(
     """
     if not root.is_dir():
         return None
-    runs = completed_runs(root)
-    if (
-        digest
-        and unit == "unassigned"
-        and not any(r.digest for r in runs if r.unit == unit)
-    ):
-        digest = ""
+    runs = saved_runs(root)
+    digest = archive_digest(runs, unit, digest)
     # Through JSON, as run.json saved them, so that tuples are lists.
     wanted = json.loads(json.dumps({k: rig_info.get(k) for k in SAME_RIG}))
     for run in reversed(runs):
         rig = run.info.get("rig")
         if (
             run.test == test
+            and run.info.get("outcome") == "completed"
             and run.unit == unit
             and (digest is None or run.digest == digest)
             and isinstance(rig, dict)

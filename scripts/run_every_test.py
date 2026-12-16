@@ -14,11 +14,12 @@ the folders (decision 009). The audit's baseline and the report's
 numbers are made this way (docs/audit.md), so anyone can make them
 again.
 
-AI usage: drafted with Claude and GPT-6.3 Astra in Codex; reviewed and
-edited by me.
+AI usage: drafted with Claude, GPT-6.3 Astra and GPT-6 in Codex;
+reviewed and edited by me.
 """
 
 import argparse
+import io
 import sys
 import time
 from collections.abc import Sequence
@@ -53,8 +54,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--unit", default="unassigned")
     args = parser.parse_args(argv)
+    try:
+        return run_tests(args.folder, args.unit, args.only)
+    except (ValueError, OSError) as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+def run_tests(folder: Path, unit: str, only: Sequence[str] | None) -> int:
+    """Run each selected test and write one sheet for this unit."""
     for test_type in (t for _, group in TEST_GROUPS for t in group):
-        if args.only and test_type.name not in args.only:
+        if only and test_type.name not in only:
             continue
         test = test_type()
         bench = SimBench(configuration=test.configuration, seed=1)
@@ -62,19 +72,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         result, _ = record_run(
             test,
             bench.rig(),
-            args.folder,
+            folder,
             rig_info=bench.describe(),
             limits=BOTWHEEL.limits,
             motor=BOTWHEEL,
-            unit=args.unit,
+            unit=unit,
             rig_file=SIMULATED_RIG,
         )
         took_s = time.perf_counter() - start_s
         print(f"{test.title}, {took_s:.1f} s: {test.headline(result)}")
     sheet = write_datasheet(
-        args.folder,
+        folder,
         BOTWHEEL_PUBLISHED,
-        unit=args.unit,
+        unit=unit,
         digest=BOTWHEEL.sha256,
         rig=SimBench().describe(),
     )
@@ -83,4 +93,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # A Windows pipe may default to a code page without Ω or √.
+    if isinstance(sys.stdout, io.TextIOWrapper) and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     sys.exit(main())

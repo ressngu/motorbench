@@ -19,4 +19,6 @@ Use an ASCII letter or digit followed by up to 39 letters, digits, underscores o
 
 The file datasheet-ID.md leaves other units intact. Unassigned keeps datasheet.md. Rebuilding a sheet for another bench with the same ID replaces that sheet, so distinct units require distinct identifiers. A file edit starts a separate group even if it changes only a comment. The sheet records exclusions. Unit labels become available across launches through the saved runs.
 
-AI usage: options researched and text drafted with GPT-6.3 Astra in Codex; I made the decisions and reviewed the text.
+(Added 2026-12-16: Reusing the spelling also protects files on case-insensitive systems. If two existing IDs differ only in case, their run folders must be separated before writing either sheet. A stopped attempt with a motor digest rules out the legacy fallback for both the sheet and the torque constant. Audits F114 and F115.)
+
+AI usage: options researched and text drafted with GPT-6.3 Astra and GPT-6 in Codex; I made the decisions and reviewed the text.

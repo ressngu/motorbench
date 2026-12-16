@@ -9,8 +9,8 @@ measure the same thing, and records where each number came from.
 
 Run it from the window, or with ``uv run motorbench-datasheet``.
 
-AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and
-GPT-6.3 Astra in Codex; reviewed and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity,
+GPT-6.3 Astra and GPT-6 in Codex; reviewed and edited by me.
 """
 
 import argparse
@@ -29,7 +29,12 @@ from motorbench.motors import BOTWHEEL, PublishedSpec, load_motor
 from motorbench.procedure import DatasheetRow, TestProcedure
 from motorbench.report import report_html
 from motorbench.rounding import with_interval
-from motorbench.run_folder import SavedRun, check_unit, saved_runs
+from motorbench.run_folder import (
+    SavedRun,
+    archive_digest,
+    check_unit,
+    saved_runs,
+)
 
 DATASHEET_NAME = "datasheet.md"
 """File name of the datasheet, written in the runs folder."""
@@ -49,15 +54,10 @@ def latest_runs(
     rig_digest: str | None = None,
 ) -> list[SavedRun]:
     """Select one unit, motor file and bench before grouping by test."""
-    check_unit(unit)
+    check_unit(unit, existing=("unassigned",))
     runs = saved_runs(root)
-    # Before motor files, the rig description was the only identity.
-    if (
-        digest
-        and unit == "unassigned"
-        and not any(r.digest for r in runs if r.unit == unit)
-    ):
-        digest = ""
+    check_unit(unit, existing=(r.unit for r in runs))
+    digest = archive_digest(runs, unit, digest)
     latest: dict[str, SavedRun] = {}
     names = {test.name for test in TESTS}
     for run in reversed(runs):
@@ -96,6 +96,8 @@ def latest_runs(
 
 def percent_difference(measured: float, reference: float) -> str:
     """Write how far a value is from another, to two digits."""
+    if reference == 0:
+        return "undefined"
     return f"{100.0 * (measured - reference) / reference:+.2g}%"
 
 
@@ -133,17 +135,16 @@ def build_datasheet(
         made: When the datasheet is made.
         measured_only: Omit unmeasured values in window reports.
     """
-    rows = [
-        (run, with_cradle(run, row))
-        for run in runs
-        for row in test_of(run).datasheet_rows(run.summary)
-    ]
+    if not runs:
+        raise ValueError("There are no completed runs for this datasheet.")
+    rows = [(run, row) for run in runs for row in measured_rows(run)]
     motor = published.motor if published else "motor under test"
     count = f"{len(runs)} run{'' if len(runs) == 1 else 's'}"
+    latest = max(runs, key=lambda r: r.order)
     lines = [
         f"# Datasheet: {motor}",
         "",
-        f"Unit **{runs[0].unit}** {runs[0].label}".rstrip() if runs else "",
+        f"Unit **{latest.unit}** {latest.label}".rstrip(),
         "",
         f"Made {made:%Y-%m-%d %H:%M} by motorbench {__version__} from the"
         f" latest completed run of each test on this motor ({count}).",
@@ -204,6 +205,23 @@ def analysis_lines(
 def test_of(run: SavedRun) -> type[TestProcedure[Any, Any]]:
     """Return the test class that made a run."""
     return next(test for test in TESTS if test.name == run.test)
+
+
+def measured_rows(run: SavedRun) -> list[DatasheetRow]:
+    """Identify a damaged result by its folder before writing."""
+    try:
+        values = [
+            with_cradle(run, row)
+            for row in test_of(run).datasheet_rows(run.summary)
+        ]
+        if not run.summary:
+            raise ValueError("The summary is empty.")
+        return values
+    except (KeyError, TypeError, ArithmeticError, ValueError) as error:
+        raise ValueError(
+            f"Check the saved result in {run.folder.name}. "
+            f"A required value is missing or invalid ({error})."
+        ) from error
 
 
 def rig_of(run: SavedRun) -> dict[str, Any]:
@@ -940,7 +958,7 @@ def runs_table(runs: Sequence[SavedRun]) -> list[str]:
     ]
     for run in runs:
         info = run.info
-        commit = str(info.get("git_commit", ""))[:12]
+        commit = run.short_commit
         lines.append(
             f"| {test_of(run).title} | {run.folder.name}"
             f" | {info.get('started', '')} | {rig_of(run).get('type', '')}"
@@ -986,21 +1004,36 @@ def write_datasheet(
             f" are the {published.motor}'s. Give its motor file."
         )
     made = made or datetime.now()
-    text = build_datasheet(runs, published, made, measured_only=printable)
+    try:
+        text = build_datasheet(runs, published, made, measured_only=printable)
+    except (KeyError, TypeError, ArithmeticError) as error:
+        raise ValueError(
+            f"Check the saved results for unit {unit}. "
+            f"A required value is missing or invalid ({error})."
+        ) from error
     if excluded:
         text += "\n## Runs left out\n\n" + "\n".join(excluded) + "\n"
     path = root / (
         DATASHEET_NAME if unit == "unassigned" else f"datasheet-{unit}.md"
     )
+    # The owner may have moved the original folders but kept the sheets.
+    for target in root.iterdir():
+        if (
+            target.suffix.lower() in (".md", ".html")
+            and target.stem.lower() == path.stem.lower()
+            and target.stem != path.stem
+        ):
+            raise ValueError(
+                f"The unit ID conflicts with {target.name}. "
+                "Use the same spelling or a distinct ID."
+            )
     path.write_text(text, encoding="utf-8")
     if printable:
         rows: list[tuple[SavedRun, DatasheetRow]] = []
         figures = []
         for run in runs:
             test = test_of(run)
-            values = [
-                with_cradle(run, r) for r in test.datasheet_rows(run.summary)
-            ]
+            values = measured_rows(run)
             rows.extend((run, r) for r in values)
             caption = ""
             if values:
@@ -1045,7 +1078,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         path = write_datasheet(
             args.runs, motor.published, unit=args.unit, digest=motor.sha256
         )
-    except ValueError as error:
+    except (ValueError, OSError) as error:
         print(error, file=sys.stderr)
         return 1
     print(f"Wrote {path}")

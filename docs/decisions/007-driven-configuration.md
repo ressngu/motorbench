@@ -66,6 +66,8 @@ The question to answer is what back-EMF reveals: the motor's flux linkage, which
 - **`Rig` gains optional devices and a configuration:** `absorber: MotorDrive | None`, `voltage: VoltageSensor | None` and `configuration` (locked, driven or free; loaded comes later). (Added 2026-12-04: decision 014 adds the loaded configuration, set up as driven with both drives on.) Each test declares the configuration it needs. Before anything is enabled, `Run` checks that the rig is in that configuration and has the devices the test needs. That is one check in one place (Lecture 18, slide 21: "Validate inputs in one place"). The absorber is a `MotorDrive`, as decision 001 decided, so the rig has its devices rather than being a different kind of rig (slide 10: "Prefer composition when the relation is not a true is-a"). `TestProcedure` keeps its interface (slide 21: "Keep the base class interface small and stable").
 - **Both drives are wrapped in `SafeDrive` and share one latch.** A trip on either drive, or STOP, disables both and latches, and `run.json` records which drive tripped and why. Each drive has its own limits: the motor's from its ratings, the absorber's from its own. A test may tighten both. The motor under test stays disabled for the whole back-EMF test, so its phases stay open.
 
+(Added 2026-12-16: The sample rate must strictly exceed twice the highest frequency of interest (Gao, Lecture 20, slide 14). At 200 rpm and 15 pole pairs, the electrical frequency is 50 Hz. A 4 kHz stream places the 40th harmonic at Nyquist, so the estimator stops at the 39th. For the 40th, sample above 4 kHz with headroom for the anti-aliasing filter and check `thd_top_harmonic` in the summary.)
+
 ## How it will be tested, and why
 
 | Test | Why |
@@ -114,4 +116,4 @@ The question to answer is what back-EMF reveals: the motor's flux linkage, which
 
 ---
 
-AI usage: options researched and text drafted with Claude; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude and GPT-6 in Codex; I made the decisions and reviewed the text.

@@ -405,3 +405,29 @@ def test_faster_motor_has_its_own_sweep_and_trip(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="shorted"):
         sweep.check_limits(BOTWHEEL_LIMITS)
     assert SPEED_CAP_RAD_S == pytest.approx(rpm(55))
+
+
+def test_no_file_uses_the_stricter_current_for_both_caps(
+    tmp_path: Path,
+) -> None:
+    # Decision 021, F113. The fallback winding still has a rating.
+    from motorbench.run_folder import Run
+
+    bench = SimBench(configuration=Configuration.DRIVEN)
+    tight = replace(BOTWHEEL_LIMITS, continuous_current_a=2.5)
+    run = Run(
+        ShortedDragTest(ShortedDragSettings(high_speed_rpm=25)),
+        bench.rig(),
+        tmp_path,
+        rig_info=bench.describe(),
+        limits=tight,
+        absorber_limits=ABSORBER_LIMITS,
+    )
+    assert run.absorber_limits is not None
+    assert run.absorber_limits.max_speed_rad_s == pytest.approx(
+        rpm(27.7869), rel=1e-5
+    )
+    loose = replace(BOTWHEEL_LIMITS, continuous_current_a=10)
+    sweep = ShortedDragTest(ShortedDragSettings(high_speed_rpm=60))
+    with pytest.raises(ValueError, match="5 A continuous"):
+        sweep.check_limits(loose)
