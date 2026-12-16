@@ -48,4 +48,8 @@ An archived or restored form can exceed present limits. Review reports file diff
 
 A completed rig check with a failed band counts as failed. Missing checks, an unavailable calibration or missing measured Kt produce separate warnings before Start (decision 037). A stopped repeat remains visible even when the datasheet retains an earlier result.
 
+The numbered panel keeps the requested action beside Continue while STOP and Esc remain available. Each rig check exposes failed bands in the window. The setting source identifies a previous measurement even when its value resembles a default (decision 038).
+
+An active close request keeps the test running until the operator confirms the stop. STOP and Esc remain available. A new motor file cannot overwrite an existing one. Unsupported models cannot replace the simulated BotWheel. The window report excludes runs with a different or missing rig digest when a rig file is selected. A missing plot is identified in the report (decision 038).
+
 AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; reviewed and edited by me.

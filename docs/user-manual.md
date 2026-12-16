@@ -22,14 +22,15 @@ Preferences are stored in `~/.motorbench/session.ini` under the account home dir
 
 A fresh window opens on "1. Check and calibrate", with "Rig check, locked" selected. The form shows the range allowed by the setting, motor and rig. A tooltip explains each narrower limit. Start checks the settings again.
 
-The left side of the window follows the order of the work from top to bottom: choose a test, set it up and run it. The right side shows what the test is doing.
+The Test selector has keyboard focus at launch. A rule separates the settings from their source and readiness notes. The left side of the window follows the order of the work from top to bottom: choose a test, set it up and run it. The right side shows what the test is doing.
 
 ```text
+motorbench  Bench  Motor [Model v]  Unit [ID v] [Add unit] [Open run] [Open last run] [Make datasheet]
 +-- Test ---------------------------+  +-- Live readings -------------------+
 | Setup [2. Rotor locked       v]   |  | Current Speed Bus    Temp.   Angle |
 | how to set the rig up             |  | 1.00 A  0 rpm 36.0 V 31.2 °C 0.00° |
 | Test  [Torque constant   v] [?]   |  |                      [Signals…]    |
-| method and paper                  |  |                                    |
+|                                   |  | method and paper                   |
 +-----------------------------------+  +------------------------------------+
 +-- Settings -----------------------+  +-- Each trial ----------------------+
 | Settling time (0 to 5 s) [1.00 s] |  | one point per trial                |
@@ -40,24 +41,23 @@ The left side of the window follows the order of the work from top to bottom: ch
 | [Start]                           |  |                                    |
 | [Continue]                        |  |                                    |
 | [#######   STOP (Esc)   #######]  |  |                                    |
-| [Open last run]                   |  |                                    |
-| [Make datasheet]                  |  |                                    |
 +-----------------------------------+  +------------------------------------+
 Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
 ```
 
 | Part | What it shows |
 | --- | --- |
-| Open run… | Select a folder to see the saved date, result and plot with blank readings. Check the unit, both file comparisons and the settings before Run again. The current limits and calibration apply. A new folder preserves the original. |
+| Open run… | Select a folder to see the saved date, result and plot with blank readings. Full-size plot opens the original image. The reported quantities precede the recorded fields. Check the unit, both file comparisons and the settings before Run again. The current limits and calibration apply. A new folder preserves the original. |
 | Reset to defaults | Restore the selected form from the current configuration and leave review. |
 | Motor and Unit | The motor button selects a TOML file while idle and clears the unit. Add unit accepts an ID such as BW-01 and an optional label. Existing IDs come from run folders. |
 | Status | Each setup counts complete tests. The latest attempt shows ✓ complete, ○ not run, △ needs review, ✕ failed or ■ stopped. Hover for the date and folder. Review indicates an uncorrected measurement or a changed rig. |
 | Readiness | The form lists the preceding rig check, calibration and measured Kt where applicable. These warnings leave Start available. |
 | Test | The rig's setup, numbered in the order a new rig is commissioned, with a line on how to set the rig up; then that setup's tests, with one line on the chosen test's method and the paper it comes from. "?" opens the guide at the chosen test |
-| Settings | The test's settings, each with its limits beside its name; they scroll if there are more than fit |
-| Run | The simulation speed, Start, Continue, STOP, the last run's folder and the datasheet |
+| Operator | The panel counts mass changes, lock angles or lead changes. Continue confirms the action. Esc still stops the test. |
+| Settings | The test's settings, each with its limits beside its name; they scroll if there are more than fit. The source note identifies the initial value even after an edit |
+| Run | The simulation speed, Start, Continue and STOP. The top bar groups the bench, motor, unit, run folders and datasheet |
 | Live readings | The motor drive's latest current, speed, bus voltage, temperature and shaft angle. The angle is shown within its turn, 0 to 360°, and the tile's name gives the turn, such as "Angle, turn 52", as a multi-turn encoder reports it. "Signals…" opens the Signals view |
-| Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale. The rig checks and the cradle resonance have no trials, so the box is greyed and says where their result goes |
+| Each trial | One point for each trial as it finishes; for the loop tests, the gain at each frequency, on a log scale. The rig checks list each measurement, band and verdict as it arrives and on review. Only the resonance test greys this box |
 | Time plot | The reading that changes in this test, against time: drive current for the torque-constant test, the efficiency map, the cradle resonance and the current-loop step, motor temperature for the thermal, phase and calibration tests, and shaft speed for the others |
 | Status bar | Ready, Running, the result, or why the test stopped; the progress bar shows how far the test is, in trials, minutes or points (a step or a frequency), and the time left |
 
@@ -71,13 +71,13 @@ Status bar: Ready | Running | Kt = ... | Stopped: ...              [progress]
    After a run ends or stops, the heading changes to "Last readings". A new run shows dashes until the first reading. Selecting another test clears the result, messages and progress and resets the plot scales. Frequency plots start at the selected limits and label 1, 2 and 5 in each decade.
 6. Press "Open last run" to see everything the run saved.
 
-Some tests need a change at the rig, such as hanging masses for the cradle calibration or shorting the motor's phases for the drag test. The test then waits: the status bar states the change, and Continue lights up. Make the change, then press Continue. STOP works while the test waits. On the simulated bench, the simulator makes the change when Continue is pressed.
+Some tests need a change at the rig, such as hanging masses for the cradle calibration or shorting the motor's phases for the drag test. The numbered operator panel above Continue explains the next action. The remaining-time estimate excludes the wait. Make the change, then press Continue. STOP works while the test waits. On the simulated bench, the simulator makes the change when Continue is pressed.
 
 If a setting is refused, the status bar says why in red, and nothing starts.
 
 ## Stop a test
 
-Press STOP, or Esc while the window is active, at any time. STOP disables every drive at once, then the test ends at its next wait. Closing the window does the same. The run folder keeps every trial finished before the stop, and `run.json` records why the run stopped.
+Press STOP, or Esc while the window is active, at any time. STOP disables every drive at once, then the test ends at its next wait. Closing an active window asks whether to keep running or stop and close. Keep running is the default. STOP and Esc remain available. An idle window closes immediately. The run folder keeps every trial finished before the stop, and `run.json` records why the run stopped.
 
 The safety layer stops a test the same way if a command or a reading crosses a limit. The status bar then shows the reason, such as `Stopped: speed 2.13 rad/s is above 2 rad/s`. A stopped run stays stopped: start a new run to try again.
 
@@ -98,13 +98,13 @@ A missing reading also stops the test. Decision 006 gives the evidence for each 
 
 ## The guide
 
-"?" beside the Test drop-down opens the guide beside the window, at the chosen test (decisions 033 and 034). Its list on the left holds three general pages, About motorbench, Rig-day workflow and Signals view, followed by each setup with its tests under it. Each test's page has the same parts: Purpose, which states what the test reveals about the motor; Procedure; Rig setup and signals, which lists what the test sends and reads on the rig; Simulated result, with the run's plot from the simulated BotWheel; and References. Constants appear with their subscripts, such as K<sub>t</sub>. Each source and decision is a link that opens in the web browser, at its DOI or on GitHub. The pages are [`src/motorbench/guide.md`](../src/motorbench/guide.md), which GitHub shows as well, and `scripts/guide_figures.py` copies the figures from a set of runs.
+"?" beside the Test drop-down opens the guide beside the window, at the chosen test (decisions 033 and 034). Ctrl+F searches within the page. Enter or F3 advances through the matches. Shift+F3 goes back. The arrows work in either direction. Drag the divider to change the reading width. Its list on the left holds three general pages, About motorbench, Rig-day workflow and Signals view, followed by each setup with its tests under it. Each test's page has the same parts: Purpose, which states what the test reveals about the motor; Procedure; Rig setup and signals, which lists what the test sends and reads on the rig; Simulated result, with the run's plot from the simulated BotWheel; and References. Constants appear with their subscripts, such as K<sub>t</sub>. Each source and decision is a link that opens in the web browser, at its DOI or on GitHub. The pages are [`src/motorbench/guide.md`](../src/motorbench/guide.md), which GitHub shows as well, and `scripts/guide_figures.py` copies the figures from a set of runs.
 
 The guide and Signals open beside the main window or in a narrower space on the right, leaving Start, Continue and STOP visible. Esc remains available to stop the run.
 
 ## The Signals view
 
-"Signals…" in the Live readings box opens a diagram of the rig (decision 034). The computer appears on the left and each board on the right, joined by the link that reaches it: the ODrive S1 over CAN, the absorber's drive over a link still to be chosen (audit F34), the hub that reads the load cells, the shaft encoder and the interlocks over USB serial, the Analog Discovery 3 over USB, and the operator through the status bar and Continue. Each board lists its devices with the last command sent to each, the last reading it returned, and the number of each since Start.
+"Signals…" in the Live readings box opens a diagram of the rig (decision 034). The computer appears on the left and each board on the right, joined by the link that reaches it: the ODrive S1 over CAN, the absorber's drive over a link still to be chosen (audit F34), the hub that reads the load cells, the shaft encoder and the interlocks over USB serial, the Analog Discovery 3 over USB, and the operator through the operator panel and Continue. The Latest values tab gives the full text and counts, including entries abbreviated in Connections. Each board lists its devices with the last command sent to each, the last reading it returned, and the number of each since Start.
 
 Two arrows on each link show the traffic: commands to the board above, readings from it below. An arrow is highlighted for one second after a message passes along it, and a board that the last test did not use is drawn dashed. The calls are recorded below the safety layer, so they are what reaches each device. The simulator serves them now; on the rig, each board's adapter carries the same calls over its link. Commands and readings are in the live readings' units.
 
@@ -128,7 +128,7 @@ The sections below follow the datasheet's order, the motor's constants first.
 
 The rotor is locked to the torque sensor, and the drive holds currents from −5 A to +5 A in 1 A steps, in random order. The slope of torque against current is the torque constant at that rotor angle, with its 95% interval. Method: Lee et al. (2019), Sec. II-B-1.
 
-The torque constant varies a little with the rotor's angle: the back-EMF's 5th and 7th harmonics make a torque ripple at six times the electrical angle. So the test runs at three lock angles, 20° electrical apart, which is 1.33° of shaft angle for the BotWheel's 15 pole pairs. Between angles the drive turns off and the status bar asks the operator to unlock the rotor, turn it by the angle given, lock it again and press Continue. The turn need not be exact, because the analysis uses the angle the drive measures, which the Angle reading shows once Continue is pressed. If the rotor is more than a third of a step from the angle, the status bar asks again. A constant plus a cosine and a sine of six times the measured electrical angle are fitted through the three slopes. The constant is Kt, with its interval from the three slopes', and the cosine and sine's amplitude is the torque ripple, as a percentage of Kt. One lock angle reproduces Lee et al.'s protocol. Decision 027. It takes about 25 minutes with the defaults, plus the two steps.
+The torque constant varies a little with the rotor's angle: the back-EMF's 5th and 7th harmonics make a torque ripple at six times the electrical angle. So the test runs at three lock angles, 20° electrical apart, which is 1.33° of shaft angle for the BotWheel's 15 pole pairs. Between angles the drive turns off and the operator panel asks the operator to unlock the rotor, turn it by the angle given, lock it again and press Continue. The turn need not be exact, because the analysis uses the angle the drive measures, which the Angle reading shows once Continue is pressed. If the rotor is more than a third of a step from the angle, the operator panel asks again. A constant plus a cosine and a sine of six times the measured electrical angle are fitted through the three slopes. The constant is Kt, with its interval from the three slopes', and the cosine and sine's amplitude is the torque ripple, as a percentage of Kt. One lock angle reproduces Lee et al.'s protocol. Decision 027. It takes about 25 minutes with the defaults, plus the two steps.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -178,7 +178,7 @@ The absorber turns the motor slowly with its phases open, one revolution each wa
 
 ### Drag with the phases shorted
 
-The absorber is coupled to the motor, whose drive stays off, and turns it at each speed, both ways: first with the phases open, then shorted. When the status bar asks, disconnect the motor's three phase leads from its drive and join them together, then press Continue; at the end, separate them and connect the drive again. The absorber is stopped and off during the change. Shorted, the back-EMF drives a current through the winding that brakes the rotor. The shorted drag less the open drag is fitted with that current's torque. At low speed it is the motor constant squared times the speed, so the test gives Km a second way, from the cradle alone, and the electrical time constant L/R from how the drag bends. The datasheet sets this Km beside the one from Kt and R. Methods: Lee et al. (2023), Sec. II-D; Roboteq; decision 021. It takes about 4 minutes with the defaults, plus the two steps.
+The absorber is coupled to the motor, whose drive stays off, and turns it at each speed, both ways: first with the phases open, then shorted. When the operator panel asks, disconnect the motor's three phase leads from its drive and join them together, then press Continue; at the end, separate them and connect the drive again. The absorber is stopped and off during the change. Shorted, the back-EMF drives a current through the winding that brakes the rotor. The shorted drag less the open drag is fitted with that current's torque. At low speed it is the motor constant squared times the speed, so the test gives Km a second way, from the cradle alone, and the electrical time constant L/R from how the drag bends. The datasheet sets this Km beside the one from Kt and R. Methods: Lee et al. (2023), Sec. II-D; Roboteq; decision 021. It takes about 4 minutes with the defaults, plus the two steps.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -316,7 +316,7 @@ Below the speed where the top current meets the voltage limit, the envelope is t
 
 ### Cradle calibration
 
-Nothing is attached to the shaft, and both drives stay off. Fix the calibration arm to the cradle, and hang the masses where the status bar asks, pressing Continue after each. The test hangs the top mass and takes it off three times, then runs two series on each side of the arm: up in equal steps to the top mass, and back down. It reads the cradle after each step settles. The sensitivity is the slope of the cradle's zeroed readings against the masses' torque. The zero error, repeatability, reversibility and fit error then give the calibration's expanded uncertainty W, as DIN 51309 combines them, with the masses' own tolerances. The cradle should be at a steady temperature: the summary gives the range the motor's thermistor read, and EURAMET asks for ±1 °C. Method: EURAMET cg-14 and DIN 51309. It takes about 15 minutes with the defaults, not counting the time to hang the masses.
+Nothing is attached to the shaft, and both drives stay off. Fix the calibration arm to the cradle, and hang the masses where the operator panel asks, pressing Continue after each. The test hangs the top mass and takes it off three times, then runs two series on each side of the arm: up in equal steps to the top mass, and back down. It reads the cradle after each step settles. The sensitivity is the slope of the cradle's zeroed readings against the masses' torque. The zero error, repeatability, reversibility and fit error then give the calibration's expanded uncertainty W, as DIN 51309 combines them, with the masses' own tolerances. The cradle should be at a steady temperature: the summary gives the range the motor's thermistor read, and EURAMET asks for ±1 °C. Method: EURAMET cg-14 and DIN 51309. It takes about 15 minutes with the defaults, not counting the time to hang the masses.
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -405,7 +405,9 @@ The CSV files open in Python, Excel or MATLAB, so any run can be analyzed again 
 
 ## The datasheet
 
-Press "Make datasheet", or run:
+Press "Make datasheet" to open a self-contained HTML report beside the Markdown file. The report selects completed tests on the current motor file, unit and bench. With a selected rig file, its digest must also match. A rig can support several test configurations, so a locked test and a driven test on the same equipment can supply a cross-check. The window omits unmeasured quantities. Each figure uses the saved plot and names its run, setup and result. Expand Recorded settings for the inputs and Runs left out for exclusions. The browser can print the report.
+
+The command line retains the Markdown sheet with its published comparison values, including the unmeasured reference table. Run
 
 ```
 uv run motorbench-datasheet
@@ -437,7 +439,7 @@ Every run's `run.json` names the rig file, with its hash, the cradle's arm and c
 
 ## Another motor
 
-A motor file holds a motor's published values and its safety limits, in TOML (decision 024), and what the tests start from (decision 030). The BotWheel's is `src/motorbench/motor_files/botwheel.toml`; copy it as a start for another motor, and give each limit a reason in a comment, as decision 006 does. Give the file with `--motor`:
+A motor file holds a motor's published values and its safety limits, in TOML (decision 024), and what the tests start from (decision 030). The BotWheel's is `src/motorbench/motor_files/botwheel.toml`; give each limit a reason in a comment, as decision 006 does. For another unit of the same model, use Add unit. For a new model, use the arrow beside the motor name and choose New motor file. Enter the source and assumptions, required starting values and conventions, counts per revolution and limits. Confirm direct drive and a winding thermistor. Save under an unused name. The file is validated before saving. An unsupported model stays on disk and the current selection remains unchanged. Give the file with `--motor`:
 
 ```
 uv run motorbench --motor my_motor.toml
@@ -464,6 +466,9 @@ Kt, Kv, R and L each state their convention, and motorbench converts them to its
 | `… must be at most …, the motor's continuous current.`, `peak current.` or `temperature limit.` | The setting is above what the motor file allows. Lower it; a different motor needs its own motor file (`--motor`). |
 | `2 of 11 rig checks failed:` and each failed check, in red | The run completed, but the rig does not match its files. Fix what each failed check names, then run the check again before any test. |
 | `Stopped: STOP pressed` | Start a new run when ready. |
+| A test is running. | Keep running returns to the test. Stop and close ends it. |
+| Waiting for the test to stop. | The worker has not finished. The window stays open. |
+| That file exists. | Save the new motor file under an unused name. |
 | `Stopped: window closed` | The window was closed during a run. The run folder keeps what was read. |
 | `Stopped:` and a limit, such as `temperature 100.20 °C is above 100 °C` | Find out why the limit was crossed before running again. `run.json` keeps the reason. A reason that starts with `absorber:` came from the absorber's drive. |
 | `Release the E-stop before …`, `… requires the shaft lock. Insert the shaft lock.`, `… turns the shaft. Remove the shaft lock.` or `… Close the guard.` | Set the switch as it says, then start again. A locked test needs the lock in; a test that turns the shaft needs it out and the guard closed (decision 032). |

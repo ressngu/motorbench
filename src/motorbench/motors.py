@@ -267,14 +267,19 @@ def load_motor(path: Path | Traversable) -> MotorFile:
         raise MotorFileError(
             f"{path.name}: cannot be read ({error.strerror})"
         ) from None
+    return parse_motor(content, path.name)
+
+
+def parse_motor(content: str, name: str) -> MotorFile:
+    """Validate an unsaved motor with the same rules as a file."""
     try:
         data = tomllib.loads(content)
     except tomllib.TOMLDecodeError as error:
-        raise MotorFileError(f"{path.name}: not valid TOML: {error}") from None
+        raise MotorFileError(f"{name}: not valid TOML: {error}") from None
     try:
         motor = _motor_from(data)
     except MotorFileError as error:
-        raise MotorFileError(f"{path.name}: {error}") from None
+        raise MotorFileError(f"{name}: {error}") from None
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
     return replace(motor, sha256=digest, source_text=content)
 

@@ -27,6 +27,7 @@ from motorbench.controller import TESTS
 from motorbench.intervals import propagated_u95
 from motorbench.motors import BOTWHEEL, PublishedSpec, load_motor
 from motorbench.procedure import DatasheetRow, TestProcedure
+from motorbench.report import report_html
 from motorbench.rounding import with_interval
 from motorbench.run_folder import SavedRun, check_unit, saved_runs
 
@@ -45,6 +46,7 @@ def latest_runs(
     digest: str | None = None,
     rig: Mapping[str, object] | None = None,
     excluded: list[str] | None = None,
+    rig_digest: str | None = None,
 ) -> list[SavedRun]:
     """Select one unit, motor file and bench before grouping by test."""
     check_unit(unit)
@@ -60,6 +62,7 @@ def latest_runs(
     names = {test.name for test in TESTS}
     for run in reversed(runs):
         outcome = run.info.get("outcome", "interrupted")
+        record = run.info.get("rig_file")
         if outcome != "completed":
             why = str(outcome)
         elif run.unit != unit:
@@ -70,6 +73,10 @@ def latest_runs(
             why = "different motor file"
         elif rig is not None and not run.matches(unit, run.digest, rig):
             why = "different motor or bench"
+        elif rig_digest and (
+            not isinstance(record, dict) or record.get("sha256") != rig_digest
+        ):
+            why = "different or unknown rig file"
         elif run.test in latest:
             why = "superseded"
         else:
@@ -115,6 +122,8 @@ def build_datasheet(
     runs: Sequence[SavedRun],
     published: PublishedSpec | None,
     made: datetime,
+    *,
+    measured_only: bool = False,
 ) -> str:
     """Return the datasheet as Markdown.
 
@@ -122,6 +131,7 @@ def build_datasheet(
         runs: The runs to report, from ``latest_runs()``.
         published: The motor's published values, if known.
         made: When the datasheet is made.
+        measured_only: Omit unmeasured values in window reports.
     """
     rows = [
         (run, with_cradle(run, row))
@@ -146,19 +156,19 @@ def build_datasheet(
             " software works, not the motor.",
             "",
         ]
-    lines += measured_table(rows, published)
-    lines += notes(runs, published)
-    lines += cross_checks(rows, published)
-    lines += inertia_kt(rows)
-    lines += load_robustness(rows)
-    lines += motor_constant(rows)
-    lines += cogging_less_drag(rows)
-    lines += ideal_bandwidth(rows, published)
-    lines += unmeasured_table(rows, published)
-    lines += ["## Methods", ""]
+    lines += analysis_lines(runs, rows, published)
+    if not measured_only:
+        lines += unmeasured_table(rows, published)
+    lines += ["## Recorded settings" if measured_only else "## Methods", ""]
     for run in runs:
         test = test_of(run)
-        lines.append(f"- **{test.title}:** {test.method}.")
+        if measured_only:
+            settings = run.info.get("settings", {})
+            lines.append(f"- **{test.title}**")
+            if isinstance(settings, dict):
+                lines.extend(f"  - {key} = {v}" for key, v in settings.items())
+        else:
+            lines.append(f"- **{test.title}:** {test.method}.")
     lines += ["", "## Plots", ""]
     for run in runs:
         title = test_of(run).title
@@ -171,6 +181,24 @@ def build_datasheet(
     lines += cradle_table(runs)
     lines += runs_table(runs)
     return "\n".join(lines)
+
+
+def analysis_lines(
+    runs: Sequence[SavedRun],
+    rows: Sequence[tuple[SavedRun, DatasheetRow]],
+    published: PublishedSpec | None,
+) -> list[str]:
+    """Keep the Markdown and printable calculations identical."""
+    lines: list[str] = []
+    lines += measured_table(rows, published)
+    lines += notes(runs, published)
+    lines += cross_checks(rows, published)
+    lines += inertia_kt(rows)
+    lines += load_robustness(rows)
+    lines += motor_constant(rows)
+    lines += cogging_less_drag(rows)
+    lines += ideal_bandwidth(rows, published)
+    return lines
 
 
 def test_of(run: SavedRun) -> type[TestProcedure[Any, Any]]:
@@ -471,24 +499,29 @@ def motor_constant(
         (None, None),
     )
     found: list[tuple[str, float, float]] = []
-    if (
+    from_phase = (
         kt is not None
         and r is not None
         and all(math.isfinite(v) for v in (*kt, *r))
         and kt[0] != 0.0
         and r[0] > 0.0
-    ):
+    )
+    if from_phase:
+        assert kt
+        assert r
         # A Kt of the wrong sign, as from a cradle wired backwards,
         # keeps its row: its interval stays positive, so E_n below
         # shows the disagreement instead of hiding it (audit F73).
         km = kt[0] / math.sqrt(1.5 * r[0])
         relative = math.hypot(kt[1] / kt[0], 0.5 * r[1] / r[0])
         found.append(("Motor constant Km", km, abs(km) * relative))
-    if (
+    from_drag = (
         damping is not None
         and all(math.isfinite(v) for v in damping)
         and damping[0] > 0.0
-    ):
+    )
+    if from_drag:
+        assert damping
         km = math.sqrt(damping[0])
         relative = 0.5 * damping[1] / damping[0]
         found.append(
@@ -496,17 +529,23 @@ def motor_constant(
         )
     if not found:
         return []
+    method = "Km is the torque over the square root of the copper loss."
+    if from_phase:
+        method += (
+            " Kt / √(1.5 R) uses the measured Kt and the phase resistance"
+            " at 25 °C (Lee et al. 2019, Sec. IV-E). Its interval combines"
+            " the two tests' intervals (GUM, Sec. 5.1.6)."
+        )
+    if from_drag:
+        method += (
+            " With the phases shorted, the drag at low speed is Km²"
+            " times the speed. The shorted-drag test estimates Km at"
+            " 25 °C from the cradle alone (decision 021)."
+        )
     lines = [
         "## Motor constant",
         "",
-        "Km is the torque over the square root of the copper loss,"
-        " Kt / √(1.5 R), with Kt from the torque-constant test and R, at"
-        " 25 °C, from the phase test. Lee et al. (2019, Sec. IV-E) use"
-        " it to compare motors' thermal loss for a torque. Its interval"
-        " combines the two tests' intervals (GUM, Sec. 5.1.6). With the"
-        " phases shorted, the drag at low speed is Km² times the speed,"
-        " so the shorted-drag test measures Km again, at 25 °C, with the"
-        " cradle alone (decision 021).",
+        method,
         "",
         "| Quantity | Value (± 95%) | Unit |",
         "| --- | --- | --- |",
@@ -918,6 +957,8 @@ def write_datasheet(
     unit: str = "unassigned",
     digest: str | None = None,
     rig: Mapping[str, object] | None = None,
+    rig_digest: str | None = None,
+    printable: bool = False,
 ) -> Path:
     """Write the unit sheet in the runs folder and return its path.
 
@@ -930,20 +971,53 @@ def write_datasheet(
             are of another motor than the published values.
     """
     excluded: list[str] = []
-    runs = latest_runs(root, unit, digest=digest, rig=rig, excluded=excluded)
+    runs = latest_runs(
+        root,
+        unit,
+        digest=digest,
+        rig=rig,
+        excluded=excluded,
+        rig_digest=rig_digest,
+    )
     named = runs[-1].motor
     if published and isinstance(named, str) and named != published.motor:
         raise ValueError(
             f"The latest runs are of the {named}, but the published values"
             f" are the {published.motor}'s. Give its motor file."
         )
-    text = build_datasheet(runs, published, made or datetime.now())
+    made = made or datetime.now()
+    text = build_datasheet(runs, published, made, measured_only=printable)
     if excluded:
         text += "\n## Runs left out\n\n" + "\n".join(excluded) + "\n"
     path = root / (
         DATASHEET_NAME if unit == "unassigned" else f"datasheet-{unit}.md"
     )
     path.write_text(text, encoding="utf-8")
+    if printable:
+        rows: list[tuple[SavedRun, DatasheetRow]] = []
+        figures = []
+        for run in runs:
+            test = test_of(run)
+            values = [
+                with_cradle(run, r) for r in test.datasheet_rows(run.summary)
+            ]
+            rows.extend((run, r) for r in values)
+            caption = ""
+            if values:
+                first = values[0]
+                measurement = with_interval(first.value, first.u95)
+                caption = f"{first.label} · {measurement} {first.unit}"
+            figures.append((run, test.title, caption))
+        html = report_html(
+            published.motor if published else "Motor under test",
+            made,
+            analysis_lines(runs, rows, published),
+            figures,
+            cradle_table(runs),
+            excluded,
+        )
+        path = path.with_suffix(".html")
+        path.write_text(html, encoding="utf-8")
     return path
 
 

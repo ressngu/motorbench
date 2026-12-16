@@ -7,8 +7,8 @@ Lecture 19, slides 17 and 20). A setting that belongs to the motor,
 such as its pole pairs, also names the motor value its default comes
 from, with ``FromMotor`` (decision 030).
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and
+GPT-6.3 Astra in Codex; reviewed and edited by me.
 """
 
 import math
@@ -160,6 +160,7 @@ class ParamField:
         name: The settings field's name.
         param: Its label, unit and limits.
         value: Its value in the settings the form starts from.
+        inherited: Whether the motor file supplies the default.
         whole: Whether it takes whole numbers only, such as a count.
     """
 
@@ -167,6 +168,7 @@ class ParamField:
     param: Param
     value: float
     whole: bool
+    inherited: bool = False
 
 
 def param_fields(settings: DataclassInstance) -> list[ParamField]:
@@ -176,6 +178,7 @@ def param_fields(settings: DataclassInstance) -> list[ParamField]:
             name=f.name,
             param=f.metadata["param"],
             value=getattr(settings, f.name),
+            inherited="motor" in f.metadata,
             whole=isinstance(f.default, int),
         )
         for f in fields(settings)

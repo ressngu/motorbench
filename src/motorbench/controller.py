@@ -19,14 +19,14 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from motorbench.back_emf import BackEmfTest
-from motorbench.calibration import CalibrationTest
+from motorbench.calibration import DIRECTIONS, SERIES, CalibrationTest
 from motorbench.cogging import CoggingTest
 from motorbench.cradle_resonance import CradleResonanceTest
 from motorbench.current_step import CurrentStepTest
 from motorbench.disturbance import DisturbanceTest
 from motorbench.driven import MAX_LOAD_NM, rpm
 from motorbench.efficiency_map import EfficiencyMapTest
-from motorbench.events import Event, EventSink
+from motorbench.events import Check, Event, EventSink
 from motorbench.inertia_friction import InertiaFrictionTest
 from motorbench.interfaces import (
     DriveState,
@@ -332,6 +332,26 @@ def test_status(
     if test.calibrated_cradle and not run.info.get("cradle_calibration"):
         return "Needs review"
     return "Complete"
+
+
+def operator_steps(procedure: TestProcedure[Any, Any]) -> tuple[int, int]:
+    """Return the initial position and total for operator prompts."""
+    if isinstance(procedure, CalibrationTest):
+        s = procedure.settings
+        return 0, len(DIRECTIONS) * 2 * (s.preloads + SERIES * s.steps)
+    if isinstance(procedure, TorqueConstantTest):
+        return 1, procedure.settings.lock_angles
+    return 0, 2  # Short the phases and reconnect them (decision 021).
+
+
+def saved_checks(run: SavedRun) -> list[Check]:
+    """Use the recorded measurement bands, even on another rig."""
+    for test in (LockedRigCheck, DrivenRigCheck):
+        if test.name == run.test and run.summary:
+            return test.from_params(run.info["settings"]).saved_checks(
+                run.summary
+            )
+    return []
 
 
 def preceding_check(

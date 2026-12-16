@@ -8,27 +8,37 @@ AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; 
 
 A motor's datasheet is a starting point and not a measurement of a particular motor. ODrive describes its own BotWheel figures as approximate, and [Lee et al. (2023, Sec. III-A2)](https://arxiv.org/abs/2310.00080) measured a line-to-line back-EMF 5 to 10% above the value implied by a datasheet. A robot designed from such figures inherits their error. [Torres et al. (2026)](https://doi.org/10.3390/act15060301) also report that actuator characterization lacks reproducible methods, which makes results difficult to compare between laboratories.
 
-motorbench runs sixteen published tests and two rig checks. It saves every run in a folder that records exactly how the run was made, and it builds a datasheet in which every result carries its 95% interval and independent results are compared.
+motorbench runs sixteen published tests and two rig checks. It saves every run in a folder that records exactly how the run was made, and it builds a datasheet that reports 95% intervals where the data support them and compares independent estimates.
 
 ### Purpose of building the software before the rig
 
-Every test communicates only through interfaces, such as a motor drive, a torque sensor, an encoder and a voltage probe ([decision 001](../../docs/decisions/001-interfaces.md)). A simulated BotWheel serves those interfaces today. Because the simulated motor is known exactly, each test is verified against the true values. A test that recovers the simulator's torque constant within its interval therefore has a correct protocol, analysis and interval, which is the purpose of software-in-the-loop testing (Lecture 17). On the rig, only the device adapters are new. The tests, the analyses, the safety layer, the run folders and the datasheet arrive already tested, so time on the rig is spent measuring the motor rather than correcting code.
+Every test communicates only through interfaces, such as a motor drive, a torque sensor, an encoder and a voltage probe ([decision 001](../../docs/decisions/001-interfaces.md)). A simulated BotWheel serves those interfaces today. Because the simulated motor is known exactly, each test is verified against the true values. Agreement with the known torque constant checks the combined protocol and analysis under the simulated conditions (Lecture 17). A single interval cannot establish coverage over repeated runs. On the rig, only the device adapters are new. The tests, the analyses, the safety layer, the run folders and the datasheet arrive already tested, so time on the rig is spent measuring the motor rather than correcting code.
 
 ### Present scope
 
-The simulated results show that the software measures correctly, since every result agrees with the true value within its test's tolerance ([the audit](../../docs/audit.md), RES-3). They do not yet describe the real BotWheel. That measurement is planned for January, and [the hardware phase](../../docs/hardware-phase.md) lists the work that remains.
+The default simulated results agree with the reference values within the stated test tolerances ([the audit](../../docs/audit.md), RES-3). They do not yet describe the real BotWheel. That measurement is planned for January, and [the hardware phase](../../docs/hardware-phase.md) lists the work that remains.
 
 ## Rig-day workflow
 
 The window lists the setups in the order in which a new rig is commissioned ([decision 026](../../docs/decisions/026-test-groups-in-the-window.md)), and [the hardware phase](../../docs/hardware-phase.md) describes each step in full. Working from the top changes the rig as little as possible, and every test that depends on the cradle's calibration follows the calibration.
 
+### Working in the window
+
+The guide opens at the selected test. Use Ctrl+F to search the current page, including its tables and references. Enter or F3 moves to the next match. Shift+F3 moves back. The arrows repeat the search in either direction. Drag the divider to give a figure more space. Reopen the guide with "?" to return to the selected test.
+
+The top bar identifies the bench and unit. A source note names the motor file or the dated run supplying the initial K<sub>t</sub>. A rig check lists each measurement with its band and verdict. Open the folder in the window to review the same table. During operator steps, the time estimate pauses until Continue ([decision 038](../../docs/decisions/038-operator-steps-and-checks.md)).
+
 A setup counts complete tests for the selected unit. A mark identifies the latest attempt as complete, incomplete and stopped, failed, in need of review or not yet run. The tooltip gives the folder and date. Before Start, check the warnings below the settings. The locked rig check covers the early setups and the driven check covers both absorber setups. Without calibration, torque is uncorrected. Without measured K<sub>t</sub>, the motor file supplies the default. These warnings leave Start available ([decision 037](../../docs/decisions/037-test-status-and-readiness.md)).
+
+### Choosing the motor
+
+For another motor of the same model, keep the motor file and add a distinct unit. For a different model, open the arrow beside the motor name and choose "New motor file…". Record the source, electrical conventions, encoder counts and limits. The file requires direct drive and a winding thermistor. The simulator can run only the ODrive BotWheel. Other files can be prepared for the rig.
 
 Select the motor file and unit before the first check. "Add unit…" records an ID and an optional label. The datasheet and inherited K<sub>t</sub> use only that unit on the matching bench and motor file. Older runs remain unassigned ([decision 035](../../docs/decisions/035-motor-units.md)).
 
 "Open run…" displays a saved result and plot. Readings are blank. Check the recorded settings and any differences in the motor and rig files before "Run again". The repeat uses the present limits and calibration. "Reset to defaults" leaves review and resets the selected test. The next launch restores the last selection and form edits. Start with `--fresh` to leave the session untouched ([decision 036](../../docs/decisions/036-saved-runs-and-session.md)).
 
-A fresh window opens on "1. Check and calibrate", with "Rig check, locked" selected. The form shows the range allowed by the setting, motor and rig. A tooltip explains each narrower limit. Start checks the settings again. The guide and Signals leave the run controls visible. After a run, "Last readings" identifies the final values and "Open last run" opens the saved folder.
+A fresh window opens on "1. Check and calibrate", with "Rig check, locked" selected. The form shows the range allowed by the setting, motor and rig. A tooltip explains each narrower limit. Start checks the settings again. In saved results, Full-size plot opens the original figure. The guide and Signals leave the run controls visible. Closing an active test offers Keep running or Stop and close. STOP and Esc remain available. After a run, "Last readings" identifies the final values and "Open last run" opens the saved folder.
 
 ### Before the rig day
 
@@ -42,15 +52,15 @@ Write the device adapters, the rig file and, for a motor other than the BotWheel
 4. **Shaft free.** Run the speed loop, the position loop, and the inertia and friction test.
 5. **Absorber turning the motor.** Run the driven rig check, then the back-EMF constant, the cogging torque and the drag with the phases shorted.
 6. **Absorber loading the motor.** Run the loops under load, the disturbance rejection and the efficiency map.
-7. **Datasheet.** Press "Make datasheet". The rig provides no true values, so the cross-checks carry the weight. K<sub>t</sub> from the torque test and K<sub>t</sub> from the back-EMF, and K<sub>m</sub> found in two ways, should agree with |E<sub>n</sub>| ≤ 1 ([ISO 13528:2015](../../docs/references.md), §9.7).
+7. **Datasheet.** Press "Make datasheet". The printable sheet combines only completed tests for this unit, motor file and matching rig across the required setups. Expand Recorded settings below each figure to check its conditions. The rig provides no true values, so the cross-checks carry the weight. K<sub>t</sub> from the torque test and K<sub>t</sub> from the back-EMF, and K<sub>m</sub> found in two ways, should agree with |E<sub>n</sub>| ≤ 1 ([ISO 13528:2015](../../docs/references.md), §9.7).
 
-A test that needs a change at the rig, such as hanging masses or relocking the rotor, states the change in the status bar and waits for Continue.
+A test that needs a change at the rig, such as hanging masses or relocking the rotor, states the change in a numbered panel above Continue and waits for Continue.
 
 ## Signals view
 
-The "Signals…" button beside the live readings opens a diagram of the rig. The computer appears on the left and each board of the rig on the right, joined by the link that reaches it. The ODrive S1 is reached over CAN at 1 Mbit/s, the hub (STM32) that reads the load cells, the shaft encoder and the interlocks over USB serial, and the Analog Discovery 3 that samples the voltage and current probes over USB. Each board lists its devices with the last command sent to each, the last reading it returned, and the number of each since Start.
+The Latest values tab gives the full commands, responses and counts. The Connections tab shows the links and abbreviates long values. The "Signals…" button beside the live readings opens a diagram of the rig. The computer appears on the left and each board of the rig on the right, joined by the link that reaches it. The ODrive S1 is reached over CAN at 1 Mbit/s, the hub (STM32) that reads the load cells, the shaft encoder and the interlocks over USB serial, and the Analog Discovery 3 that samples the voltage and current probes over USB. Each board lists its devices with the last command sent to each, the last reading it returned, and the number of each since Start.
 
-Two arrows on each link show the direction of the traffic. The upper arrow carries commands to the board and the lower arrow carries readings back. An arrow is highlighted while messages pass along it, so the diagram shows which devices a test is using at each moment. A board that the chosen test does not use is drawn dashed.
+Two arrows on each link show the direction of the traffic. The upper arrow carries commands to the board and the lower arrow carries readings back. An arrow is highlighted while messages pass along it, so the diagram shows which devices a test is using at each moment. A dashed board was unused in the most recent run. Opening a saved run does not replay live traffic.
 
 The diagram shows how the program meets the rig. A test never knows which device serves it, because it calls an interface ([decision 001](../../docs/decisions/001-interfaces.md)), and the run places its safety layer between the test and the device ([decision 006](../../docs/decisions/006-safety-layer.md)). The view records the calls below the safety layer, so it shows what actually reaches each device. The simulator serves those calls today. On the rig, each board's adapter carries the same calls over the link shown, and the tests do not change ([decision 034](../../docs/decisions/034-guide-format-and-signals-diagram.md)).
 
@@ -110,7 +120,7 @@ The calibration governs every result measured as a torque, including K<sub>t</su
 
 ### Procedure
 
-The shaft carries nothing and both drives stay off. The operator fixes the calibration arm to the cradle and hangs the masses that the status bar requests, pressing Continue after each. The test loads the top mass three times and then runs two series on each side of the arm, rising in five equal steps and falling again, and it reads the cradle after each step settles. The sensitivity is the slope of the zeroed readings against the torque of the masses, fitted through zero. The zero error, repeatability, reversibility and fit error then combine into W. The test takes about 15 minutes in addition to the time needed to hang the masses.
+The shaft carries nothing and both drives stay off. The operator fixes the calibration arm to the cradle and hangs the masses that the operator panel requests, pressing Continue after each. The test loads the top mass three times and then runs two series on each side of the arm, rising in five equal steps and falling again, and it reads the cradle after each step settles. The sensitivity is the slope of the zeroed readings against the torque of the masses, fitted through zero. The zero error, repeatability, reversibility and fit error then combine into W. The test takes about 15 minutes in addition to the time needed to hang the masses.
 
 ### Rig setup and signals
 
@@ -178,7 +188,7 @@ K<sub>t</sub> sets the current a joint needs for a given torque, and therefore t
 
 ### Procedure
 
-At each of three lock angles, 20° electrical apart, the drive holds currents from −5 A to +5 A in 1 A steps, in random order, five times each. The slope of the cradle's torque against the current is K<sub>t</sub> at that angle, with its 95% interval. Between angles the status bar asks the operator to turn the rotor and lock it again. A constant plus the sixth harmonic of the measured electrical angle is solved from the three slopes. The constant is K<sub>t</sub>, and the size of the harmonic is the torque ripple. Because the angles lie a third of the harmonic's period apart, the constant is nearly the mean of the three slopes, and the solution changes their weights only where the measured angles miss that spacing. Three slopes determine the three terms exactly, so they cannot test the sixth harmonic's form, which follows from the back-EMF instead. The window plots torque against current as the trials finish. The test takes about 25 minutes in addition to the two relocks.
+At each of three lock angles, 20° electrical apart, the drive holds currents from −5 A to +5 A in 1 A steps, in random order, five times each. The slope of the cradle's torque against the current is K<sub>t</sub> at that angle, with its 95% interval. Between angles the operator panel asks the operator to turn the rotor and lock it again. A constant plus the sixth harmonic of the measured electrical angle is solved from the three slopes. The constant is K<sub>t</sub>, and the size of the harmonic is the torque ripple. Because the angles lie a third of the harmonic's period apart, the constant is nearly the mean of the three slopes, and the solution changes their weights only where the measured angles miss that spacing. Three slopes determine the three terms exactly, so they cannot test the sixth harmonic's form, which follows from the back-EMF instead. The window plots torque against current as the trials finish. The test takes about 25 minutes in addition to the two relocks.
 
 ### Rig setup and signals
 

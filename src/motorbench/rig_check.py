@@ -15,8 +15,8 @@ the driven rig (both drives, shaft encoder, voltage probe). Each
 measurement is compared with what the tests assume and a band around
 it; a check outside its band fails, and the headline names it.
 
-AI usage: drafted with Claude and Gemini 4 Neon in Antigravity; reviewed
-and edited by me.
+AI usage: drafted with Claude, Gemini 4 Neon in Antigravity and
+GPT-6.3 Astra in Codex; reviewed and edited by me.
 """
 
 import math
@@ -35,6 +35,9 @@ from motorbench.events import (
     Progress,
     TorqueSamples,
     VoltageSamples,
+)
+from motorbench.events import (
+    Check as Check,
 )
 from motorbench.interfaces import (
     AngleSeries,
@@ -81,41 +84,6 @@ temperature frames returning 0 °C; audit F86)."""
 MAX_IDLE_TEMP_C = 50.0
 """Highest plausible idle winding temperature in °C before testing
 (audit F86)."""
-
-
-@dataclass(frozen=True)
-class Check:
-    """One measurement against what the tests assume.
-
-    Attributes:
-        key: Short name, for the summary, such as ``"cradle_rate_hz"``.
-        label: What is checked, in the operator's words.
-        measured: What the rig gave.
-        low: Smallest value that passes.
-        high: Largest value that passes.
-        unit: Unit of the three values.
-    """
-
-    key: str
-    label: str
-    measured: float
-    low: float
-    high: float
-    unit: str = ""
-
-    @property
-    def passed(self) -> bool:
-        """Whether the measurement is within its band (NaN fails)."""
-        return self.low <= self.measured <= self.high
-
-    def describe(self) -> str:
-        """Say what was measured and what was expected."""
-        unit = f" {self.unit}" if self.unit else ""
-        if math.isinf(self.high):
-            expected = f"at least {self.low:.4g}{unit}"
-        else:
-            expected = f"{self.low:.4g} to {self.high:.4g}{unit}"
-        return f"{self.label}: {self.measured:.4g}{unit}, expected {expected}"
 
 
 @dataclass(frozen=True)
@@ -182,6 +150,21 @@ def timing_checks(
     ordered = t_s.size > 1 and bool(np.all(np.diff(t_s) > 0.0))
     rate_hz = (t_s.size - 1) / span_s if ordered and span_s > 0 else 0.0
     lag_s = now_s - float(t_s[-1]) if t_s.size else math.inf
+    return timing_rows(
+        name, key, rate_hz, lag_s, span_s, duration_s, min_rate_hz
+    )
+
+
+def timing_rows(
+    name: str,
+    key: str,
+    rate_hz: float,
+    lag_s: float,
+    span_s: float,
+    duration_s: float,
+    min_rate_hz: float,
+) -> list[Check]:
+    """Use the same timing bands for live and saved measurements."""
     return [
         Check(
             f"{key}_rate_hz",
@@ -214,13 +197,37 @@ def reading_lag_check(
     name: str, key: str, state: DriveState, now_s: float
 ) -> Check:
     """Check that a drive's reading carries the run's clock."""
+    return lag_row(name, key, now_s - state.t_s)
+
+
+def lag_row(name: str, key: str, lag_s: float) -> Check:
+    """Compare the measured lag to the clock slack."""
     return Check(
         f"{key}_lag_s",
         f"{name}'s reading before the clock's now",
-        now_s - state.t_s,
+        lag_s,
         0.0,
         CLOCK_SLACK_S,
         "s",
+    )
+
+
+def saved_timing(
+    name: str,
+    key: str,
+    values: dict[str, float],
+    duration_s: float,
+    min_rate_hz: float = MIN_RATE_HZ,
+) -> list[Check]:
+    """Recover the recorded sample rate, lag and span."""
+    return timing_rows(
+        name,
+        key,
+        values[key + "_rate_hz"],
+        values[key + "_lag_s"],
+        values[key + "_span_s"],
+        duration_s,
+        min_rate_hz,
     )
 
 
@@ -403,6 +410,11 @@ class LockedRigCheck(
         idle_now_s = clock.now_s()
         events.emit(TorqueSamples(rest))
         events.emit(DriveStates((idle,)))
+        initial = LockedCheckData(
+            waited_s, rest, rest_now_s, idle, idle_now_s, ()
+        )
+        for check in self.analyze(initial).checks:
+            events.emit(check)
         events.emit(Progress(1, 3, "Clock and cradle at rest read"))
         rig.drive.enable()
         holds = []
@@ -413,6 +425,8 @@ class LockedRigCheck(
             torque = rig.torque.read_block(s.record_s)
             events.emit(TorqueSamples(torque))
             holds.append(CurrentHold(command_a, tuple(states), torque))
+            for check in self._hold_checks(holds[-1]):
+                events.emit(check)
             events.emit(Progress(done, 3, f"{command_a:+g} A held"))
         rig.drive.set_current(0.0)
         return LockedCheckData(
@@ -439,57 +453,109 @@ class LockedRigCheck(
 
     def analyze(self, data: LockedCheckData) -> RigCheckResult:
         """Compare each measurement with what the tests assume."""
-        s = self.settings
-        share = s.tolerance_pct / 100.0
-        rest_nm = float(np.mean(data.rest.torque_nm))
-        checks = [
+        checks = self._at_rest(
             clock_check(data.waited_s),
             reading_lag_check("Drive", "drive", data.idle, data.idle_now_s),
+            data.idle.temp_c,
+            timing_checks(
+                "Cradle",
+                "cradle",
+                data.rest.t_s,
+                self.settings.record_s,
+                data.rest_now_s,
+            ),
+            float(np.mean(data.rest.torque_nm)),
+        )
+        for hold in data.holds:
+            checks.extend(self._hold_checks(hold))
+        return RigCheckResult(tuple(checks))
+
+    def _at_rest(
+        self,
+        clock: Check,
+        drive: Check,
+        temp: float,
+        timing: list[Check],
+        zero: float,
+    ) -> list[Check]:
+        s = self.settings
+        return [
+            clock,
+            drive,
             Check(
                 "drive_temp_c",
                 "Motor's drive's temperature at rest",
-                data.idle.temp_c,
+                temp,
                 MIN_IDLE_TEMP_C,
                 MAX_IDLE_TEMP_C,
                 "°C",
             ),
-            *timing_checks(
-                "Cradle", "cradle", data.rest.t_s, s.record_s, data.rest_now_s
-            ),
+            *timing,
             Check(
                 "cradle_zero_nm",
                 "Cradle at rest after taring",
-                rest_nm,
+                zero,
                 -0.05 * s.kt_nm_a * s.current_a,
                 0.05 * s.kt_nm_a * s.current_a,
                 "N·m",
             ),
         ]
-        for hold in data.holds:
-            command = f"{hold.command_a:+g} A"
-            sign = "pos" if hold.command_a > 0 else "neg"
-            iq_a = mean_of(hold.states, "iq_a")
-            checks.append(
-                within(
-                    f"drive_current_{sign}_a",
-                    f"Drive's current at {command}",
-                    iq_a,
-                    hold.command_a,
-                    FOLLOW_BAND,
-                    "A",
+
+    def _hold_checks(self, hold: CurrentHold) -> list[Check]:
+        iq_a = mean_of(hold.states, "iq_a")
+        return self._current_rows(
+            hold.command_a,
+            iq_a,
+            ratio(float(np.mean(hold.torque.torque_nm)), iq_a),
+        )
+
+    def _current_rows(
+        self, command_a: float, iq_a: float, torque_per_amp: float
+    ) -> list[Check]:
+        command = f"{command_a:+g} A"
+        sign = "pos" if command_a > 0 else "neg"
+        return [
+            within(
+                f"drive_current_{sign}_a",
+                f"Drive's current at {command}",
+                iq_a,
+                command_a,
+                FOLLOW_BAND,
+                "A",
+            ),
+            within(
+                f"torque_per_amp_{sign}_nm_a",
+                f"Cradle's torque per amp at {command}",
+                torque_per_amp,
+                self.settings.kt_nm_a,
+                self.settings.tolerance_pct / 100,
+                "N·m/A",
+            ),
+        ]
+
+    def saved_checks(self, values: dict[str, float]) -> list[Check]:
+        """Restore bands from recorded settings and results."""
+        checks = self._at_rest(
+            clock_check(values["clock_wait_s"]),
+            lag_row("Drive", "drive", values["drive_lag_s"]),
+            values.get("drive_temp_c", math.nan),
+            saved_timing("Cradle", "cradle", values, self.settings.record_s),
+            values["cradle_zero_nm"],
+        )
+        # The earliest checks did not record idle temperature.
+        checks = [c for c in checks if c.key in values]
+        for sign, command in (
+            ("pos", self.settings.current_a),
+            ("neg", -self.settings.current_a),
+        ):
+            checks.extend(
+                self._current_rows(
+                    command,
+                    values[f"drive_current_{sign}_a"],
+                    values[f"torque_per_amp_{sign}_nm_a"],
                 )
             )
-            checks.append(
-                within(
-                    f"torque_per_amp_{sign}_nm_a",
-                    f"Cradle's torque per amp at {command}",
-                    ratio(float(np.mean(hold.torque.torque_nm)), iq_a),
-                    s.kt_nm_a,
-                    share,
-                    "N·m/A",
-                )
-            )
-        return RigCheckResult(tuple(checks))
+        return checks
 
     def summary(self, result: RigCheckResult) -> dict[str, float]:
         """Return every measurement, and how many checks failed."""
@@ -640,6 +706,7 @@ class DrivenRigCheck(
         start_s = clock.now_s()
         clock.wait(WAIT_S)
         waited_s = clock.now_s() - start_s
+        events.emit(clock_check(waited_s))
         absorber = AbsorberSpeed(rig.absorber, rig, STATE_PERIOD_S, events)
         absorber.drive.enable()
         command = rpm(s.speed_rpm)
@@ -656,7 +723,7 @@ class DrivenRigCheck(
         events.emit(DriveStates((*settling, *motor)))
         events.emit(DriveStates(tuple(absorber.ramp_to(0.0))))
         events.emit(Progress(2, 2, "Stopped"))
-        return DrivenCheckData(
+        data = DrivenCheckData(
             waited_s,
             command,
             tuple(motor),
@@ -667,6 +734,10 @@ class DrivenRigCheck(
             angle_now_s,
             voltage_now_s,
         )
+
+        for check in self.analyze(data).checks[1:]:
+            events.emit(check)
+        return data
 
     def analyze(self, data: DrivenCheckData) -> RigCheckResult:
         """Compare each measurement with what the tests assume."""
@@ -680,7 +751,7 @@ class DrivenRigCheck(
         )
         volts = data.voltage.voltage_v - np.mean(data.voltage.voltage_v)
         amplitude_v = math.sqrt(2.0) * float(np.sqrt(np.mean(volts**2)))
-        checks = [
+        checks = self._rows(
             clock_check(data.waited_s),
             reading_lag_check(
                 "Motor's drive", "drive", data.motor[-1], data.drives_now_s
@@ -691,18 +762,77 @@ class DrivenRigCheck(
                 data.absorber[-1],
                 data.drives_now_s,
             ),
+            speed,
+            data.command_rad_s,
+            mean_of(data.motor, "speed_rad_s"),
+            encoder_rad_s,
+            amplitude_v,
+            timing_checks(
+                "Shaft encoder", "encoder", t_s, s.record_s, data.angle_now_s
+            ),
+            timing_checks(
+                "Voltage probe",
+                "voltage",
+                data.voltage.t_s,
+                s.record_s,
+                data.voltage_now_s,
+                s.min_voltage_rate_hz,
+            ),
+        )
+        return RigCheckResult(tuple(checks))
+
+    def saved_checks(self, values: dict[str, float]) -> list[Check]:
+        """Restore the measured rows using the saved speed and bands."""
+        s = self.settings
+        return self._rows(
+            clock_check(values["clock_wait_s"]),
+            lag_row("Motor's drive", "drive", values["drive_lag_s"]),
+            lag_row("Absorber's drive", "absorber", values["absorber_lag_s"]),
+            values["absorber_speed_rad_s"],
+            rpm(s.speed_rpm),
+            values["motor_speed_rad_s"],
+            values["encoder_speed_rad_s"],
+            values["voltage_amplitude_v"],
+            saved_timing("Shaft encoder", "encoder", values, s.record_s),
+            saved_timing(
+                "Voltage probe",
+                "voltage",
+                values,
+                s.record_s,
+                s.min_voltage_rate_hz,
+            ),
+        )
+
+    def _rows(
+        self,
+        clock: Check,
+        drive: Check,
+        absorber: Check,
+        speed: float,
+        command: float,
+        motor_speed: float,
+        encoder_rad_s: float,
+        amplitude_v: float,
+        encoder_timing: list[Check],
+        voltage_timing: list[Check],
+    ) -> list[Check]:
+        s = self.settings
+        return [
+            clock,
+            drive,
+            absorber,
             within(
                 "absorber_speed_rad_s",
                 "Absorber's speed against its command",
                 speed,
-                data.command_rad_s,
+                command,
                 FOLLOW_BAND,
                 "rad/s",
             ),
             within(
                 "motor_speed_rad_s",
                 "Motor's drive's speed against the absorber's",
-                mean_of(data.motor, "speed_rad_s"),
+                motor_speed,
                 speed,
                 FOLLOW_BAND,
                 "rad/s",
@@ -715,9 +845,7 @@ class DrivenRigCheck(
                 FOLLOW_BAND,
                 "rad/s",
             ),
-            *timing_checks(
-                "Shaft encoder", "encoder", t_s, s.record_s, data.angle_now_s
-            ),
+            *encoder_timing,
             within(
                 "voltage_amplitude_v",
                 "Voltage's amplitude against ke times speed",
@@ -726,16 +854,8 @@ class DrivenRigCheck(
                 s.tolerance_pct / 100.0,
                 "V",
             ),
-            *timing_checks(
-                "Voltage probe",
-                "voltage",
-                data.voltage.t_s,
-                s.record_s,
-                data.voltage_now_s,
-                min_rate_hz=s.min_voltage_rate_hz,
-            ),
+            *voltage_timing,
         ]
-        return RigCheckResult(tuple(checks))
 
     def summary(self, result: RigCheckResult) -> dict[str, float]:
         """Return every measurement, and how many checks failed."""

@@ -405,13 +405,13 @@ RT-5 is the same script, for ten minutes on the rig's computer with the window o
 | Level | Test functions | What they check |
 | --- | --- | --- |
 | Unit | 645 in 35 files | Each module alone, with test doubles |
-| Window | 54 in `test_app.py` | The window, on real Qt in CI |
+| Window | 61 in `test_app.py` | The window, on real Qt in CI |
 | Documents | 19 in `test_docs.py` | Diagrams, settings, limits, links, the decisions index, the failure-mode table, audit scope, `COM-2` `D1`, user-manual cradle, supply, CSV, and reference scope, the decision records' and documents' register, the manual's example headline, the references and failure-mode counts, and these counts (F110) |
 | Architecture | 8 in `test_architecture.py` | The dependency rules (DES-1); every constant explained (DES-5) |
 | Scripts | 8 in `test_scripts.py` | The scripts run as documented, in commissioning order, with their files' provenance |
 | Software in the loop | 72 in 19 files | Each test's analysis on the simulator against the model, and both rig checks through a run folder |
 
-Counted on 2026-12-15, after PR 44: 806 test functions; with parameters, pytest collects 1147 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
+Counted on 2026-12-15, after PR 45: 813 test functions; with parameters, pytest collects 1155 (it collected about 650 at v0.18.0). The 18 saved runs that the run-folder tests read (DAT-2) and the rig checks' 23 faults (TST-4) account for most of the growth. `rounding.py` and `winding.py` have no test file of their own; `test_datasheet.py` and `test_thermal.py` test them.
 
 Branch coverage on Windows CI at v1.0.0 was 98.68% (6,413 statements, 1,114 branches), with no module under 95% (audit F95). At v0.18.0 it was 98% overall (5,038 statements, 750 branches), and three modules were under 95%:
 
@@ -614,5 +614,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-15, PR 42: Decision 035 separates runs and inherited values by motor unit.
 - 2026-12-15, PR 43: Decision 036 adds configuration archives, saved-run review, repeat and session restoration.
 - 2026-12-15, PR 44: Decision 037 adds unit progress and readiness for each setup.
+- 2026-12-15, PR 45: Decision 038 adds numbered instructions, paused estimates, live and saved check bands, setting sources, motor file creation, active-close confirmation, guide navigation, full signal values and printable reports for the selected equipment.
 
 AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.
