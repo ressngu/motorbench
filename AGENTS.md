@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-motorbench is test software for characterizing brushless motors, written as the MECH 410G term project at UBC. It runs 16 characterization tests and 2 rig checks on a simulated ODrive BotWheel, saves each run as a folder, and builds a datasheet from the folders. Version 1.0.0 was released on 2026-12-10, and version 1.1.0, with the post-release audit's fixes, on 2026-12-13. Version 1.2.0 followed on 2026-12-15 with the fixes for F97 to F109. The physical rig follows in January 2027 (`docs/hardware-phase.md`). Every result must be one its owner can cite and defend, so correctness and evidence come before speed.
+motorbench is test software for characterizing brushless motors, written as the MECH 410G term project at UBC. It runs 16 characterization tests and 2 rig checks on a simulated ODrive BotWheel, saves each run as a folder, and builds a datasheet from the folders. Version 1.0.0 was released on 2026-12-10, and version 1.1.0, with the post-release audit's fixes, on 2026-12-13. Version 1.2.0 followed on 2026-12-15 with the fixes for F97 to F109. Version 1.3.0 on 2026-12-15 adds motor units, saved-run review and session restoration, readiness and operator guidance (decisions 035 to 038), and fixes F112. The physical rig follows in January 2027 (`docs/hardware-phase.md`). Every result must be one its owner can cite and defend, so correctness and evidence come before speed.
 
 ## Where things are
 

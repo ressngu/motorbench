@@ -615,5 +615,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-15, PR 43: Decision 036 adds configuration archives, saved-run review, repeat and session restoration.
 - 2026-12-15, PR 44: Decision 037 adds unit progress and readiness for each setup.
 - 2026-12-15, PR 45: Decision 038 adds numbered instructions, paused estimates, live and saved check bands, setting sources, motor file creation, active-close confirmation, guide navigation, full signal values and printable reports for the selected equipment.
+- 2026-12-15, PR 46: v1.3.0, PRs 40 to 45, released.
 
 AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.
