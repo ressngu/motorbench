@@ -168,6 +168,9 @@ The run folders and datasheet of this baseline are the reference for every later
 | F123 | GUI, DAT | S2 | P0 | Fixed (PR 47) | A null clock value raised TypeError on review. A saved failure count of one could appear as eleven passes. The table now requires reproducible verdicts and otherwise shows the raw evidence (decision 038). |
 | F124 | RT, RIG, DOC | S2 | P1 | Fixed (PR 47) | A 50 Hz signal sampled at 3,600 and 4,000 Hz yields harmonics only through 35 and 39. At 5,000 Hz it reaches 40. The stream check in F86 cannot certify the 40th harmonic. Decisions 007 and 025 and the timing instructions now distinguish these conditions. |
 | F125 | DOC, DES | S4 | P2 | Fixed (PR 47) | Lecture 21 slide 10 gives processor headroom. The CAN planning ceiling is a separate project assumption. The architecture overstated the view's isolation, the timing page missed the 20 kHz current probe and the README stopped at F111 and promised an interval for every row, including descriptive counts. |
+| F126 | DOC, COM | S4 | P2 | Documented (audit PR 48) | The v1.3.1 README attributed all design decisions to Ress, although some were delegated to Claude. It also claimed that every file and pull request carried an AI usage line. Of the 93 merged pull requests through v1.3.1, 80 include that line in their descriptions. Pull requests #1–3 and #17–26 omit it. The README now gives examples of the division of work and preserves the attribution correction in F111. |
+| F127 | RT, DAT | S1 | P1 | Open, reproduced on v1.3.1 | The torque-constant test rounds the total duration to drive ticks of 0.1 s but requests the unrounded torque block (`torque_constant.py`, lines 385–406). With one trial per current, one lock angle, zero settling and end discard, and 0.24 s recording, the first two trials start at 1.000 s and 1.200 s. Consecutive 240-sample blocks overlap by 40 timestamps. The averaging window retains only 200 samples per trial and excludes the overlap from the second average. At the default 9 s duration, the blocks do not overlap and the average uses all 7,000 expected samples. |
+| F128 | DAT, DES | S3 | P1 | Open, static inspection only | `RunFolder` starts a daemon writer before `Run.execute` writes the initial `run.json`. If that write raises an exception, execution may bypass the `finally` block that closes the folder and leave the writer waiting on the queue (`run_folder.py`, lines 132–143, 277–283 and 522–580). This path has not been reproduced. |
 
 ## Results by item
 
@@ -310,7 +313,7 @@ Every goal has code, a decision, tests and a sample run. `scripts/run_every_test
 
 ### DOC-3 and DOC-5: form, AI usage and releases
 
-- Every file in the repository carries an AI usage line, except `py.typed`, which must stay empty. Two early decisions word theirs differently, and accurately, so they stay as written. Every file keeps the repository's scope to the course project and continued development after graduation.
+- Python modules and Markdown documents carry AI usage notes. Data files, figures, `uv.lock`, `.python-version` and the empty `py.typed` marker are examples of exceptions to the earlier claim about every file. F126 corrects the account of design decisions and AI attribution. The project scope remains the course project and continued development after graduation.
 - `sim.py`'s line said "Claude (Anthropic)"; it now matches the other code files.
 - Releases: see COM-3. A changelog file is not needed: each release's pull request and GitHub release say what changed.
 
@@ -630,5 +633,6 @@ The audit plan's items without a result above, with what is left and when.
 - 2026-12-15, PR 45: Decision 038 adds numbered instructions, paused estimates, live and saved check bands, setting sources, motor file creation, active-close confirmation, guide navigation, full signal values and printable reports for the selected equipment.
 - 2026-12-15, PR 46: v1.3.0, PRs 40 to 45, released.
 - 2026-12-16, PR 47: v1.3.1 corrects F113 to F125, covering the fallback winding, saved evidence, the window and the timing guidance. The v1.3.0 Windows baseline passed all 1,155 cases and covered 1,665 of 1,808 branches (92.09%). Its 18 default summaries and all CSVs matched v1.2.0.
+- 2026-12-20, audit PR 48 (documentation only). The README explains the standalone torque result and the calibrated datasheet, links the software design to its tests and corrects the attribution record (F126). F127 and F128 remain open. The software and tests are unchanged.
 
-AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex; I made the decisions and reviewed the text.
+AI usage: options researched and text drafted with Claude, Gemini 4 Neon in Antigravity and GPT-6 in Codex. GPT-6 in Codex drafted the 2026-12-20 update.
